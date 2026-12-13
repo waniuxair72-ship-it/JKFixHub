@@ -112,43 +112,41 @@ export function openWorkerProfile(id) {
   setTextContent(availabilityBadge, worker.availability || "Available");
   availabilityBadge.prepend(availabilityDot);
 
-  // Rating and review count: accurately aggregate from genuine published reviews only
+  // Rating and review count: headline score is strictly from Verified Work reviews;
+  // Unverified Experience feedback is reported separately and never changes the star average.
   const workerUid = worker.firebaseUid || worker.workerUid || worker.id;
   const workerReviews = typeof getReviewsForWorker === "function" ? getReviewsForWorker(workerUid) : [];
   const agg = typeof calculateWorkerRating === "function" ? calculateWorkerRating(workerReviews) : null;
-  const storedCount = typeof worker.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0;
-  const parsedStored = Number(worker.rating);
-  const hasStoredGenuine = storedCount > 0 && !Number.isNaN(parsedStored) && parsedStored >= 1 && parsedStored <= 5;
+  const storedVwCount = typeof worker.verifiedWorkCount === "number"
+    ? worker.verifiedWorkCount
+    : (typeof worker.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0);
+  const storedUvCount = typeof worker.unverifiedCount === "number" && worker.unverifiedCount > 0 ? worker.unverifiedCount : 0;
+  const parsedStored = Number(worker.verifiedWorkAverage ?? worker.rating);
+  const hasStoredGenuine = storedVwCount > 0 && !Number.isNaN(parsedStored) && parsedStored >= 1 && parsedStored <= 5;
 
-  const formatProfileRatingText = (avgVal, totalCount, vwCount = null, uvCount = null) => {
-    const revLabel = `${totalCount} ${totalCount === 1 ? "review" : "reviews"}`;
-    if (typeof vwCount === "number" && typeof uvCount === "number") {
-      if (vwCount > 0 && uvCount > 0) {
-        return `${avgVal.toFixed(1)} ★ (${revLabel} · ${vwCount} Verified Work, ${uvCount} Unverified)`;
-      }
-      if (vwCount > 0) {
-        return `${avgVal.toFixed(1)} ★ (${revLabel} · ${vwCount} Verified Work)`;
-      }
-      if (uvCount > 0) {
-        return `${avgVal.toFixed(1)} ★ (${revLabel} · ${uvCount} Unverified Experience)`;
-      }
+  const formatProfileRatingText = (avgVal, vwCount = 0, uvCount = 0) => {
+    const safeVw = Number(vwCount || 0);
+    const safeUv = Number(uvCount || 0);
+    if (safeVw > 0 && typeof avgVal === "number" && !Number.isNaN(avgVal) && avgVal >= 1 && avgVal <= 5) {
+      const vwLabel = `${avgVal.toFixed(1)} ★ (${safeVw} Verified Work ${safeVw === 1 ? "review" : "reviews"})`;
+      return safeUv > 0
+        ? `${vwLabel} · ${safeUv} Unverified Experience (not included in rating)`
+        : vwLabel;
     }
-    return `${avgVal.toFixed(1)} ★ (${revLabel})`;
+    if (safeUv > 0) {
+      return `No verified ratings yet · ${safeUv} Unverified Experience (not included in rating)`;
+    }
+    return "No ratings yet";
   };
 
   let ratingText = "No ratings yet";
   let isNewWorker = true;
-  if (agg && agg.reviewCount > 0) {
-    ratingText = formatProfileRatingText(agg.average, agg.reviewCount, agg.verifiedWorkCount, agg.unverifiedCount);
-    isNewWorker = false;
-  } else if (hasStoredGenuine) {
-    ratingText = formatProfileRatingText(
-      parsedStored,
-      storedCount,
-      typeof worker.verifiedWorkCount === "number" ? worker.verifiedWorkCount : null,
-      typeof worker.unverifiedCount === "number" ? worker.unverifiedCount : null
-    );
-    isNewWorker = false;
+  if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
+    ratingText = formatProfileRatingText(agg.verifiedWorkAverage, agg.verifiedWorkCount, agg.unverifiedCount);
+    isNewWorker = agg.verifiedWorkCount === 0;
+  } else if (hasStoredGenuine || storedUvCount > 0) {
+    ratingText = formatProfileRatingText(hasStoredGenuine ? parsedStored : null, storedVwCount, storedUvCount);
+    isNewWorker = !hasStoredGenuine;
   }
 
   const newWorkerBadge = document.createElement("span");
@@ -278,19 +276,20 @@ export function openWorkerProfile(id) {
         onSummaryUpdate: (summary) => {
           const ratingEl = document.getElementById("profileRatingValue");
           const newBadgeEl = document.getElementById("profileNewWorkerBadge");
-          if (summary && summary.reviewCount > 0) {
+          const vw = summary?.verifiedWorkCount || 0;
+          const uv = summary?.unverifiedCount || 0;
+          if (summary && (vw > 0 || uv > 0)) {
             if (ratingEl) {
               setTextContent(
                 ratingEl,
                 formatProfileRatingText(
-                  summary.average,
-                  summary.reviewCount,
-                  summary.verifiedWorkCount,
-                  summary.unverifiedCount
+                  summary.verifiedWorkAverage,
+                  vw,
+                  uv
                 )
               );
             }
-            if (newBadgeEl) newBadgeEl.hidden = true;
+            if (newBadgeEl) newBadgeEl.hidden = vw > 0;
           } else {
             if (ratingEl) setTextContent(ratingEl, "No ratings yet");
             if (newBadgeEl) newBadgeEl.hidden = false;

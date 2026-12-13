@@ -239,12 +239,25 @@ export function renderWorkerHome(user, options = {}) {
   if (ratingEl) {
     const storedWorkerReviews = effectiveUid ? getReviewsForWorker(effectiveUid) : [];
     const agg = calculateWorkerRating(storedWorkerReviews);
-    const workerCount = typeof worker?.reviewCount === "number" ? worker.reviewCount : 0;
-    const workerRatingNum = Number(worker?.rating);
-    if (agg.reviewCount > 0) {
-      setTextContent(ratingEl, `${agg.average.toFixed(1)} ★ (${agg.reviewCount})`);
-    } else if (workerCount > 0 && !Number.isNaN(workerRatingNum) && workerRatingNum >= 1 && workerRatingNum <= 5) {
-      setTextContent(ratingEl, `${workerRatingNum.toFixed(1)} ★ (${workerCount})`);
+    const workerVwCount = typeof worker?.verifiedWorkCount === "number"
+      ? worker.verifiedWorkCount
+      : (typeof worker?.reviewCount === "number" ? worker.reviewCount : 0);
+    const workerUvCount = typeof worker?.unverifiedCount === "number" && worker.unverifiedCount > 0 ? worker.unverifiedCount : 0;
+    const workerRatingNum = Number(worker?.verifiedWorkAverage ?? worker?.rating);
+    const formatSmartHomeRating = (vwCount, avgVal, uvCount) => {
+      if (vwCount > 0 && typeof avgVal === "number" && !Number.isNaN(avgVal) && avgVal >= 1 && avgVal <= 5) {
+        const base = `${avgVal.toFixed(1)} ★ (${vwCount} Verified)`;
+        return uvCount > 0 ? `${base} · ${uvCount} Unverified` : base;
+      }
+      if (uvCount > 0) {
+        return `New Worker · No verified ratings yet (${uvCount} Unverified)`;
+      }
+      return "New Worker · No ratings yet";
+    };
+    if (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0) {
+      setTextContent(ratingEl, formatSmartHomeRating(agg.verifiedWorkCount, agg.verifiedWorkAverage, agg.unverifiedCount));
+    } else if (workerVwCount > 0 || workerUvCount > 0) {
+      setTextContent(ratingEl, formatSmartHomeRating(workerVwCount, workerRatingNum, workerUvCount));
     } else {
       setTextContent(ratingEl, "New Worker · No ratings yet");
     }
@@ -254,11 +267,7 @@ export function renderWorkerHome(user, options = {}) {
           if (!fromFirestore || !Array.isArray(revs)) return;
           replaceWorkerStoredReviews(effectiveUid, revs);
           const liveAgg = calculateWorkerRating(revs);
-          if (liveAgg.reviewCount > 0) {
-            setTextContent(ratingEl, `${liveAgg.average.toFixed(1)} ★ (${liveAgg.reviewCount})`);
-          } else {
-            setTextContent(ratingEl, "New Worker · No ratings yet");
-          }
+          setTextContent(ratingEl, formatSmartHomeRating(liveAgg.verifiedWorkCount, liveAgg.verifiedWorkAverage, liveAgg.unverifiedCount));
         })
         .catch(() => {});
     }
@@ -598,13 +607,43 @@ export function initializeSmartHome() {
   const workerAvailSelect = document.getElementById("workerHomeAvailability");
   if (workerAvailSelect) {
     workerAvailSelect.addEventListener("change", async (e) => {
-      const newAvail = e.currentTarget.value;
+      const selectEl = e.currentTarget;
+      const newAvail = selectEl.value;
       const user = getCurrentUser();
       if (!user || user.role !== "worker") return;
 
+      const previousAvail = user.availability || "Available";
       const effectiveUid = user.firebaseUid || user.uid || user.id;
       const workerLookup = (user.workerId && getWorkerById(user.workerId)) || (effectiveUid && getWorkerById(effectiveUid));
       const workerId = workerLookup?.id || effectiveUid;
+
+      if (user?.authProvider === "firebase" && effectiveUid) {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          selectEl.value = previousAvail;
+          updateWorkerAvailUI(previousAvail);
+          return;
+        }
+        selectEl.disabled = true;
+        try {
+          const { db } = await initializeFirestoreClient();
+          const firestoreMethods = await getFirestoreMethods();
+          if (!db || !firestoreMethods || typeof firestoreMethods.updateDoc !== "function") {
+            throw new Error("Firestore client unavailable.");
+          }
+          const workerDocRef = firestoreMethods.doc(db, "workers", effectiveUid);
+          await firestoreMethods.updateDoc(workerDocRef, {
+            availability: newAvail,
+            updatedAt: new Date().toISOString()
+          });
+        } catch (err) {
+          console.warn("[JKFixHub Smart Home] Availability update error:", err);
+          selectEl.value = previousAvail;
+          updateWorkerAvailUI(previousAvail);
+          return;
+        } finally {
+          selectEl.disabled = false;
+        }
+      }
 
       if (workerId) {
         try {
@@ -618,29 +657,24 @@ export function initializeSmartHome() {
 
       const dashSelect = document.getElementById("workerDashboardAvailability");
       if (dashSelect) dashSelect.value = newAvail;
+      const dashLabel = document.getElementById("workerDashboardAvailabilityLabel");
+      if (dashLabel) setTextContent(dashLabel, newAvail);
 
       if (user.id) {
         try {
           saveApplicationProfile(user.id, { ...updatedUser, role: "worker" });
         } catch (_) {}
       }
+    });
+  }
 
-      // Background Firestore update for live Firebase authenticated workers
-      if (user?.authProvider === "firebase" && user.id) {
-        try {
-          const { db } = await initializeFirestoreClient();
-          const firestoreMethods = await getFirestoreMethods();
-          if (db && firestoreMethods && typeof firestoreMethods.updateDoc === "function") {
-            const workerDocRef = firestoreMethods.doc(db, "workers", user.id);
-            await firestoreMethods.updateDoc(workerDocRef, {
-              availability: newAvail,
-              updatedAt: new Date().toISOString()
-            });
-          }
-        } catch (err) {
-          console.warn("[JKFixHub Smart Home] Background availability update notice:", err);
-        }
-      }
+  if (typeof window !== "undefined") {
+    window.addEventListener("jkfixhub:worker-availability-updated", (event) => {
+      const nextAvail = event?.detail?.availability;
+      if (!["Available", "Busy", "Offline"].includes(nextAvail)) return;
+      const homeSelect = document.getElementById("workerHomeAvailability");
+      if (homeSelect) homeSelect.value = nextAvail;
+      updateWorkerAvailUI(nextAvail);
     });
   }
 

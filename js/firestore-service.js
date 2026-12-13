@@ -37,15 +37,19 @@ import { setCachedBadgeStatus, clearCachedBadgeStatus } from "./badges.js";
 function resolveFirestoreReviewType(r) {
   if (!r || typeof r !== "object") return "verified_work";
   if (r.reviewType === "unverified_experience") return "unverified_experience";
-  if (r.reviewType === "verified_work") return "verified_work";
+  if (r.reviewType === "verified_work") {
+    if (!r.requestId && r.verifiedService === false) return "unverified_experience";
+    return "verified_work";
+  }
   if (r.verifiedService === false && !r.requestId) return "unverified_experience";
   return "verified_work";
 }
 
 /**
  * Pure genuine rating aggregator by worker ID from published reviews only.
- * Never invents defaults, excludes non-published/invalid entries, separates Verified Work
- * from Unverified Experience counts, deduplicates cleanly, and uses exact half-up 1-decimal rounding.
+ * Headline star average, reviewCount, and distribution are computed STRICTLY from
+ * published "verified_work" reviews. "unverified_experience" reviews are counted separately
+ * and never raise or lower a worker's headline star rating.
  */
 function aggregatePublishedReviewsByWorker(reviews) {
   const byWorker = new Map();
@@ -72,8 +76,6 @@ function aggregatePublishedReviewsByWorker(reviews) {
 
     if (!byWorker.has(workerKey)) {
       byWorker.set(workerKey, {
-        sum: 0,
-        count: 0,
         verifiedSum: 0,
         verifiedWorkCount: 0,
         unverifiedCount: 0,
@@ -81,12 +83,10 @@ function aggregatePublishedReviewsByWorker(reviews) {
       });
     }
     const bucket = byWorker.get(workerKey);
-    bucket.sum += val;
-    bucket.count += 1;
-    bucket.distribution[val] += 1;
     if (rType === "verified_work") {
       bucket.verifiedSum += val;
       bucket.verifiedWorkCount += 1;
+      bucket.distribution[val] += 1;
     } else {
       bucket.unverifiedCount += 1;
     }
@@ -94,16 +94,16 @@ function aggregatePublishedReviewsByWorker(reviews) {
 
   const summaries = new Map();
   for (const [workerKey, bucket] of byWorker.entries()) {
-    const avg = Math.round((bucket.sum * 10) / bucket.count) / 10;
     const verifiedWorkAverage = bucket.verifiedWorkCount > 0
       ? Math.round((bucket.verifiedSum * 10) / bucket.verifiedWorkCount) / 10
       : null;
     summaries.set(workerKey, {
-      rating: avg,
-      reviewCount: bucket.count,
+      rating: verifiedWorkAverage,
+      reviewCount: bucket.verifiedWorkCount,
       verifiedWorkCount: bucket.verifiedWorkCount,
       verifiedWorkAverage,
       unverifiedCount: bucket.unverifiedCount,
+      totalReviewCount: bucket.verifiedWorkCount + bucket.unverifiedCount,
       distribution: bucket.distribution
     });
   }
@@ -503,7 +503,7 @@ export async function getAdminWorkers() {
       const ratingsByWorker = aggregatePublishedReviewsByWorker(allRevs);
       for (const w of workers) {
         const agg = ratingsByWorker.get(String(w.id));
-        if (agg && agg.reviewCount > 0) {
+        if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
           w.rating = agg.rating;
           w.reviewCount = agg.reviewCount;
           w.verifiedWorkCount = agg.verifiedWorkCount;
@@ -2387,11 +2387,14 @@ export async function getPublicWorkers({ throwOnError = false } = {}) {
         : name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "SP";
       const experience = typeof data.experience === "string" && data.experience.trim() ? data.experience.trim() : "Experienced";
       const availability = typeof data.availability === "string" && data.availability.trim() ? data.availability.trim() : "Available";
-      const storedReviewCount = typeof data.reviewCount === "number" && data.reviewCount > 0 ? data.reviewCount : 0;
-      const parsedStoredRating = Number(data.rating);
-      const hasValidStoredRating = storedReviewCount > 0 && !Number.isNaN(parsedStoredRating) && parsedStoredRating >= 1 && parsedStoredRating <= 5;
+      const storedVwCount = typeof data.verifiedWorkCount === "number"
+        ? data.verifiedWorkCount
+        : (typeof data.reviewCount === "number" && data.reviewCount > 0 ? data.reviewCount : 0);
+      const storedUvCount = typeof data.unverifiedCount === "number" && data.unverifiedCount > 0 ? data.unverifiedCount : 0;
+      const parsedStoredRating = Number(data.verifiedWorkAverage ?? data.rating);
+      const hasValidStoredRating = storedVwCount > 0 && !Number.isNaN(parsedStoredRating) && parsedStoredRating >= 1 && parsedStoredRating <= 5;
       const rating = hasValidStoredRating ? Math.round(parsedStoredRating * 10) / 10 : null;
-      const reviewCount = hasValidStoredRating ? storedReviewCount : 0;
+      const reviewCount = hasValidStoredRating ? storedVwCount : 0;
       const isVerified = isWorkerOfficiallyVerified(data);
       const status = "active";
       const services = Array.isArray(data.services) && data.services.length
@@ -2413,6 +2416,9 @@ export async function getPublicWorkers({ throwOnError = false } = {}) {
         availability,
         rating,
         reviewCount,
+        verifiedWorkCount: reviewCount,
+        verifiedWorkAverage: rating,
+        unverifiedCount: storedUvCount,
         ratingDistribution: data.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
         isVerified,
         status,
@@ -2440,7 +2446,7 @@ export async function getPublicWorkers({ throwOnError = false } = {}) {
         const ratingsMap = aggregatePublishedReviewsByWorker(publishedReviews);
         for (const w of workers) {
           const agg = ratingsMap.get(String(w.id));
-          if (agg && agg.reviewCount > 0) {
+          if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
             w.rating = agg.rating;
             w.reviewCount = agg.reviewCount;
             w.verifiedWorkCount = agg.verifiedWorkCount;
@@ -3503,6 +3509,24 @@ export async function createFirestoreReport(reportData) {
 // ==========================================
 
 /**
+ * Safely checks whether a review document already exists in /reviews.
+ * Note: Under /reviews/{reviewId} allow-read rules (`resource.data.status == "published"`),
+ * reading a non-existent doc throws `permission-denied`, so absence must fail open to `null`
+ * and let `setDoc` enforce `allow create` rules atomically.
+ * @param {object} methods
+ * @param {object} reviewRef
+ * @returns {Promise<object|null>}
+ */
+async function readExistingReviewDocSafely(methods, reviewRef) {
+  try {
+    const snap = await methods.getDoc(reviewRef);
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Creates and persists a customer review in Cloud Firestore /reviews collection.
  * Enforces that:
  * - Reviewer is the authenticated customer who created the request.
@@ -3594,30 +3618,25 @@ export async function createFirestoreReview(reviewData) {
     // 4. Duplicate check: verify no review exists under canonical requestId OR legacy rev-<requestId>
     const finalReviewId = requestId;
     const reviewRef = methods.doc(db, "reviews", finalReviewId);
-    const existingSnap = await methods.getDoc(reviewRef);
+    const existingReview = await readExistingReviewDocSafely(methods, reviewRef);
 
-    if (existingSnap.exists()) {
+    if (existingReview) {
       return {
         success: false,
         reviewId: finalReviewId,
-        review: existingSnap.data(),
+        review: existingReview,
         error: "A review has already been submitted for this service request."
       };
     }
 
-    try {
-      const legacyRef = methods.doc(db, "reviews", `rev-${finalReviewId}`);
-      const legacySnap = await methods.getDoc(legacyRef);
-      if (legacySnap.exists()) {
-        return {
-          success: false,
-          reviewId: `rev-${finalReviewId}`,
-          review: legacySnap.data(),
-          error: "A review has already been submitted for this service request."
-        };
-      }
-    } catch {
-      // Legacy check non-fatal
+    const legacyReview = await readExistingReviewDocSafely(methods, methods.doc(db, "reviews", `rev-${finalReviewId}`));
+    if (legacyReview) {
+      return {
+        success: false,
+        reviewId: `rev-${finalReviewId}`,
+        review: legacyReview,
+        error: "A review has already been submitted for this service request."
+      };
     }
 
     const workerId = requestDoc.workerUid || (requestDoc.workerId ? String(requestDoc.workerId) : null) || reviewData.workerId || null;
@@ -3731,12 +3750,12 @@ export async function createFirestoreUnverifiedReview(reviewData) {
     const finalReviewId = `unv-${cleanWorkerUid}-${cleanCustomerId}`;
     const reviewRef = methods.doc(db, "reviews", finalReviewId);
 
-    const existingSnap = await methods.getDoc(reviewRef);
-    if (existingSnap.exists()) {
+    const existingReview = await readExistingReviewDocSafely(methods, reviewRef);
+    if (existingReview) {
       return {
         success: false,
         reviewId: finalReviewId,
-        review: existingSnap.data(),
+        review: existingReview,
         error: "You have already submitted an unverified experience review for this worker."
       };
     }

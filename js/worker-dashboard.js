@@ -336,12 +336,16 @@ export function renderWorkerRequestsList(requests, worker) {
     const workerUid = worker.workerUid || worker.uid || worker.id;
     const workerReviews = getReviewsForWorker(workerUid);
     const agg = calculateWorkerRating(workerReviews);
-    const storedCount = typeof worker?.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0;
-    const parsedStored = Number(worker?.rating);
-    const hasStoredGenuine = storedCount > 0 && !Number.isNaN(parsedStored) && parsedStored >= 1 && parsedStored <= 5;
-    const ratingDisplay = agg.reviewCount > 0
+    const storedVwCount = typeof worker?.verifiedWorkCount === "number"
+      ? worker.verifiedWorkCount
+      : (typeof worker?.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0);
+    const parsedStored = Number(worker?.verifiedWorkAverage ?? worker?.rating);
+    const hasStoredGenuine = storedVwCount > 0 && !Number.isNaN(parsedStored) && parsedStored >= 1 && parsedStored <= 5;
+    const ratingDisplay = agg.verifiedWorkCount > 0
       ? `${agg.average.toFixed(1)} ★`
-      : (hasStoredGenuine ? `${parsedStored.toFixed(1)} ★` : "No ratings yet");
+      : (agg.unverifiedCount > 0
+        ? "No verified ratings yet"
+        : (hasStoredGenuine ? `${parsedStored.toFixed(1)} ★` : "No ratings yet"));
 
     const stats = {
       total,
@@ -461,12 +465,27 @@ function renderDashboard(worker) {
   const initials = document.getElementById("workerDashboardInitials");
   const workerReviews = getReviewsForWorker(worker.workerUid || worker.uid || worker.id);
   const agg = calculateWorkerRating(workerReviews);
-  const storedCount = typeof worker.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0;
-  const parsedStored = Number(worker.rating);
-  const hasStoredGenuine = storedCount > 0 && !Number.isNaN(parsedStored) && parsedStored >= 1 && parsedStored <= 5;
-  const ratingDetail = agg.reviewCount > 0
-    ? `${agg.average.toFixed(1)} ★ (${agg.reviewCount} ${agg.reviewCount === 1 ? "review" : "reviews"})`
-    : (hasStoredGenuine ? `${parsedStored.toFixed(1)} ★ (${storedCount} ${storedCount === 1 ? "review" : "reviews"})` : "New Worker · No ratings yet");
+  const storedVwCount = typeof worker.verifiedWorkCount === "number"
+    ? worker.verifiedWorkCount
+    : (typeof worker.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0);
+  const storedUvCount = typeof worker.unverifiedCount === "number" && worker.unverifiedCount > 0 ? worker.unverifiedCount : 0;
+  const parsedStored = Number(worker.verifiedWorkAverage ?? worker.rating);
+  const hasStoredGenuine = storedVwCount > 0 && !Number.isNaN(parsedStored) && parsedStored >= 1 && parsedStored <= 5;
+  const formatDashboardSummaryRating = (vwCount, avgVal, uvCount) => {
+    if (vwCount > 0 && typeof avgVal === "number" && !Number.isNaN(avgVal) && avgVal >= 1 && avgVal <= 5) {
+      const base = `${avgVal.toFixed(1)} ★ (${vwCount} Verified Work)`;
+      return uvCount > 0 ? `${base} · ${uvCount} Unverified` : base;
+    }
+    if (uvCount > 0) {
+      return `New Worker · No verified ratings yet (${uvCount} Unverified)`;
+    }
+    return "New Worker · No ratings yet";
+  };
+  const ratingDetail = (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)
+    ? formatDashboardSummaryRating(agg.verifiedWorkCount, agg.verifiedWorkAverage, agg.unverifiedCount)
+    : ((hasStoredGenuine || storedUvCount > 0)
+      ? formatDashboardSummaryRating(storedVwCount, hasStoredGenuine ? parsedStored : null, storedUvCount)
+      : "New Worker · No ratings yet");
 
   const fields = [
     ["workerDashboardName", worker.name],
@@ -501,11 +520,14 @@ function renderDashboard(worker) {
       onSummaryUpdate: (summary) => {
         const el = document.getElementById("workerDashboardRating");
         if (!el) return;
-        if (summary && summary.reviewCount > 0) {
-          setTextContent(el, `${summary.average.toFixed(1)} ★ (${summary.reviewCount} ${summary.reviewCount === 1 ? "review" : "reviews"})`);
-        } else {
-          setTextContent(el, "New Worker · No ratings yet");
-        }
+        setTextContent(
+          el,
+          formatDashboardSummaryRating(
+            summary?.verifiedWorkCount || 0,
+            summary?.verifiedWorkAverage ?? null,
+            summary?.unverifiedCount || 0
+          )
+        );
       }
     });
   }
@@ -949,13 +971,95 @@ export function initializeWorkerDashboard() {
       openWorkerDashboard();
     }
   });
-  document.getElementById("workerDashboardAvailability").addEventListener("change", (event) => {
-    const worker = getActiveWorker();
-    if (!worker) return;
-    const updated = setWorkerDemoProfile(worker.id, { availability: event.currentTarget.value });
-    renderDashboard(updated);
-    setTextContent(document.getElementById("workerDashboardFeedback"), "Availability updated for this session only.");
-  });
+  const dashAvailSelect = document.getElementById("workerDashboardAvailability");
+  if (dashAvailSelect) {
+    dashAvailSelect.addEventListener("change", async (event) => {
+      const selectEl = event.currentTarget;
+      const newAvail = selectEl.value;
+      const worker = getActiveWorker();
+      const user = getCurrentUser();
+      const feedbackEl = document.getElementById("workerDashboardFeedback");
+      if (!worker || !user) return;
+
+      const previousAvail = ["Available", "Busy", "Offline"].includes(worker.availability)
+        ? worker.availability
+        : (["Available", "Busy", "Offline"].includes(user.availability) ? user.availability : "Available");
+
+      if (!["Available", "Busy", "Offline"].includes(newAvail)) {
+        selectEl.value = previousAvail;
+        if (feedbackEl) setTextContent(feedbackEl, "Invalid availability status selected.");
+        return;
+      }
+
+      const targetUid = user.firebaseUid || user.uid || user.id;
+
+      if (user.authProvider === "firebase") {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          selectEl.value = previousAvail;
+          if (feedbackEl) setTextContent(feedbackEl, "Network connection error. Availability could not be saved.");
+          return;
+        }
+
+        selectEl.disabled = true;
+        if (feedbackEl) setTextContent(feedbackEl, "Saving availability...");
+        try {
+          const { db } = await initializeFirestoreClient();
+          const firestoreMethods = await getFirestoreMethods();
+          if (!db || !firestoreMethods || typeof firestoreMethods.updateDoc !== "function" || !targetUid) {
+            throw new Error("Firestore client unavailable.");
+          }
+          const workerDocRef = firestoreMethods.doc(db, "workers", targetUid);
+          await firestoreMethods.updateDoc(workerDocRef, {
+            availability: newAvail,
+            updatedAt: new Date().toISOString()
+          });
+        } catch (err) {
+          console.warn("[JKFixHub Worker Dashboard] Availability update failed:", err?.message || err);
+          selectEl.value = previousAvail;
+          if (feedbackEl) {
+            setTextContent(feedbackEl, "Could not save availability update. Please try again.");
+          }
+          return;
+        } finally {
+          selectEl.disabled = false;
+        }
+      }
+
+      const updatedUser = { ...user, availability: newAvail };
+      setCurrentUser(updatedUser);
+      if (user.id) {
+        try {
+          saveApplicationProfile(user.id, { ...updatedUser, role: "worker" });
+        } catch (_) {}
+      }
+
+      try {
+        setWorkerDemoProfile(worker.id, { availability: newAvail });
+      } catch (_) {}
+
+      selectEl.value = newAvail;
+      const availLabelEl = document.getElementById("workerDashboardAvailabilityLabel");
+      if (availLabelEl) setTextContent(availLabelEl, newAvail);
+
+      const accountAvailEl = document.getElementById("authWorkerAvailabilityValue");
+      if (accountAvailEl) setTextContent(accountAvailEl, newAvail);
+
+      if (feedbackEl) {
+        setTextContent(
+          feedbackEl,
+          user.authProvider === "firebase"
+            ? `Availability updated to ${newAvail} and saved.`
+            : `Availability updated to ${newAvail} for this session.`
+        );
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("jkfixhub:worker-availability-updated", {
+          detail: { availability: newAvail, uid: targetUid }
+        }));
+      }
+    });
+  }
 
   const authModal = document.getElementById("authModal");
   if (authModal) {

@@ -1271,16 +1271,18 @@ async function renderWorkersView(container) {
       row.appendChild(tdDist);
 
       const tdRating = document.createElement("td");
-      const wRevCount = typeof w.reviewCount === "number" && w.reviewCount > 0 ? w.reviewCount : 0;
-      const wRatingNum = Number(w.rating);
+      const wRevCount = typeof w.verifiedWorkCount === "number"
+        ? w.verifiedWorkCount
+        : (typeof w.reviewCount === "number" && w.reviewCount > 0 ? w.reviewCount : 0);
+      const wRatingNum = Number(w.verifiedWorkAverage ?? w.rating);
       const hasValidWorkerRating = wRevCount > 0 && !Number.isNaN(wRatingNum) && wRatingNum >= 1 && wRatingNum <= 5;
-      const wVwCount = typeof w.verifiedWorkCount === "number" ? w.verifiedWorkCount : null;
-      const wUvCount = typeof w.unverifiedCount === "number" ? w.unverifiedCount : null;
+      const wVwCount = typeof w.verifiedWorkCount === "number" ? w.verifiedWorkCount : wRevCount;
+      const wUvCount = typeof w.unverifiedCount === "number" && w.unverifiedCount > 0 ? w.unverifiedCount : 0;
       tdRating.textContent = hasValidWorkerRating
-        ? (wVwCount !== null && wUvCount !== null && (wVwCount > 0 || wUvCount > 0)
-          ? `★ ${wRatingNum.toFixed(1)} (${wRevCount} · ${wVwCount}V/${wUvCount}U)`
-          : `★ ${wRatingNum.toFixed(1)} (${wRevCount})`)
-        : "No ratings yet";
+        ? (wUvCount > 0
+          ? `★ ${wRatingNum.toFixed(1)} (${wVwCount}V · ${wUvCount}U)`
+          : `★ ${wRatingNum.toFixed(1)} (${wVwCount}V)`)
+        : (wUvCount > 0 ? `No verified ratings yet (${wUvCount}U)` : "No ratings yet");
       row.appendChild(tdRating);
 
       const tdStatus = document.createElement("td");
@@ -1336,7 +1338,14 @@ async function renderWorkersView(container) {
         grid.appendChild(createDetailItem("Full Name", w.name));
         grid.appendChild(createDetailItem("Service", Array.isArray(w.services) && w.services.length ? w.services.join(", ") : (w.service || "—")));
         grid.appendChild(createDetailItem("District", w.district || "—"));
-        grid.appendChild(createDetailItem("Rating & Reviews", hasValidWorkerRating ? `★ ${wRatingNum.toFixed(1)} (${wRevCount} ${wRevCount === 1 ? "review" : "reviews"})` : "New Worker · No ratings yet"));
+        grid.appendChild(createDetailItem(
+          "Rating & Reviews",
+          hasValidWorkerRating
+            ? (wUvCount > 0
+              ? `★ ${wRatingNum.toFixed(1)} (${wVwCount} Verified Work · ${wUvCount} Unverified)`
+              : `★ ${wRatingNum.toFixed(1)} (${wVwCount} Verified Work)`)
+            : (wUvCount > 0 ? `New Worker · No verified ratings yet (${wUvCount} Unverified)` : "New Worker · No ratings yet")
+        ));
         grid.appendChild(createDetailItem("Account Status", statusTextMap[w.status] || String(w.status || "Waiting for Review")));
         grid.appendChild(createDetailItem("Verification", wVerified ? "Verified" : "Waiting for Review"));
         grid.appendChild(createDetailItem("Service Requests", `${workerReqs.length} total (${completedCount} done · ${acceptedCount} in progress · ${pendingCount} waiting · ${rejectedCount} declined)`, true));

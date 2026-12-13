@@ -863,7 +863,10 @@ function handleChatActions(event) {
   }
 
   if (target.closest("#chatBlockUser")) {
-    openModal("destinyBlockModal");
+    const feedback = document.getElementById("chatFeedback");
+    if (feedback) {
+      setTextContent(feedback, "User blocking is not active in this release. Please use Report User for immediate admin review.");
+    }
     return;
   }
 

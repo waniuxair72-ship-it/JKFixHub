@@ -86,9 +86,12 @@ function buildWorkerCard(worker) {
     badgeEl = badge;
   }
 
-  const reviewCount = typeof worker.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0;
-  const parsedRating = Number(worker.rating);
-  const hasGenuineRating = reviewCount > 0 && !Number.isNaN(parsedRating) && parsedRating >= 1 && parsedRating <= 5;
+  const vwCount = typeof worker.verifiedWorkCount === "number"
+    ? worker.verifiedWorkCount
+    : (typeof worker.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0);
+  const uvCount = typeof worker.unverifiedCount === "number" && worker.unverifiedCount > 0 ? worker.unverifiedCount : 0;
+  const parsedRating = Number(worker.verifiedWorkAverage ?? worker.rating);
+  const hasGenuineRating = vwCount > 0 && !Number.isNaN(parsedRating) && parsedRating >= 1 && parsedRating <= 5;
 
   const badgeGroup = document.createElement("div");
   badgeGroup.className = "worker-card-badges";
@@ -106,23 +109,14 @@ function buildWorkerCard(worker) {
   metadata.className = "worker-meta";
   setTextContent(district, worker.district);
   rating.className = hasGenuineRating ? "worker-rating-pill" : "worker-rating-pill is-unrated";
-  const vwCount = typeof worker.verifiedWorkCount === "number" ? worker.verifiedWorkCount : null;
-  const uvCount = typeof worker.unverifiedCount === "number" ? worker.unverifiedCount : null;
-  let ratingDisplay = "No ratings yet";
+  let ratingDisplay;
   if (hasGenuineRating) {
-    if (vwCount !== null && uvCount !== null) {
-      if (vwCount > 0 && uvCount > 0) {
-        ratingDisplay = `${parsedRating.toFixed(1)} ★ (${reviewCount} · ${vwCount} Verified Work)`;
-      } else if (vwCount > 0) {
-        ratingDisplay = `${parsedRating.toFixed(1)} ★ (${vwCount} Verified Work)`;
-      } else if (uvCount > 0) {
-        ratingDisplay = `${parsedRating.toFixed(1)} ★ (${uvCount} Unverified)`;
-      } else {
-        ratingDisplay = `${parsedRating.toFixed(1)} ★ (${reviewCount} ${reviewCount === 1 ? "review" : "reviews"})`;
-      }
-    } else {
-      ratingDisplay = `${parsedRating.toFixed(1)} ★ (${reviewCount} ${reviewCount === 1 ? "review" : "reviews"})`;
-    }
+    const baseLabel = `${parsedRating.toFixed(1)} ★ (${vwCount} Verified Work)`;
+    ratingDisplay = uvCount > 0 ? `${baseLabel} · ${uvCount} Unverified` : baseLabel;
+  } else {
+    ratingDisplay = uvCount > 0
+      ? `No verified ratings yet · ${uvCount} Unverified`
+      : "No ratings yet";
   }
   setTextContent(rating, ratingDisplay);
   availability.className = "availability";

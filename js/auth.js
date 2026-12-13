@@ -14,7 +14,6 @@
 import { closeModal, openModal } from "./modals.js";
 import { openWorkerDashboard, openProfileEditor, stopWorkerDashboardSubscription } from "./worker-dashboard.js";
 import { openCustomerRequests } from "./customer-requests.js";
-import { openAdminDashboard } from "./admin-dashboard.js";
 import { updateRoleBasedHome } from "./smart-home.js";
 import {
   clearRequestState,
@@ -60,7 +59,6 @@ import { stopRequestSuccessSubscription } from "./request.js";
 import { stopCustomerDetailsSubscription } from "./customer-requests.js";
 import { unsubscribeAllFirestoreListeners } from "./firestore-service.js";
 import { closeChat } from "./chat.js";
-import { callDeleteUserAccount } from "./functions-client.js";
 import {
   loadPlatformConfig,
   getCachedPlatformConfig,
@@ -326,6 +324,12 @@ export function clearAuthHash() {
   } catch (_) {}
 }
 
+function redirectToAdminPortal() {
+  if (typeof window === "undefined") return;
+  const search = window.location.search || "";
+  window.location.assign(`admin.html${search}`);
+}
+
 /**
  * Handles direct hash routing on page load or hashchange events.
  * Uses whenAuthReady() to prevent race conditions and preserve user destination.
@@ -397,9 +401,8 @@ export async function handleAuthHashNavigation() {
     await whenAuthReady();
     if (canAccessAdmin()) {
       closeModal("authModal");
-      openAdminDashboard();
+      redirectToAdminPortal();
     } else {
-      closeModal("adminDashboardModal");
       showSignIn();
       openModal("authModal");
     }
@@ -787,11 +790,30 @@ export async function registerCustomer({ name, identifier, email, phone, distric
           }
         }
 
+        let verificationEmailSent = Boolean(createdUser.emailVerified);
+        if (!createdUser.emailVerified && typeof methods.sendEmailVerification === "function") {
+          try {
+            await methods.sendEmailVerification(createdUser);
+            verificationEmailSent = true;
+            recordSecurityEvent("EMAIL_VERIFICATION_SENT", "customer");
+          } catch (verificationErr) {
+            recordSecurityEvent("EMAIL_VERIFICATION_FAILED", "customer");
+            console.warn("[JKFixHub Auth] Customer email verification dispatch notice:", verificationErr?.message || verificationErr);
+          }
+        }
+
+        customerVerificationDismissed = false;
         recordSecurityEvent("REGISTER_SUCCESS", "customer");
         updateAccountControls();
         showAccountView();
-        setAuthFeedback("Account created successfully! Welcome to JK FixHub.", false);
-        return { success: true, recovered: isRecoveredAccount };
+        const customerSignupFeedback = createdUser.emailVerified
+          ? "Account created successfully! Welcome to JK FixHub."
+          : verificationEmailSent
+            ? "Account created! A verification link has been sent to your email. Please verify your email before submitting service requests."
+            : "Account created! Click \"Resend Verification Email\" below to verify your email before submitting service requests.";
+        setAccountFeedback(customerSignupFeedback, false);
+        setAuthFeedback(customerSignupFeedback, false);
+        return { success: true, recovered: isRecoveredAccount, verificationEmailSent };
       } catch (error) {
         recordSecurityEvent("FIREBASE_AUTH_ERROR");
         setAuthStatus(AUTH_STATUS.ERROR, error?.code || "auth-error");
@@ -1656,16 +1678,13 @@ export async function signInUser({ email, password }) {
         updateAccountControls();
 
         if (currentUser.role === "admin") {
+          setAuthFeedback("Signed in as Administrator. Redirecting to Admin Portal...", false);
           try {
             closeModal("authModal");
-            if (typeof window !== "undefined") {
-              window.history?.replaceState?.(null, "", `${window.location.pathname}${window.location.search}#admin`);
-            }
-            openAdminDashboard();
+            redirectToAdminPortal();
           } catch (uiErr) {
             console.warn("[JKFixHub Auth] Admin dashboard navigation notice:", uiErr?.message || uiErr);
           }
-          setAuthFeedback("Signed in as Administrator.", false);
         } else if (currentUser.role === "worker") {
           try {
             closeModal("customerRequestsModal");
@@ -1728,28 +1747,32 @@ export async function signInUser({ email, password }) {
 /**
  * Resends email verification to the authenticated Firebase user.
  */
-export async function resendVerificationEmail() {
+export async function resendVerificationEmail({ returnResult = false, silentDom = false } = {}) {
   const user = getCurrentUser();
-  const resendBtn = typeof document !== "undefined" ? document.getElementById("authResendVerification") : null;
-  const feedback = typeof document !== "undefined" ? document.getElementById("authVerificationActionFeedback") : null;
+  const resendBtn = (!silentDom && typeof document !== "undefined") ? document.getElementById("authResendVerification") : null;
+  const feedback = (!silentDom && typeof document !== "undefined") ? document.getElementById("authVerificationActionFeedback") : null;
+
+  const formatOutput = (success, message) => (returnResult ? { success, message } : success);
 
   if (!user || user.authProvider !== "firebase") {
+    const msg = "Verification email cannot be resent for this account.";
     if (feedback) {
-      setTextContent(feedback, "Verification email cannot be resent for this account.");
+      setTextContent(feedback, msg);
       feedback.hidden = false;
     }
-    return false;
+    return formatOutput(false, msg);
   }
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const msg = "Network connection error. Please reconnect to the internet.";
     if (feedback) {
-      setTextContent(feedback, "Network connection error. Please reconnect to the internet.");
+      setTextContent(feedback, msg);
       feedback.hidden = false;
     }
-    return false;
+    return formatOutput(false, msg);
   }
 
-  const restoreBtn = setButtonLoading(resendBtn, "Sending email...");
+  const restoreBtn = resendBtn ? setButtonLoading(resendBtn, "Sending email...") : () => {};
   if (feedback) {
     setTextContent(feedback, "Sending verification email...");
     feedback.hidden = false;
@@ -1765,23 +1788,25 @@ export async function resendVerificationEmail() {
     if (methods && auth?.currentUser && typeof methods.sendEmailVerification === "function") {
       try {
         await methods.sendEmailVerification(auth.currentUser);
-        recordSecurityEvent("EMAIL_VERIFICATION_SENT");
+        recordSecurityEvent("EMAIL_VERIFICATION_SENT", user.role);
+        const msg = "Verification email resent! Check your inbox and spam folder.";
         if (feedback) {
-          setTextContent(feedback, "Verification email resent! Check your inbox.");
+          setTextContent(feedback, msg);
           feedback.hidden = false;
         }
-        return true;
+        return formatOutput(true, msg);
       } catch (error) {
-        recordSecurityEvent("EMAIL_VERIFICATION_FAILED");
+        recordSecurityEvent("EMAIL_VERIFICATION_FAILED", user.role);
+        const msg = mapFirebaseAuthError(error);
         if (feedback) {
-          setTextContent(feedback, mapFirebaseAuthError(error));
+          setTextContent(feedback, msg);
           feedback.hidden = false;
         }
-        return false;
+        return formatOutput(false, msg);
       }
     }
 
-    return false;
+    return formatOutput(false, "Unable to reach authentication service right now.");
   } finally {
     restoreBtn();
   }
@@ -1791,12 +1816,14 @@ export async function resendVerificationEmail() {
  * Refreshes current user's email verification status by reloading Firebase user
  * and forcing a token refresh. Updates profile, in-memory currentUser, and UI.
  *
+ * @param {object} [options]
+ * @param {boolean} [options.silent=false] When true, skips button loading states and unverified UI warnings.
  * @returns {Promise<{ success: boolean, verified: boolean, message?: string, error?: string }>}
  */
-export async function refreshUserVerificationStatus() {
+export async function refreshUserVerificationStatus({ silent = false } = {}) {
   const user = getCurrentUser();
-  const refreshBtn = typeof document !== "undefined" ? document.getElementById("authRefreshVerification") : null;
-  const feedback = typeof document !== "undefined" ? document.getElementById("authVerificationActionFeedback") : null;
+  const refreshBtn = (!silent && typeof document !== "undefined") ? document.getElementById("authRefreshVerification") : null;
+  const feedback = (!silent && typeof document !== "undefined") ? document.getElementById("authVerificationActionFeedback") : null;
 
   if (!user || user.authProvider !== "firebase") {
     const msg = "Verification status cannot be checked for this account.";
@@ -1816,7 +1843,7 @@ export async function refreshUserVerificationStatus() {
     return { success: false, verified: false, error: errorMsg };
   }
 
-  const restoreBtn = setButtonLoading(refreshBtn, "Checking status...");
+  const restoreBtn = refreshBtn ? setButtonLoading(refreshBtn, "Checking status...") : () => {};
   if (feedback) {
     setTextContent(feedback, "Checking verification status with Firebase...");
     feedback.hidden = false;
@@ -1840,6 +1867,7 @@ export async function refreshUserVerificationStatus() {
         }
 
         const isVerified = Boolean(auth.currentUser.emailVerified);
+        const wasVerified = Boolean(user.emailVerified);
 
         const existingProfile = getApplicationProfile(user.id);
         saveApplicationProfile(user.id, {
@@ -1847,10 +1875,12 @@ export async function refreshUserVerificationStatus() {
           emailVerified: isVerified
         });
 
-        setCurrentUser({
+        const updatedUser = {
           ...user,
           emailVerified: isVerified
-        });
+        };
+        setCurrentUser(updatedUser);
+        persistSessionUser(updatedUser);
 
         if (isVerified) {
           try {
@@ -1868,16 +1898,33 @@ export async function refreshUserVerificationStatus() {
           }
         }
 
-        recordSecurityEvent("AUTH_STATE_CHANGED", user.role);
-        updateAccountControls();
-        showAccountView(true);
+        const authModalOpen = typeof document !== "undefined" && Boolean(document.getElementById("authModal")?.classList.contains("open"));
+        if (!silent || isVerified !== wasVerified) {
+          recordSecurityEvent("AUTH_STATE_CHANGED", user.role);
+          updateAccountControls();
+          if (authModalOpen) {
+            showAccountView(true);
+          }
+        }
 
         const msg = isVerified
-          ? "✓ Email verified successfully!"
+          ? (user.role === "customer"
+              ? "✓ Email verified successfully! You can now submit service requests."
+              : "✓ Email verified successfully!")
           : "Email is not verified yet. Please check your inbox and click the verification link, then check status again.";
+
+        if (isVerified && authModalOpen && (!silent || isVerified !== wasVerified)) {
+          setAccountFeedback(msg, false);
+        }
         if (feedback) {
           setTextContent(feedback, msg);
           feedback.hidden = false;
+        }
+
+        if (typeof document !== "undefined" && isVerified !== wasVerified) {
+          document.dispatchEvent(new CustomEvent("jkfixhub:verification-updated", {
+            detail: { verified: isVerified, uid: user.id }
+          }));
         }
 
         return { success: true, verified: isVerified, message: msg };
@@ -2043,7 +2090,6 @@ export async function signOutUser() {
     closeModal("customerRequestsModal");
     closeModal("customerRequestDetailsModal");
     closeModal("chatModal");
-    closeModal("adminDashboardModal");
 
     clearAuthHash();
     if (typeof window !== "undefined" && window.history?.replaceState) {
@@ -2301,7 +2347,7 @@ export function handleJkMenuAction(action) {
   if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
 
   if (action === "admin-dashboard") {
-    openAdminDashboard();
+    redirectToAdminPortal();
   } else if (action === "sign-in") {
     showSignIn();
     openModal("authModal");
@@ -2526,13 +2572,22 @@ export function showAccountView(preserveFeedback = false) {
     if (isWrk) {
       const uid = user.firebaseUid || user.uid || user.id;
       const agg = calculateWorkerRating(getReviewsForWorker(uid));
-      const storedCount = typeof worker?.reviewCount === "number" ? worker.reviewCount : 0;
-      const storedRating = Number(worker?.rating);
+      const storedVwCount = typeof worker?.verifiedWorkCount === "number"
+        ? worker.verifiedWorkCount
+        : (typeof worker?.reviewCount === "number" ? worker.reviewCount : 0);
+      const storedUvCount = typeof worker?.unverifiedCount === "number" && worker.unverifiedCount > 0 ? worker.unverifiedCount : 0;
+      const storedRating = Number(worker?.verifiedWorkAverage ?? worker?.rating);
       let ratingLabel = "New Worker · No ratings yet";
-      if (agg.reviewCount > 0) {
-        ratingLabel = `${agg.average.toFixed(1)} ★ (${agg.reviewCount} ${agg.reviewCount === 1 ? "review" : "reviews"})`;
-      } else if (storedCount > 0 && !Number.isNaN(storedRating) && storedRating >= 1 && storedRating <= 5) {
-        ratingLabel = `${storedRating.toFixed(1)} ★ (${storedCount} ${storedCount === 1 ? "review" : "reviews"})`;
+      if (agg.verifiedWorkCount > 0) {
+        const vwStr = `${agg.average.toFixed(1)} ★ (${agg.verifiedWorkCount} Verified Work)`;
+        ratingLabel = agg.unverifiedCount > 0 ? `${vwStr} · ${agg.unverifiedCount} Unverified` : vwStr;
+      } else if (agg.unverifiedCount > 0) {
+        ratingLabel = `New Worker · No verified ratings yet (${agg.unverifiedCount} Unverified)`;
+      } else if (storedVwCount > 0 && !Number.isNaN(storedRating) && storedRating >= 1 && storedRating <= 5) {
+        const vwStr = `${storedRating.toFixed(1)} ★ (${storedVwCount} Verified Work)`;
+        ratingLabel = storedUvCount > 0 ? `${vwStr} · ${storedUvCount} Unverified` : vwStr;
+      } else if (storedUvCount > 0) {
+        ratingLabel = `New Worker · No verified ratings yet (${storedUvCount} Unverified)`;
       }
       setTextContent(document.getElementById("authWorkerRatingValue"), ratingLabel);
     }
@@ -2560,18 +2615,36 @@ export function showAccountView(preserveFeedback = false) {
       verifiedBadge.hidden = false;
       if (verificationNotice) verificationNotice.hidden = true;
     } else if (user.role === "customer") {
-      // Customer: email verification is optional and unobtrusive
-      verifiedBadge.hidden = true;
-      if (verificationNotice) {
-        if (customerVerificationDismissed) {
-          verificationNotice.hidden = true;
-        } else {
+      if (user.authProvider === "firebase") {
+        // Customer (Firebase Auth): email verification is required before submitting service requests
+        setTextContent(verifiedBadge, "Email Unverified");
+        verifiedBadge.className = "auth-verification-badge unverified";
+        verifiedBadge.hidden = false;
+        if (verificationNotice) {
           verificationNotice.hidden = false;
-          verificationNotice.classList.add("auth-verification-notice-subtle");
+          verificationNotice.classList.remove("auth-verification-notice-subtle");
           if (verificationPrompt) {
-            setTextContent(verificationPrompt, "Verify your email to help secure your account and recover password if needed.");
+            setTextContent(
+              verificationPrompt,
+              "Your email address is not yet verified. Please check your inbox and verify your email before submitting service requests."
+            );
           }
-          if (dismissNoticeBtn) dismissNoticeBtn.hidden = false;
+          if (dismissNoticeBtn) dismissNoticeBtn.hidden = true;
+        }
+      } else {
+        // Session/demo fallback customer
+        verifiedBadge.hidden = true;
+        if (verificationNotice) {
+          if (customerVerificationDismissed) {
+            verificationNotice.hidden = true;
+          } else {
+            verificationNotice.hidden = false;
+            verificationNotice.classList.add("auth-verification-notice-subtle");
+            if (verificationPrompt) {
+              setTextContent(verificationPrompt, "Verify your email to help secure your account and recover password if needed.");
+            }
+            if (dismissNoticeBtn) dismissNoticeBtn.hidden = false;
+          }
         }
       }
     } else if (user.role === "worker") {
@@ -3016,8 +3089,134 @@ export async function reauthenticateCurrentUser(password) {
   }
 }
 
+const ACCOUNT_DELETION_SUPPORT_EMAIL = "jkfixhub@gmail.com";
+
+function setAccountDeletionFeedback(msg, isErr = false) {
+  if (typeof document === "undefined") return;
+  const feedbackEl = document.getElementById("accountDeletionFeedback");
+  if (!feedbackEl) return;
+  setTextContent(feedbackEl, msg || "");
+  feedbackEl.hidden = !msg;
+  if (isErr) {
+    feedbackEl.classList.remove("auth-success-feedback");
+    feedbackEl.classList.add("auth-feedback");
+  } else {
+    feedbackEl.classList.remove("auth-feedback");
+    feedbackEl.classList.add("auth-success-feedback");
+  }
+}
+
 /**
- * Opens account deletion modal and populates current user's email confirmation field.
+ * Builds pre-filled support email metadata for Spark-compatible manual account deletion requests.
+ *
+ * @param {object} user
+ * @param {string} [reason=""]
+ * @returns {{ recipient: string, subject: string, body: string, mailtoHref: string }}
+ */
+export function buildAccountDeletionMailtoDetails(user, reason = "") {
+  const safeUser = user && typeof user === "object" ? user : {};
+  const roleLabel = safeUser.role === "worker" ? "Worker" : (safeUser.role === "admin" ? "Admin" : "Customer");
+  const accountEmail = (safeUser.email || "").trim() || "Not provided";
+  const accountName = (safeUser.name || "").trim() || "Not provided";
+  const accountUid = safeUser.firebaseUid || safeUser.id || "Unknown";
+  const district = (safeUser.district || "").trim() || "Not specified";
+  const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
+
+  const subject = `[JK FixHub] Account Deletion Request (${roleLabel} - ${accountEmail})`;
+  const bodyLines = [
+    "Hello JK FixHub Administration Team,",
+    "",
+    "Please permanently delete my JK FixHub account after verifying that I have no active (Pending or Accepted) service requests.",
+    "",
+    "Account Details:",
+    `- Role: ${roleLabel}`,
+    `- Name: ${accountName}`,
+    `- Registered Email: ${accountEmail}`,
+    `- Account ID: ${accountUid}`,
+    `- District: ${district}`
+  ];
+  if (cleanReason) {
+    bodyLines.push(`- Notes / Reason: ${cleanReason}`);
+  }
+  bodyLines.push(
+    "",
+    "I understand that deletion requests are processed manually within 24-48 hours, and that safety/compliance records are preserved in anonymized form."
+  );
+
+  const body = bodyLines.join("\n");
+  const mailtoHref = `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  return {
+    recipient: ACCOUNT_DELETION_SUPPORT_EMAIL,
+    subject,
+    body,
+    mailtoHref
+  };
+}
+
+/**
+ * Synchronizes the mailto link in #accountDeletionModal with the active user and optional reason.
+ */
+export function syncAccountDeletionMailtoLink() {
+  if (typeof document === "undefined") return null;
+  const user = getCurrentUser();
+  const reasonEl = document.getElementById("deleteAccountReason");
+  const mailtoLink = document.getElementById("mailtoDeletionRequestLink");
+  const details = buildAccountDeletionMailtoDetails(user, reasonEl?.value || "");
+  if (mailtoLink) {
+    mailtoLink.setAttribute("href", details.mailtoHref);
+  }
+  return details;
+}
+
+/**
+ * Copies pre-formatted deletion request details to the clipboard as a fallback when no mail app opens.
+ */
+export async function copyAccountDeletionRequestDetails() {
+  const details = syncAccountDeletionMailtoLink();
+  if (!details) return false;
+  const formattedText = `To: ${details.recipient}\nSubject: ${details.subject}\n\n${details.body}`;
+
+  let copied = false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(formattedText);
+      copied = true;
+    }
+  } catch (_) {}
+
+  if (!copied && typeof document !== "undefined") {
+    try {
+      const temp = document.createElement("textarea");
+      temp.value = formattedText;
+      temp.setAttribute("readonly", "");
+      temp.style.position = "fixed";
+      temp.style.left = "-9999px";
+      document.body.appendChild(temp);
+      temp.select();
+      copied = Boolean(document.execCommand?.("copy"));
+      document.body.removeChild(temp);
+    } catch (_) {}
+  }
+
+  if (copied) {
+    setAccountDeletionFeedback(
+      `✓ Request details copied! Send them from your registered email to ${ACCOUNT_DELETION_SUPPORT_EMAIL}. Our team typically processes requests within 24–48 hours.`,
+      false
+    );
+  } else {
+    const userEmail = getCurrentUser()?.email;
+    const userEmailNote = userEmail ? ` (${userEmail})` : "";
+    setAccountDeletionFeedback(
+      `Could not copy automatically. Please email ${ACCOUNT_DELETION_SUPPORT_EMAIL} from your registered email${userEmailNote} with your account email and ID.`,
+      true
+    );
+  }
+  return copied;
+}
+
+/**
+ * Opens account deletion modal and populates the manual deletion request details.
  */
 export function openAccountDeletionModal() {
   if (typeof document === "undefined") return;
@@ -3029,155 +3228,17 @@ export function openAccountDeletionModal() {
     emailField.value = user.email || "";
   }
 
-  const passwordField = document.getElementById("deleteAccountPassword");
-  if (passwordField) {
-    passwordField.value = "";
+  const reasonField = document.getElementById("deleteAccountReason");
+  if (reasonField) {
+    reasonField.value = "";
   }
 
-  const feedbackEl = document.getElementById("accountDeletionFeedback");
-  if (feedbackEl) {
-    feedbackEl.hidden = true;
-    setTextContent(feedbackEl, "");
-  }
-
-  const passwordErrorEl = document.getElementById("deleteAccountPasswordError");
-  if (passwordErrorEl) {
-    passwordErrorEl.hidden = true;
-    setTextContent(passwordErrorEl, "");
-  }
+  setAccountDeletionFeedback("", false);
+  syncAccountDeletionMailtoLink();
 
   closeModal("customerProfileEditModal");
   closeModal("workerProfileEditModal");
   openModal("accountDeletionModal");
-}
-
-/**
- * Handles account deletion execution:
- * 1. Validates password presence.
- * 2. Re-authenticates with Firebase Auth.
- * 3. Calls Cloud Function deleteUserAccount.
- * 4. On active request rejection, directs user to My Requests or Worker Dashboard.
- * 5. On failure, presents clear safe error without signing out.
- * 6. On confirmed success (status === "COMPLETED"), tears down session, signs out,
- *    updates home view, and presents confirmation toast.
- *
- * @param {string} password
- * @returns {Promise<{ success: boolean, error?: string, data?: any }>}
- */
-export async function executeAccountDeletion(password) {
-  const form = document.getElementById("accountDeletionForm");
-  const feedbackEl = document.getElementById("accountDeletionFeedback");
-  const submitBtn = document.getElementById("confirmDeleteAccountBtn");
-  const passwordErrorEl = document.getElementById("deleteAccountPasswordError");
-
-  function setFeedback(msg, isErr = true) {
-    if (feedbackEl) {
-      setTextContent(feedbackEl, msg || "");
-      feedbackEl.hidden = !msg;
-      if (isErr) {
-        feedbackEl.classList.remove("auth-success-feedback");
-        feedbackEl.classList.add("auth-feedback");
-      } else {
-        feedbackEl.classList.remove("auth-feedback");
-        feedbackEl.classList.add("auth-success-feedback");
-      }
-    }
-  }
-
-  function setPasswordError(msg) {
-    if (passwordErrorEl) {
-      setTextContent(passwordErrorEl, msg || "");
-      passwordErrorEl.hidden = !msg;
-    }
-  }
-
-  setFeedback("", false);
-  setPasswordError("");
-
-  const trimmedPassword = typeof password === "string" ? password.trim() : "";
-  if (!trimmedPassword) {
-    setPasswordError("Please enter your current password to confirm deletion.");
-    return { success: false, error: "Password required" };
-  }
-
-  const user = getCurrentUser();
-  if (!user) {
-    setFeedback("No active account session found. Please sign in again.", true);
-    return { success: false, error: "No user" };
-  }
-
-  // Prevent duplicate clicks while loading
-  if (submitBtn?.disabled || submitBtn?.dataset?.loading === "true") {
-    return { success: false, error: "Deletion already in progress." };
-  }
-
-  const restoreBtn = setButtonLoading(submitBtn, "Verifying password...");
-
-  try {
-    // 1. Fresh re-authentication gate
-    const reauthResult = await reauthenticateCurrentUser(trimmedPassword);
-    if (!reauthResult.success) {
-      setPasswordError(reauthResult.error || "Incorrect password.");
-      setFeedback(reauthResult.error || "Password verification failed. Account was not deleted.", true);
-      return { success: false, error: reauthResult.error };
-    }
-
-    restoreBtn.updateText("Deleting account...");
-    setFeedback("Permanently deleting your account and sanitizing personal data...", false);
-
-    // 2. Authoritative backend Cloud Function invocation
-    const result = await callDeleteUserAccount();
-
-    if (!result.success || (result.data?.status !== "COMPLETED" && result.data?.success !== true)) {
-      let errorMsg = result.error || "Account deletion failed on server. Your account remains active.";
-
-      if (
-        result.code?.includes("failed-precondition") ||
-        (result.error && result.error.toLowerCase().includes("active service request"))
-      ) {
-        const dest = user.role === "worker" ? "Worker Dashboard" : "My Requests";
-        errorMsg = `Cannot delete account while you have active service requests. Please go to ${dest} to complete ongoing work or cancel pending requests before deleting your account.`;
-      }
-
-      setFeedback(errorMsg, true);
-      return { success: false, error: errorMsg };
-    }
-
-    // 3. Confirmed success: teardown session and notify user
-    restoreBtn.updateText("Account Deleted");
-
-    closeModal("accountDeletionModal");
-    closeModal("customerProfileEditModal");
-    closeModal("workerProfileEditModal");
-    closeModal("authModal");
-
-    try {
-      const auth = getFirebaseAuth();
-      const methods = await getFirebaseAuthMethods();
-      if (methods && auth && typeof methods.signOut === "function") {
-        await methods.signOut(auth);
-      }
-    } catch (signOutErr) {
-      console.warn("[JKFixHub Auth] Post-deletion sign-out notice:", signOutErr?.message || signOutErr);
-    }
-
-    demoLogout();
-    clearCurrentUser();
-    clearRequestState();
-    clearAuthHash();
-    showSignedOutView(false);
-
-    if (typeof updateRoleBasedHome === "function") {
-      try {
-        updateRoleBasedHome();
-      } catch (_) {}
-    }
-
-    showAppToast("Your account has been deleted and personal data removed.");
-    return { success: true, data: result.data };
-  } finally {
-    restoreBtn();
-  }
 }
 
 /**
@@ -3231,6 +3292,20 @@ export function initializeAuth() {
   if (dismissVerificationNoticeBtn) {
     dismissVerificationNoticeBtn.addEventListener("click", () => {
       dismissCustomerVerificationReminder();
+    });
+  }
+
+  // Silently re-check Firebase email verification when an unverified user returns to the tab
+  if (typeof window !== "undefined") {
+    let lastFocusVerificationCheckAt = 0;
+    window.addEventListener("focus", () => {
+      const user = getCurrentUser();
+      if (!user || user.authProvider !== "firebase" || user.emailVerified) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const now = Date.now();
+      if (now - lastFocusVerificationCheckAt < 5000) return;
+      lastFocusVerificationCheckAt = now;
+      refreshUserVerificationStatus({ silent: true }).catch(() => {});
     });
   }
 
@@ -3393,7 +3468,7 @@ export function initializeAuth() {
       openWorkerDashboard();
     } else if (target.closest("#openAdminDashboardBtn")) {
       closeModal("authModal");
-      openAdminDashboard();
+      redirectToAdminPortal();
     } else if (target.closest("#backToAccount")) {
       showAccountView();
     } else if (target.closest("#authBackToRoles")) {
@@ -3450,31 +3525,46 @@ export function initializeAuth() {
     });
   }
 
+  const deleteAccountReasonInput = document.getElementById("deleteAccountReason");
+  if (deleteAccountReasonInput) {
+    deleteAccountReasonInput.addEventListener("input", () => {
+      syncAccountDeletionMailtoLink();
+    });
+  }
+
+  const copyDeletionRequestBtn = document.getElementById("copyDeletionRequestBtn");
+  if (copyDeletionRequestBtn) {
+    copyDeletionRequestBtn.addEventListener("click", async () => {
+      await copyAccountDeletionRequestDetails();
+    });
+  }
+
+  const mailtoDeletionRequestLink = document.getElementById("mailtoDeletionRequestLink");
+  if (mailtoDeletionRequestLink) {
+    mailtoDeletionRequestLink.addEventListener("click", () => {
+      syncAccountDeletionMailtoLink();
+      setAccountDeletionFeedback(
+        `Opening your email app to send your deletion request to ${ACCOUNT_DELETION_SUPPORT_EMAIL} (typically processed within 24–48 hours). If your email app does not open, click "Copy Request Details" and send it directly to ${ACCOUNT_DELETION_SUPPORT_EMAIL}.`,
+        false
+      );
+    });
+  }
+
   const accountDeletionForm = document.getElementById("accountDeletionForm");
   if (accountDeletionForm) {
-    accountDeletionForm.addEventListener("submit", async (e) => {
+    accountDeletionForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      const pwdInput = document.getElementById("deleteAccountPassword");
-      const password = pwdInput ? pwdInput.value : "";
-      await executeAccountDeletion(password);
+      syncAccountDeletionMailtoLink();
+      document.getElementById("mailtoDeletionRequestLink")?.click();
     });
   }
 
   const accountDeletionModalEl = document.getElementById("accountDeletionModal");
   if (accountDeletionModalEl) {
     accountDeletionModalEl.addEventListener("modal:close", () => {
-      const pwdInput = document.getElementById("deleteAccountPassword");
-      if (pwdInput) pwdInput.value = "";
-      const fb = document.getElementById("accountDeletionFeedback");
-      if (fb) {
-        fb.hidden = true;
-        setTextContent(fb, "");
-      }
-      const err = document.getElementById("deleteAccountPasswordError");
-      if (err) {
-        err.hidden = true;
-        setTextContent(err, "");
-      }
+      const reasonInput = document.getElementById("deleteAccountReason");
+      if (reasonInput) reasonInput.value = "";
+      setAccountDeletionFeedback("", false);
     });
   }
 
@@ -3543,7 +3633,7 @@ export function initializeAuth() {
                   if (currentUser.role === "admin") {
                     if (currentHash === "#admin" || currentHash === "#admin-dashboard") {
                       closeModal("authModal");
-                      openAdminDashboard();
+                      redirectToAdminPortal();
                     }
                   } else if (currentUser.role === "worker") {
                     if (currentHash === "#worker-dashboard" || currentHash === "#dashboard") {

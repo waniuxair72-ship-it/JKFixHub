@@ -264,10 +264,10 @@ function toggleReviewModalMode(showSuccess, { isEdit = false, rating = 5, review
       setTextContent(
         document.getElementById("reviewSuccessMessage"),
         isEdit
-          ? "Your updated review has been saved and the technician's rating has been recalculated."
+          ? "Your updated review has been saved and the technician's verified rating summary has been refreshed."
           : isVerifiedWork
             ? "Your Verified Work review has been published and now contributes to this technician's genuine rating."
-            : "Your general feedback has been published as an Unverified Experience review."
+            : "Your feedback has been published as an Unverified Experience review (shown separately and not included in the worker's verified star rating)."
       );
       setTextContent(
         document.getElementById("reviewSuccessRating"),
@@ -606,7 +606,9 @@ export async function openViewReviewModal(requestIdOrReviewId) {
 
   activeViewedReviewId = review.id;
   const rType = resolveReviewType(review);
-  const typeLabel = rType === REVIEW_TYPES.VERIFIED_WORK ? "Verified Work" : "Unverified Experience";
+  const typeLabel = rType === REVIEW_TYPES.VERIFIED_WORK
+    ? "Verified Work"
+    : "Unverified Experience (not included in rating)";
   const ratingLabel = REVIEW_RATING_LABELS[Number(review.rating)] || "";
   setTextContent(document.getElementById("viewReviewWorker"), review.workerName || "Service Professional");
   setTextContent(
@@ -760,7 +762,10 @@ export function buildReviewCard(review, isCurrentWorker = false, badgeMap = null
     ? "review-type-pill review-verified-pill is-verified-work"
     : "review-type-pill is-unverified-experience";
   typePill.dataset.reviewTypePill = reviewType;
-  setTextContent(typePill, isVerifiedWork ? "Verified Work" : "Unverified Experience");
+  setTextContent(
+    typePill,
+    isVerifiedWork ? "Verified Work" : "Unverified Experience (not included in rating)"
+  );
   authorWrap.appendChild(typePill);
 
   meta.className = "review-card-meta";
@@ -882,80 +887,91 @@ function buildRatingSummaryCard(summary) {
   const summaryCard = document.createElement("div");
   summaryCard.className = "worker-reviews-aggregate-card";
 
-  // Left score overview
+  const vwCount = Number(summary.verifiedWorkCount || 0);
+  const uvCount = Number(summary.unverifiedCount || 0);
+
+  // Left score overview (strictly reflects Verified Work reviews)
   const overview = document.createElement("div");
   overview.className = "reviews-aggregate-overview";
 
   const avgNumber = document.createElement("span");
   avgNumber.className = "reviews-aggregate-number";
-  setTextContent(avgNumber, summary.average.toFixed(1));
+  setTextContent(avgNumber, vwCount > 0 ? summary.average.toFixed(1) : "—");
 
   const avgStars = document.createElement("span");
   avgStars.className = "reviews-aggregate-stars";
-  avgStars.setAttribute("aria-label", `${summary.average.toFixed(1)} out of 5 stars`);
-  setTextContent(avgStars, renderStarSymbols(summary.average));
+  if (vwCount > 0) {
+    avgStars.setAttribute("aria-label", `${summary.average.toFixed(1)} out of 5 stars`);
+    setTextContent(avgStars, renderStarSymbols(summary.average));
+  } else {
+    avgStars.setAttribute("aria-label", "No verified ratings yet");
+    setTextContent(avgStars, "No verified ratings yet");
+  }
 
   const countWrap = document.createElement("div");
   countWrap.className = "reviews-aggregate-count";
   setTextContent(
     countWrap,
-    `Based on ${summary.reviewCount} published ${summary.reviewCount === 1 ? "review" : "reviews"}`
+    vwCount > 0
+      ? `Based on ${vwCount} Verified Work ${vwCount === 1 ? "review" : "reviews"}`
+      : "No verified ratings yet · Headline score excludes unverified feedback"
   );
 
   // Separate transparent breakdown of Verified Work vs Unverified Experience reviews
   const breakdownWrap = document.createElement("div");
   breakdownWrap.className = "reviews-type-breakdown";
-  const vwCount = Number(summary.verifiedWorkCount || 0);
-  const uvCount = Number(summary.unverifiedCount || 0);
 
   const vwChip = document.createElement("span");
   vwChip.className = "reviews-type-stat is-verified-work";
-  const vwAvgSuffix = vwCount > 0 && uvCount > 0 && typeof summary.verifiedWorkAverage === "number"
-    ? ` (${summary.verifiedWorkAverage.toFixed(1)} ★)`
-    : "";
-  setTextContent(vwChip, `Verified Work: ${vwCount}${vwAvgSuffix}`);
+  setTextContent(vwChip, `Verified Work: ${vwCount}`);
+  breakdownWrap.appendChild(vwChip);
 
-  const uvChip = document.createElement("span");
-  uvChip.className = "reviews-type-stat is-unverified-experience";
-  setTextContent(uvChip, `Unverified Experience: ${uvCount}`);
-
-  breakdownWrap.append(vwChip, uvChip);
-
-  overview.append(avgNumber, avgStars, countWrap, breakdownWrap);
-
-  // Right 5-star distribution breakdown
-  const distWrap = document.createElement("div");
-  distWrap.className = "reviews-distribution";
-  distWrap.setAttribute("aria-label", "Rating distribution");
-
-  const dist = summary.distribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  for (let star = 5; star >= 1; star--) {
-    const count = dist[star] || 0;
-    const pct = summary.reviewCount > 0 ? Math.round((count / summary.reviewCount) * 100) : 0;
-
-    const row = document.createElement("div");
-    row.className = "reviews-dist-row";
-
-    const label = document.createElement("span");
-    label.className = "reviews-dist-label";
-    setTextContent(label, `${star} ★`);
-
-    const track = document.createElement("div");
-    track.className = "reviews-dist-track";
-    const fill = document.createElement("div");
-    fill.className = "reviews-dist-fill";
-    fill.style.width = `${pct}%`;
-    track.appendChild(fill);
-
-    const countEl = document.createElement("span");
-    countEl.className = "reviews-dist-count";
-    setTextContent(countEl, String(count));
-
-    row.append(label, track, countEl);
-    distWrap.appendChild(row);
+  if (uvCount > 0) {
+    const uvChip = document.createElement("span");
+    uvChip.className = "reviews-type-stat is-unverified-experience";
+    setTextContent(uvChip, `Unverified Experience: ${uvCount} (not included in rating)`);
+    breakdownWrap.appendChild(uvChip);
   }
 
-  summaryCard.append(overview, distWrap);
+  overview.append(avgNumber, avgStars, countWrap, breakdownWrap);
+  summaryCard.append(overview);
+
+  // Right 5-star distribution breakdown (strictly Verified Work reviews)
+  if (vwCount > 0) {
+    const distWrap = document.createElement("div");
+    distWrap.className = "reviews-distribution";
+    distWrap.setAttribute("aria-label", "Verified rating distribution");
+
+    const dist = summary.distribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    for (let star = 5; star >= 1; star--) {
+      const count = dist[star] || 0;
+      const pct = Math.round((count / vwCount) * 100);
+
+      const row = document.createElement("div");
+      row.className = "reviews-dist-row";
+
+      const label = document.createElement("span");
+      label.className = "reviews-dist-label";
+      setTextContent(label, `${star} ★`);
+
+      const track = document.createElement("div");
+      track.className = "reviews-dist-track";
+      const fill = document.createElement("div");
+      fill.className = "reviews-dist-fill";
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+
+      const countEl = document.createElement("span");
+      countEl.className = "reviews-dist-count";
+      setTextContent(countEl, String(count));
+
+      row.append(label, track, countEl);
+      distWrap.appendChild(row);
+    }
+
+    summaryCard.append(distWrap);
+  }
+
   return summaryCard;
 }
 
@@ -1061,7 +1077,7 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
   const wrapper = document.createElement("div");
   wrapper.className = "worker-reviews-shell";
 
-  if (summary.reviewCount > 0) {
+  if (summary.verifiedWorkCount > 0 || summary.unverifiedCount > 0) {
     wrapper.appendChild(buildRatingSummaryCard(summary));
   }
 

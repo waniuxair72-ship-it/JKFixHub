@@ -129,18 +129,20 @@ function startRequestSuccessSubscription(requestId) {
 let isSubmitting = false;
 let savedDraft = null;
 
-function setRequestFeedback(message, isError = true, showAuthActions = false) {
+function setRequestFeedback(message, isError = true, actionMode = false) {
   const feedback = document.getElementById("requestFeedback");
   if (!feedback) return;
 
   const msgSpan = document.getElementById("requestFeedbackMessage");
-  const actionsEl = document.getElementById("requestAuthPromptActions");
+  const authActionsEl = document.getElementById("requestAuthPromptActions");
+  const verifyActionsEl = document.getElementById("requestVerifyPromptActions");
 
   if (!message) {
     feedback.hidden = true;
     if (msgSpan) setTextContent(msgSpan, "");
     else setTextContent(feedback, "");
-    if (actionsEl) actionsEl.hidden = true;
+    if (authActionsEl) authActionsEl.hidden = true;
+    if (verifyActionsEl) verifyActionsEl.hidden = true;
     return;
   }
 
@@ -153,8 +155,32 @@ function setRequestFeedback(message, isError = true, showAuthActions = false) {
     setTextContent(feedback, message);
   }
 
-  if (actionsEl) {
-    actionsEl.hidden = !showAuthActions;
+  const normalizedMode = actionMode === true ? "auth" : (actionMode || "none");
+  if (authActionsEl) {
+    authActionsEl.hidden = normalizedMode !== "auth";
+  }
+  if (verifyActionsEl) {
+    verifyActionsEl.hidden = normalizedMode !== "verify";
+  }
+}
+
+async function refreshVerificationForRequestGate() {
+  const currentUser = getCurrentUser();
+  if (!currentUser || currentUser.authProvider !== "firebase") {
+    return Boolean(currentUser?.emailVerified);
+  }
+  if (currentUser.emailVerified === true) {
+    return true;
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return false;
+  }
+  try {
+    const { refreshUserVerificationStatus } = await import("./auth.js");
+    const result = await refreshUserVerificationStatus({ silent: true });
+    return Boolean(result?.verified);
+  } catch (_) {
+    return Boolean(getCurrentUser()?.emailVerified);
   }
 }
 
@@ -215,11 +241,21 @@ function renderSelectedWorker(worker) {
     nameRow.appendChild(createVerifiedWorkerBadge({ compact: true }));
   }
   setTextContent(service, worker?.service || "");
-  const wCount = typeof worker?.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0;
-  const wRatingNum = Number(worker?.rating);
-  const ratingStr = wCount > 0 && !Number.isNaN(wRatingNum) && wRatingNum >= 1 && wRatingNum <= 5
-    ? `${wRatingNum.toFixed(1)} ★ (${wCount})`
-    : "New Worker · No ratings yet";
+  const wVerifiedCount = typeof worker?.verifiedWorkCount === "number"
+    ? worker.verifiedWorkCount
+    : (typeof worker?.reviewCount === "number" && worker.reviewCount > 0 ? worker.reviewCount : 0);
+  const wUnverifiedCount = typeof worker?.unverifiedCount === "number" && worker.unverifiedCount > 0 ? worker.unverifiedCount : 0;
+  const wRatingNum = Number(worker?.verifiedWorkAverage ?? worker?.rating);
+  let ratingStr;
+  if (wVerifiedCount > 0 && !Number.isNaN(wRatingNum) && wRatingNum >= 1 && wRatingNum <= 5) {
+    ratingStr = wUnverifiedCount > 0
+      ? `${wRatingNum.toFixed(1)} ★ (${wVerifiedCount} Verified · ${wUnverifiedCount} Unverified)`
+      : `${wRatingNum.toFixed(1)} ★ (${wVerifiedCount} Verified)`;
+  } else if (wUnverifiedCount > 0) {
+    ratingStr = `New Worker · No verified ratings yet (${wUnverifiedCount} Unverified)`;
+  } else {
+    ratingStr = "New Worker · No ratings yet";
+  }
   setTextContent(districtRating, `${worker?.district || "J&K"} · ${ratingStr}`);
   details.append(nameRow, service, districtRating);
   container.append(avatar, details);
@@ -352,6 +388,20 @@ export function initializeRequestFlow() {
       setRequestFeedback(`New requests in ${selectedWorker.district} are currently paused by platform administration.`, true, false);
     } else if (requestServiceSelect?.value && !isServiceCurrentlyEnabled(requestServiceSelect.value, cachedCfg)) {
       setRequestFeedback(`The service category "${requestServiceSelect.value}" is currently unavailable for new requests.`, true, false);
+    } else if (currentUser?.authProvider === "firebase" && currentUser?.emailVerified === false) {
+      setRequestFeedback(
+        "Please verify your email address before submitting a service request. Check your inbox (and spam folder), or use the options below.",
+        true,
+        "verify"
+      );
+      refreshVerificationForRequestGate().then((verifiedNow) => {
+        if (verifiedNow && requestModal.classList.contains("open")) {
+          const msgSpan = document.getElementById("requestFeedbackMessage");
+          if (msgSpan && /verify your email/i.test(msgSpan.textContent || "")) {
+            setRequestFeedback("✓ Email verified! You can now send your service request.", false, false);
+          }
+        }
+      });
     }
 
     openModal("requestModal");
@@ -380,6 +430,63 @@ export function initializeRequestFlow() {
       openModal("authModal");
     });
   }
+
+  const resendVerifyBtn = document.getElementById("requestResendVerifyBtn");
+  if (resendVerifyBtn) {
+    resendVerifyBtn.addEventListener("click", async () => {
+      const restoreBtn = setButtonLoading(resendVerifyBtn, "Sending...");
+      try {
+        const { resendVerificationEmail } = await import("./auth.js");
+        const res = await resendVerificationEmail({ returnResult: true, silentDom: true });
+        if (res && typeof res === "object") {
+          setRequestFeedback(res.message || "Verification email sent! Check your inbox.", !res.success, "verify");
+        } else {
+          setRequestFeedback(
+            res ? "Verification email sent! Check your inbox and spam folder." : "Unable to resend verification email right now.",
+            !res,
+            "verify"
+          );
+        }
+      } catch (_) {
+        setRequestFeedback("Unable to resend verification email right now.", true, "verify");
+      } finally {
+        restoreBtn();
+      }
+    });
+  }
+
+  const refreshVerifyBtn = document.getElementById("requestRefreshVerifyBtn");
+  if (refreshVerifyBtn) {
+    refreshVerifyBtn.addEventListener("click", async () => {
+      const restoreBtn = setButtonLoading(refreshVerifyBtn, "Checking...");
+      try {
+        const { refreshUserVerificationStatus } = await import("./auth.js");
+        const res = await refreshUserVerificationStatus({ silent: true });
+        if (res?.verified) {
+          setRequestFeedback("✓ Email verified! You can now send your service request.", false, false);
+        } else {
+          setRequestFeedback(
+            res?.error || "Email is not verified yet. Please click the verification link in your inbox, then check again.",
+            true,
+            "verify"
+          );
+        }
+      } catch (_) {
+        setRequestFeedback("Unable to check verification status right now.", true, "verify");
+      } finally {
+        restoreBtn();
+      }
+    });
+  }
+
+  document.addEventListener("jkfixhub:verification-updated", (event) => {
+    if (event?.detail?.verified && requestModal.classList.contains("open")) {
+      const msgSpan = document.getElementById("requestFeedbackMessage");
+      if (msgSpan && /verify your email|not verified yet|verification email/i.test(msgSpan.textContent || "")) {
+        setRequestFeedback("✓ Email verified! You can now send your service request.", false, false);
+      }
+    }
+  });
 
   const viewRequestsBtn = document.getElementById("requestSuccessViewRequestsBtn");
   if (viewRequestsBtn) {
@@ -524,13 +631,19 @@ export function initializeRequestFlow() {
       return;
     }
 
-    if (currentUser.authProvider === "firebase" && currentUser.emailVerified === false) {
-      setRequestFeedback(
-        "Please verify your email address to submit service requests. Check your inbox or profile settings to verify.",
-        true,
-        false
-      );
-      return;
+    let activeUser = currentUser;
+    if (activeUser.authProvider === "firebase" && activeUser.emailVerified === false) {
+      const verifiedNow = await refreshVerificationForRequestGate();
+      activeUser = getCurrentUser() || activeUser;
+      if (!verifiedNow && activeUser.emailVerified === false) {
+        setRequestFeedback(
+          "Please verify your email address to submit service requests. Check your inbox or use the actions below.",
+          true,
+          "verify"
+        );
+        document.getElementById("requestFeedback")?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+        return;
+      }
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -565,10 +678,16 @@ export function initializeRequestFlow() {
 
       if (!result || !result.success || !result.request) {
         let errorMsg = result?.error || "Failed to submit request. Please try again.";
-        if (currentUser && currentUser.emailVerified === false && /permission[- ]denied/i.test(errorMsg)) {
-          errorMsg = "Please verify your email address to submit service requests. Check your inbox or profile settings to verify.";
+        const latestUser = getCurrentUser() || activeUser;
+        const isUnverifiedPermDenied =
+          latestUser &&
+          latestUser.authProvider === "firebase" &&
+          latestUser.emailVerified === false &&
+          /permission[- ]denied/i.test(errorMsg);
+        if (isUnverifiedPermDenied) {
+          errorMsg = "Please verify your email address to submit service requests. Check your inbox or use the actions below.";
         }
-        setRequestFeedback(errorMsg, true, false);
+        setRequestFeedback(errorMsg, true, isUnverifiedPermDenied ? "verify" : false);
         return;
       }
 
@@ -586,15 +705,21 @@ export function initializeRequestFlow() {
       console.error("[JKFixHub Request] Error creating request:", err);
       const isNetwork = (typeof navigator !== "undefined" && navigator.onLine === false) || err?.code === "unavailable";
       const isPermissionDenied = err?.code === "permission-denied" || /permission[- ]denied/i.test(err?.message || "");
+      const latestUser = getCurrentUser() || activeUser;
+      const isUnverifiedPermDenied =
+        isPermissionDenied &&
+        latestUser &&
+        latestUser.authProvider === "firebase" &&
+        latestUser.emailVerified === false;
       let errMsg;
       if (isNetwork) {
         errMsg = "Network connection error. Please check your internet connection and try again.";
-      } else if (isPermissionDenied && currentUser && currentUser.emailVerified === false) {
-        errMsg = "Please verify your email address to submit service requests. Check your inbox or profile settings to verify.";
+      } else if (isUnverifiedPermDenied) {
+        errMsg = "Please verify your email address to submit service requests. Check your inbox or use the actions below.";
       } else {
         errMsg = "Failed to send request. Please try again.";
       }
-      setRequestFeedback(errMsg, true, false);
+      setRequestFeedback(errMsg, true, isUnverifiedPermDenied ? "verify" : false);
     } finally {
       isSubmitting = false;
       restoreBtn();

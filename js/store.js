@@ -8,6 +8,7 @@ import {
   validateLocation,
   validatePersonName,
   validatePhone,
+  validateService,
   validateText,
   validateReview,
   validateReport,
@@ -221,7 +222,7 @@ export function getWorkers() {
   if (Array.isArray(state.discoveredWorkers)) {
     return state.discoveredWorkers.map((worker) => ({ ...worker }));
   }
-  return workers.map((worker) => getWorkerById(worker.id));
+  return [];
 }
 
 export function getState() {
@@ -251,9 +252,8 @@ export function setCurrentUser(user) {
     throw new TypeError("A current user must have a non-empty ID and name.");
   }
   if (user.role === "admin") {
-    const isDemoAdmin = user.id === "demo-admin-primary";
     const isRealAdmin = (user.authProvider === "firebase" || Boolean(user.firebaseUid)) && customerIdPattern.test(user.id);
-    if (!isDemoAdmin && !isRealAdmin) {
+    if (!isRealAdmin) {
       recordSecurityEvent("UNAUTHORIZED_ADMIN_ACTION", "tampered");
       throw new TypeError("Invalid admin credentials.");
     }
@@ -380,9 +380,8 @@ export function canAccessAdmin() {
     recordSecurityEvent("ADMIN_ACCESS_DENIED", user.role);
     return false;
   }
-  const isDemoAdmin = user.id === "demo-admin-primary";
   const isRealAdmin = (user.authProvider === "firebase" || Boolean(user.firebaseUid)) && customerIdPattern.test(user.id);
-  if (!isDemoAdmin && !isRealAdmin) {
+  if (!isRealAdmin) {
     recordSecurityEvent("ADMIN_ACCESS_DENIED", "tampered");
     recordSecurityEvent("UNAUTHORIZED_ADMIN_ACTION", user.role);
     return false;
@@ -415,20 +414,7 @@ export function canViewAuditLog() {
 }
 
 export function loginAsAdminForDemo() {
-  const adminUser = {
-    id: "demo-admin-primary",
-    role: "admin",
-    name: "Platform Administrator",
-    email: null,
-    phone: null,
-    photo: null,
-    district: null,
-    createdAt: new Date().toISOString()
-  };
-  setCurrentUser(adminUser);
-  recordSecurityEvent("ADMIN_ACCESS_GRANTED", "admin");
-  recordAuditEvent("ADMIN_LOGIN", "session", adminUser.id, "success");
-  return { ...adminUser };
+  throw new Error("Legacy storefront admin preview is disabled. Sign in via admin.html.");
 }
 
 export function logoutAdminForDemo() {
@@ -476,13 +462,12 @@ export function setWorkerDemoProfile(id, profile) {
   if ("name" in profile && !validatePersonName(profile.name)) {
     throw new TypeError("The demo worker name is invalid.");
   }
-  if ("service" in profile && !workers.some((item) => item.service === profile.service)) {
+  if ("service" in profile && !validateService(profile.service)) {
     throw new RangeError("The demo worker service is not supported.");
   }
   if (
     "district" in profile &&
-    (!validateText(profile.district, { minLength: 2, maxLength: 80 }) ||
-      !workers.some((item) => item.district === profile.district))
+    !validateText(profile.district, { minLength: 2, maxLength: 80 })
   ) {
     throw new RangeError("The demo worker district is not supported.");
   }
@@ -510,6 +495,15 @@ export function setWorkerDemoProfile(id, profile) {
   if ("experience" in profile) updatedProfile.experience = profile.experience.trim();
   if ("availability" in profile) updatedProfile.availability = profile.availability;
   state.workerDemoProfiles[worker.id] = updatedProfile;
+
+  if (Array.isArray(state.discoveredWorkers)) {
+    const strId = String(id);
+    const idx = state.discoveredWorkers.findIndex((item) => String(item.id) === strId || String(item.uid) === strId);
+    if (idx !== -1) {
+      state.discoveredWorkers[idx] = { ...state.discoveredWorkers[idx], ...updatedProfile };
+    }
+  }
+
   return getWorkerById(worker.id);
 }
 
@@ -1390,14 +1384,13 @@ export function calculateWorkerRating(reviews) {
       verifiedWorkCount: 0,
       verifiedWorkAverage: null,
       unverifiedCount: 0,
+      totalReviewCount: 0,
       displayRating: "No ratings yet",
       distribution
     };
   }
 
   const seenKeys = new Set();
-  let totalRating = 0;
-  let validCount = 0;
   let verifiedSum = 0;
   let verifiedWorkCount = 0;
   let unverifiedCount = 0;
@@ -1420,41 +1413,42 @@ export function calculateWorkerRating(reviews) {
     const val = Number(r.rating);
     if (!Number.isInteger(val) || val < 1 || val > 5) continue;
 
-    totalRating += val;
-    validCount += 1;
-    distribution[val] += 1;
+    // Headline star rating and distribution count ONLY Verified Work reviews.
+    // Unverified Experience reviews remain counted separately and never alter the star average.
     if (rType === REVIEW_TYPES.VERIFIED_WORK) {
       verifiedSum += val;
       verifiedWorkCount += 1;
+      distribution[val] += 1;
     } else {
       unverifiedCount += 1;
     }
   }
 
-  if (validCount === 0) {
+  if (verifiedWorkCount === 0) {
     return {
       rating: null,
       reviewCount: 0,
       average: 0,
       verifiedWorkCount: 0,
       verifiedWorkAverage: null,
-      unverifiedCount: 0,
-      displayRating: "No ratings yet",
+      unverifiedCount,
+      totalReviewCount: unverifiedCount,
+      displayRating: unverifiedCount > 0 ? "No verified ratings yet" : "No ratings yet",
       distribution
     };
   }
 
   // Integer-scaled half-up rounding to 1 decimal place
-  const avg = Math.round((totalRating * 10) / validCount) / 10;
-  const verifiedWorkAverage = verifiedWorkCount > 0 ? Math.round((verifiedSum * 10) / verifiedWorkCount) / 10 : null;
+  const verifiedWorkAverage = Math.round((verifiedSum * 10) / verifiedWorkCount) / 10;
   return {
-    rating: avg,
-    reviewCount: validCount,
-    average: avg,
+    rating: verifiedWorkAverage,
+    reviewCount: verifiedWorkCount,
+    average: verifiedWorkAverage,
     verifiedWorkCount,
     verifiedWorkAverage,
     unverifiedCount,
-    displayRating: `${avg.toFixed(1)} ★`,
+    totalReviewCount: verifiedWorkCount + unverifiedCount,
+    displayRating: `${verifiedWorkAverage.toFixed(1)} ★`,
     distribution
   };
 }
@@ -1466,7 +1460,7 @@ export function getWorkerRatingSummary(workerId) {
 
 /**
  * Synchronizes an in-memory discovered worker's rating & reviewCount directly from
- * genuine published reviews (never invents defaults).
+ * genuine published Verified Work reviews (never lets Unverified Experience skew ratings).
  */
 export function syncDiscoveredWorkerRating(workerId, explicitSummary = null) {
   if (!workerId) return null;
@@ -1477,11 +1471,14 @@ export function syncDiscoveredWorkerRating(workerId, explicitSummary = null) {
       (item) => String(item.id) === targetStr || String(item.uid) === targetStr
     );
     if (w) {
-      w.rating = summary.reviewCount > 0 ? summary.rating : null;
-      w.reviewCount = summary.reviewCount;
-      w.verifiedWorkCount = summary.verifiedWorkCount || 0;
+      const vwCount = summary.verifiedWorkCount || 0;
+      const uvCount = summary.unverifiedCount || 0;
+      w.rating = vwCount > 0 ? summary.rating : null;
+      w.reviewCount = vwCount;
+      w.verifiedWorkCount = vwCount;
       w.verifiedWorkAverage = summary.verifiedWorkAverage ?? null;
-      w.unverifiedCount = summary.unverifiedCount || 0;
+      w.unverifiedCount = uvCount;
+      w.totalReviewCount = summary.totalReviewCount ?? (vwCount + uvCount);
       w.ratingDistribution = summary.distribution;
     }
   }
