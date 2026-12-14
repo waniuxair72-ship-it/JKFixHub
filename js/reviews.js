@@ -1022,7 +1022,9 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
   let fetchFailed = false;
 
   try {
-    const res = await getWorkerFirestoreReviewsWithMeta(workerId);
+    const res = await getWorkerFirestoreReviewsWithMeta(workerId, {
+      forceRefresh: Boolean(options?.forceRefresh)
+    });
     firestoreReviews = Array.isArray(res?.reviews) ? res.reviews : [];
     fromFirestore = Boolean(res?.fromFirestore);
     if (fromFirestore) {
@@ -1061,7 +1063,7 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
       retryBtn.type = "button";
       retryBtn.className = "button subtle";
       setTextContent(retryBtn, "Retry");
-      retryBtn.onclick = () => renderWorkerReviews(workerId, container, options);
+      retryBtn.onclick = () => renderWorkerReviews(workerId, container, { ...options, forceRefresh: true });
       errorWrap.append(errorMsg, retryBtn);
       container.replaceChildren(errorWrap);
       return;
@@ -1409,7 +1411,7 @@ async function handleWorkerReplyFormSubmit(event) {
     if (user?.role === "worker") {
       const reviewsContainer = document.getElementById("workerDashboardReviews");
       if (reviewsContainer) {
-        renderWorkerReviews(workerUid, reviewsContainer);
+        renderWorkerReviews(workerUid, reviewsContainer, { forceRefresh: true });
       }
     }
   } catch (err) {

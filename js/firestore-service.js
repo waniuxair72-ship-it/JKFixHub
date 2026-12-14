@@ -1176,6 +1176,8 @@ export async function updateAdminReviewStatus(reviewId, status, adminUid, note =
     });
 
     const workerUid = prevData?.workerUid || (prevData?.workerId != null ? String(prevData.workerId) : null);
+    invalidatePublicWorkersCache();
+    invalidateWorkerReviewsCache(workerUid);
     const updatedRating = workerUid ? await recalculateWorkerRatingInFirestore(workerUid) : null;
 
     await recordAdminAuditLog({
@@ -2335,139 +2337,199 @@ export async function getAdminAnalyticsData() {
   }
 }
 
+// Short-term in-memory cache + in-flight deduplication for public worker discovery (Spark read quota protection)
+const PUBLIC_WORKERS_CACHE_TTL_MS = 60000;
+let cachedPublicWorkers = null;
+let publicWorkersCachedAt = 0;
+let publicWorkersInFlight = null;
+let publicWorkersGeneration = 0;
+
+function clonePublicWorkers(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((w) => ({
+    ...w,
+    ratingDistribution: w?.ratingDistribution
+      ? { ...w.ratingDistribution }
+      : { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
+  }));
+}
+
+/**
+ * Invalidates the in-memory public workers discovery cache and any in-flight fetch.
+ * Called automatically on review mutations so verified ratings refresh immediately.
+ */
+export function invalidatePublicWorkersCache() {
+  publicWorkersGeneration += 1;
+  cachedPublicWorkers = null;
+  publicWorkersCachedAt = 0;
+  publicWorkersInFlight = null;
+}
+
+async function fetchPublicWorkersUncached() {
+  const { db } = await initializeFirestoreClient();
+  const methods = await getFirestoreMethods();
+  if (!db || !methods || typeof methods.getDocs !== "function" || typeof methods.collection !== "function") {
+    throw new Error("Firestore client or methods unavailable.");
+  }
+
+  if (typeof methods.query !== "function" || typeof methods.where !== "function") {
+    throw new Error("Query constraints unavailable.");
+  }
+
+  const workersCol = methods.collection(db, "workers");
+  const q = methods.query(
+    workersCol,
+    methods.where("isVerified", "==", true),
+    methods.where("status", "==", "active")
+  );
+
+  const snap = await methods.getDocs(q);
+  const workers = [];
+  snap.forEach((doc) => {
+    if (!doc || typeof doc.id !== "string" || !doc.id.trim()) return;
+
+    const data = typeof doc.data === "function" ? doc.data() : doc.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+
+    // Approval gating: strictly active AND officially verified (blocks stale isVerified:true if workerVerification is Revoked/Rejected)
+    if (!isWorkerOfficiallyVerified(data) || data.status !== "active") return;
+
+    // Malformed profile checks: must have valid string name, service, and district
+    if (typeof data.name !== "string" || !data.name.trim()) return;
+    if (typeof data.service !== "string" || !data.service.trim()) return;
+    if (typeof data.district !== "string" || !data.district.trim()) return;
+
+    const name = data.name.trim();
+    const service = data.service.trim();
+    const district = data.district.trim();
+    const initials = typeof data.initials === "string" && data.initials.trim()
+      ? data.initials.trim()
+      : name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "SP";
+    const experience = typeof data.experience === "string" && data.experience.trim() ? data.experience.trim() : "Experienced";
+    const availability = typeof data.availability === "string" && data.availability.trim() ? data.availability.trim() : "Available";
+    const storedVwCount = typeof data.verifiedWorkCount === "number"
+      ? data.verifiedWorkCount
+      : (typeof data.reviewCount === "number" && data.reviewCount > 0 ? data.reviewCount : 0);
+    const storedUvCount = typeof data.unverifiedCount === "number" && data.unverifiedCount > 0 ? data.unverifiedCount : 0;
+    const parsedStoredRating = Number(data.verifiedWorkAverage ?? data.rating);
+    const hasValidStoredRating = storedVwCount > 0 && !Number.isNaN(parsedStoredRating) && parsedStoredRating >= 1 && parsedStoredRating <= 5;
+    const rating = hasValidStoredRating ? Math.round(parsedStoredRating * 10) / 10 : null;
+    const reviewCount = hasValidStoredRating ? storedVwCount : 0;
+    const isVerified = isWorkerOfficiallyVerified(data);
+    const status = "active";
+    const services = Array.isArray(data.services) && data.services.length
+      ? data.services.join(", ")
+      : service;
+    const about = typeof data.about === "string" && data.about.trim()
+      ? data.about.trim()
+      : `${experience} specialist providing reliable ${service.toLowerCase()} services in ${district}.`;
+
+    workers.push({
+      id: doc.id,
+      uid: doc.id,
+      name,
+      initials,
+      service,
+      services,
+      district,
+      experience,
+      availability,
+      rating,
+      reviewCount,
+      verifiedWorkCount: reviewCount,
+      verifiedWorkAverage: rating,
+      unverifiedCount: storedUvCount,
+      ratingDistribution: data.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+      isVerified,
+      status,
+      about,
+      isDemo: false
+    });
+  });
+
+  // Hydrate authoritative genuine ratings directly from published /reviews documents
+  // so cards/search always reflect real published customer reviews (never stale or default 5.0).
+  if (workers.length > 0) {
+    try {
+      const reviewsQuery = methods.query(
+        methods.collection(db, "reviews"),
+        methods.where("status", "==", "published")
+      );
+      const revSnap = await methods.getDocs(reviewsQuery);
+      const publishedReviews = [];
+      if (revSnap && typeof revSnap.forEach === "function") {
+        revSnap.forEach((d) => {
+          const rData = typeof d.data === "function" ? d.data() : d;
+          if (rData) publishedReviews.push({ id: d.id, ...rData });
+        });
+      }
+      const ratingsMap = aggregatePublishedReviewsByWorker(publishedReviews);
+      for (const w of workers) {
+        const agg = ratingsMap.get(String(w.id));
+        if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
+          w.rating = agg.rating;
+          w.reviewCount = agg.reviewCount;
+          w.verifiedWorkCount = agg.verifiedWorkCount;
+          w.verifiedWorkAverage = agg.verifiedWorkAverage;
+          w.unverifiedCount = agg.unverifiedCount;
+          w.ratingDistribution = agg.distribution;
+        } else {
+          w.rating = null;
+          w.reviewCount = 0;
+          w.verifiedWorkCount = 0;
+          w.verifiedWorkAverage = null;
+          w.unverifiedCount = 0;
+          w.ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+        }
+      }
+    } catch (revErr) {
+      console.warn("[JKFixHub Discovery] Published reviews hydration notice:", revErr?.message || revErr);
+    }
+  }
+
+  return workers;
+}
+
 /**
  * Loads real worker profiles from Firestore /workers collection for public customer discovery.
+ * Uses a 60-second in-memory TTL cache and in-flight promise deduplication to protect Spark read quota.
  * Sanitizes data to never expose private worker information (phone numbers, email).
  * Filters out suspended or inactive accounts.
  * @returns {Promise<Array<object>>}
  */
-export async function getPublicWorkers({ throwOnError = false } = {}) {
+export async function getPublicWorkers({ throwOnError = false, forceRefresh = false } = {}) {
   try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function" || typeof methods.collection !== "function") {
-      if (throwOnError) throw new Error("Firestore client or methods unavailable.");
-      return [];
+    if (!forceRefresh && cachedPublicWorkers && Date.now() - publicWorkersCachedAt < PUBLIC_WORKERS_CACHE_TTL_MS) {
+      return clonePublicWorkers(cachedPublicWorkers);
     }
 
-    if (typeof methods.query !== "function" || typeof methods.where !== "function") {
-      console.warn("[JKFixHub Discovery] Query constraints unavailable. Public discovery deferred.");
-      if (throwOnError) throw new Error("Query constraints unavailable.");
-      return [];
+    if (forceRefresh) {
+      publicWorkersGeneration += 1;
     }
 
-    const workersCol = methods.collection(db, "workers");
-    const q = methods.query(
-      workersCol,
-      methods.where("isVerified", "==", true),
-      methods.where("status", "==", "active")
-    );
-
-    const snap = await methods.getDocs(q);
-    const workers = [];
-    snap.forEach((doc) => {
-      if (!doc || typeof doc.id !== "string" || !doc.id.trim()) return;
-
-      const data = typeof doc.data === "function" ? doc.data() : doc.data;
-      if (!data || typeof data !== "object" || Array.isArray(data)) return;
-
-      // Approval gating: strictly active AND officially verified (blocks stale isVerified:true if workerVerification is Revoked/Rejected)
-      if (!isWorkerOfficiallyVerified(data) || data.status !== "active") return;
-
-      // Malformed profile checks: must have valid string name, service, and district
-      if (typeof data.name !== "string" || !data.name.trim()) return;
-      if (typeof data.service !== "string" || !data.service.trim()) return;
-      if (typeof data.district !== "string" || !data.district.trim()) return;
-
-      const name = data.name.trim();
-      const service = data.service.trim();
-      const district = data.district.trim();
-      const initials = typeof data.initials === "string" && data.initials.trim()
-        ? data.initials.trim()
-        : name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "SP";
-      const experience = typeof data.experience === "string" && data.experience.trim() ? data.experience.trim() : "Experienced";
-      const availability = typeof data.availability === "string" && data.availability.trim() ? data.availability.trim() : "Available";
-      const storedVwCount = typeof data.verifiedWorkCount === "number"
-        ? data.verifiedWorkCount
-        : (typeof data.reviewCount === "number" && data.reviewCount > 0 ? data.reviewCount : 0);
-      const storedUvCount = typeof data.unverifiedCount === "number" && data.unverifiedCount > 0 ? data.unverifiedCount : 0;
-      const parsedStoredRating = Number(data.verifiedWorkAverage ?? data.rating);
-      const hasValidStoredRating = storedVwCount > 0 && !Number.isNaN(parsedStoredRating) && parsedStoredRating >= 1 && parsedStoredRating <= 5;
-      const rating = hasValidStoredRating ? Math.round(parsedStoredRating * 10) / 10 : null;
-      const reviewCount = hasValidStoredRating ? storedVwCount : 0;
-      const isVerified = isWorkerOfficiallyVerified(data);
-      const status = "active";
-      const services = Array.isArray(data.services) && data.services.length
-        ? data.services.join(", ")
-        : service;
-      const about = typeof data.about === "string" && data.about.trim()
-        ? data.about.trim()
-        : `${experience} specialist providing reliable ${service.toLowerCase()} services in ${district}.`;
-
-      workers.push({
-        id: doc.id,
-        uid: doc.id,
-        name,
-        initials,
-        service,
-        services,
-        district,
-        experience,
-        availability,
-        rating,
-        reviewCount,
-        verifiedWorkCount: reviewCount,
-        verifiedWorkAverage: rating,
-        unverifiedCount: storedUvCount,
-        ratingDistribution: data.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
-        isVerified,
-        status,
-        about,
-        isDemo: false
-      });
-    });
-
-    // Hydrate authoritative genuine ratings directly from published /reviews documents
-    // so cards/search always reflect real published customer reviews (never stale or default 5.0).
-    if (workers.length > 0) {
-      try {
-        const reviewsQuery = methods.query(
-          methods.collection(db, "reviews"),
-          methods.where("status", "==", "published")
-        );
-        const revSnap = await methods.getDocs(reviewsQuery);
-        const publishedReviews = [];
-        if (revSnap && typeof revSnap.forEach === "function") {
-          revSnap.forEach((d) => {
-            const rData = typeof d.data === "function" ? d.data() : d;
-            if (rData) publishedReviews.push({ id: d.id, ...rData });
-          });
-        }
-        const ratingsMap = aggregatePublishedReviewsByWorker(publishedReviews);
-        for (const w of workers) {
-          const agg = ratingsMap.get(String(w.id));
-          if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
-            w.rating = agg.rating;
-            w.reviewCount = agg.reviewCount;
-            w.verifiedWorkCount = agg.verifiedWorkCount;
-            w.verifiedWorkAverage = agg.verifiedWorkAverage;
-            w.unverifiedCount = agg.unverifiedCount;
-            w.ratingDistribution = agg.distribution;
-          } else {
-            w.rating = null;
-            w.reviewCount = 0;
-            w.verifiedWorkCount = 0;
-            w.verifiedWorkAverage = null;
-            w.unverifiedCount = 0;
-            w.ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    const requestGeneration = publicWorkersGeneration;
+    let fetchPromise = !forceRefresh ? publicWorkersInFlight : null;
+    if (!fetchPromise) {
+      fetchPromise = fetchPublicWorkersUncached()
+        .then((workers) => {
+          if (requestGeneration === publicWorkersGeneration) {
+            cachedPublicWorkers = clonePublicWorkers(workers);
+            publicWorkersCachedAt = Date.now();
           }
-        }
-      } catch (revErr) {
-        console.warn("[JKFixHub Discovery] Published reviews hydration notice:", revErr?.message || revErr);
+          return workers;
+        })
+        .finally(() => {
+          if (publicWorkersInFlight === fetchPromise) {
+            publicWorkersInFlight = null;
+          }
+        });
+      if (!forceRefresh) {
+        publicWorkersInFlight = fetchPromise;
       }
     }
 
-    return workers;
+    const workers = await fetchPromise;
+    return clonePublicWorkers(workers);
   } catch (err) {
     console.warn("[JKFixHub Discovery] Real workers fetch notice:", err?.message || err);
     if (throwOnError) throw err;
@@ -3675,6 +3737,8 @@ export async function createFirestoreReview(reviewData) {
     };
 
     await methods.setDoc(reviewRef, docPayload);
+    invalidatePublicWorkersCache();
+    invalidateWorkerReviewsCache(String(workerId));
 
     return {
       success: true,
@@ -3813,6 +3877,8 @@ export async function createFirestoreUnverifiedReview(reviewData) {
     };
 
     await methods.setDoc(reviewRef, docPayload);
+    invalidatePublicWorkersCache();
+    invalidateWorkerReviewsCache(cleanWorkerUid);
 
     return {
       success: true,
@@ -3916,6 +3982,8 @@ export async function updateFirestoreCustomerReview(reviewId, { rating, text = "
     };
 
     await methods.updateDoc(reviewRef, updates);
+    invalidatePublicWorkersCache();
+    invalidateWorkerReviewsCache(prev.workerUid || (prev.workerId != null ? String(prev.workerId) : null));
 
     return {
       success: true,
@@ -3931,52 +3999,83 @@ export async function updateFirestoreCustomerReview(reviewId, { rating, text = "
   }
 }
 
+// Short-term per-worker reviews TTL cache + in-flight dedup (protects Spark read quota)
+const WORKER_REVIEWS_CACHE_TTL_MS = 45000;
+const workerReviewsCache = new Map();
+const workerReviewsInFlight = new Map();
+const workerReviewsGeneration = new Map();
+let globalWorkerReviewsGeneration = 0;
+
+function isLegacyWorkerIdentifier(targetId) {
+  return /^\d+$/.test(targetId) || /^(?:demo-worker-|worker-)\d+$/i.test(targetId);
+}
+
+function getWorkerReviewsGen(targetId) {
+  return workerReviewsGeneration.get(targetId) || 0;
+}
+
+function cloneWorkerReviewsResult(entry) {
+  return {
+    reviews: Array.isArray(entry?.reviews) ? entry.reviews.map((r) => ({ ...r })) : [],
+    fromFirestore: Boolean(entry?.fromFirestore)
+  };
+}
+
 /**
- * Loads published customer reviews for a given worker from Cloud Firestore with metadata
- * indicating whether the result came from an authoritative live Firestore query.
- * Queries both workerUid and legacy workerId fields so legitimate legacy reviews never disappear.
- *
- * @param {string|number} workerId
- * @returns {Promise<{ reviews: Array<object>, fromFirestore: boolean }>}
+ * Invalidates the per-worker reviews TTL cache and in-flight requests.
+ * Call with a workerId after submitting, editing, moderating, or replying to a review,
+ * or without arguments to clear all cached worker review lists.
+ * @param {string|number|null} [workerId]
  */
-export async function getWorkerFirestoreReviewsWithMeta(workerId) {
-  if (!workerId) return { reviews: [], fromFirestore: false };
+export function invalidateWorkerReviewsCache(workerId = null) {
+  if (workerId !== null && workerId !== undefined && String(workerId).trim()) {
+    const key = String(workerId).trim();
+    workerReviewsGeneration.set(key, getWorkerReviewsGen(key) + 1);
+    workerReviewsCache.delete(key);
+    workerReviewsInFlight.delete(key);
+    return;
+  }
+  globalWorkerReviewsGeneration += 1;
+  workerReviewsCache.clear();
+  workerReviewsInFlight.clear();
+  workerReviewsGeneration.clear();
+}
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
+async function fetchWorkerReviewsUncached(targetId, { includeLegacyQuery = false } = {}) {
+  const { db } = await initializeFirestoreClient();
+  const methods = await getFirestoreMethods();
 
-    if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
-      return { reviews: [], fromFirestore: false };
-    }
+  if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+    return { reviews: [], fromFirestore: false };
+  }
 
-    const targetId = String(workerId);
-    const colRef = methods.collection(db, "reviews");
-    const collectedById = new Map();
+  const colRef = methods.collection(db, "reviews");
+  const collectedById = new Map();
 
-    const collectSnap = (snap) => {
-      if (!snap || typeof snap.forEach !== "function") return;
-      snap.forEach((doc) => {
-        const data = typeof doc.data === "function" ? doc.data() : doc;
-        if (!data) return;
-        if (String(data.workerUid) === targetId || String(data.workerId) === targetId) {
-          if (data.status === "published") {
-            collectedById.set(doc.id, { id: doc.id, ...data });
-          }
+  const collectSnap = (snap) => {
+    if (!snap || typeof snap.forEach !== "function") return;
+    snap.forEach((doc) => {
+      const data = typeof doc.data === "function" ? doc.data() : doc;
+      if (!data) return;
+      if (String(data.workerUid) === targetId || String(data.workerId) === targetId) {
+        if (data.status === "published") {
+          collectedById.set(doc.id, { id: doc.id, ...data });
         }
-      });
-    };
+      }
+    });
+  };
 
-    if (typeof methods.query === "function" && typeof methods.where === "function") {
-      const qPrimary = methods.query(
-        colRef,
-        methods.where("workerUid", "==", targetId),
-        methods.where("status", "==", "published")
-      );
-      const primarySnap = await methods.getDocs(qPrimary);
-      collectSnap(primarySnap);
+  if (typeof methods.query === "function" && typeof methods.where === "function") {
+    const qPrimary = methods.query(
+      colRef,
+      methods.where("workerUid", "==", targetId),
+      methods.where("status", "==", "published")
+    );
+    const primarySnap = await methods.getDocs(qPrimary);
+    collectSnap(primarySnap);
 
-      // Always also query legacy workerId field so older reviews are preserved alongside newer ones
+    // Only run the legacy workerId query when targetId looks like a legacy ID or explicitly requested
+    if (includeLegacyQuery === true || isLegacyWorkerIdentifier(targetId)) {
       try {
         const qLegacy = methods.query(
           colRef,
@@ -3988,18 +4087,82 @@ export async function getWorkerFirestoreReviewsWithMeta(workerId) {
       } catch {
         // Legacy fallback non-fatal
       }
-    } else {
-      const allSnap = await methods.getDocs(colRef);
-      collectSnap(allSnap);
+    }
+  } else {
+    const allSnap = await methods.getDocs(colRef);
+    collectSnap(allSnap);
+  }
+
+  const reviews = Array.from(collectedById.values());
+  reviews.sort((a, b) => {
+    const aTime = typeof a.createdAtMs === "number" ? a.createdAtMs : (Date.parse(a.createdAt || 0) || 0);
+    const bTime = typeof b.createdAtMs === "number" ? b.createdAtMs : (Date.parse(b.createdAt || 0) || 0);
+    return bTime - aTime;
+  });
+  return { reviews, fromFirestore: true };
+}
+
+/**
+ * Loads published customer reviews for a given worker from Cloud Firestore with metadata
+ * indicating whether the result came from an authoritative live Firestore query.
+ * Uses a 45-second per-worker TTL cache + in-flight deduplication and avoids redundant
+ * legacy workerId queries unless targetId is a legacy ID or includeLegacyQuery is true.
+ *
+ * @param {string|number} workerId
+ * @param {{ forceRefresh?: boolean, includeLegacyQuery?: boolean }} [options]
+ * @returns {Promise<{ reviews: Array<object>, fromFirestore: boolean }>}
+ */
+export async function getWorkerFirestoreReviewsWithMeta(
+  workerId,
+  { forceRefresh = false, includeLegacyQuery = false } = {}
+) {
+  if (!workerId) return { reviews: [], fromFirestore: false };
+  const targetId = String(workerId).trim();
+  if (!targetId) return { reviews: [], fromFirestore: false };
+
+  try {
+    if (!forceRefresh && !includeLegacyQuery) {
+      const cached = workerReviewsCache.get(targetId);
+      if (cached && Date.now() - cached.cachedAt < WORKER_REVIEWS_CACHE_TTL_MS) {
+        return cloneWorkerReviewsResult(cached);
+      }
+      const inFlight = workerReviewsInFlight.get(targetId);
+      if (inFlight) {
+        return cloneWorkerReviewsResult(await inFlight);
+      }
+    } else if (forceRefresh) {
+      workerReviewsGeneration.set(targetId, getWorkerReviewsGen(targetId) + 1);
+      workerReviewsCache.delete(targetId);
     }
 
-    const reviews = Array.from(collectedById.values());
-    reviews.sort((a, b) => {
-      const aTime = typeof a.createdAtMs === "number" ? a.createdAtMs : (Date.parse(a.createdAt || 0) || 0);
-      const bTime = typeof b.createdAtMs === "number" ? b.createdAtMs : (Date.parse(b.createdAt || 0) || 0);
-      return bTime - aTime;
-    });
-    return { reviews, fromFirestore: true };
+    const reqGlobalGen = globalWorkerReviewsGeneration;
+    const reqWorkerGen = getWorkerReviewsGen(targetId);
+    const fetchPromise = fetchWorkerReviewsUncached(targetId, { includeLegacyQuery })
+      .then((res) => {
+        if (
+          res.fromFirestore &&
+          reqGlobalGen === globalWorkerReviewsGeneration &&
+          reqWorkerGen === getWorkerReviewsGen(targetId)
+        ) {
+          workerReviewsCache.set(targetId, {
+            reviews: res.reviews.map((r) => ({ ...r })),
+            fromFirestore: true,
+            cachedAt: Date.now()
+          });
+        }
+        return res;
+      })
+      .finally(() => {
+        if (workerReviewsInFlight.get(targetId) === fetchPromise) {
+          workerReviewsInFlight.delete(targetId);
+        }
+      });
+
+    if (!forceRefresh && !includeLegacyQuery) {
+      workerReviewsInFlight.set(targetId, fetchPromise);
+    }
+
+    return cloneWorkerReviewsResult(await fetchPromise);
   } catch (err) {
     console.warn("[JKFixHub Review] Worker reviews fetch error:", err?.message || err);
     throw err;
@@ -4082,6 +4245,7 @@ export async function addFirestoreWorkerReviewReply(reviewId, replyText, workerU
         };
 
     await methods.updateDoc(reviewRef, payload);
+    invalidateWorkerReviewsCache(workerUid);
 
     return { success: true, error: null };
   } catch (err) {

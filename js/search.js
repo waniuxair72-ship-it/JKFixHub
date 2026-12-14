@@ -361,7 +361,7 @@ export function initializeSearch({ showToast } = {}) {
 
     if (target.closest("[data-search-retry]")) {
       window.clearTimeout(searchTimer);
-      fetchLiveWorkers().catch(() => {});
+      fetchLiveWorkers({ forceRefresh: true }).catch(() => {});
     }
   });
 
@@ -400,10 +400,10 @@ export function initializeSearch({ showToast } = {}) {
     updateResults();
   });
 
-  async function fetchLiveWorkers() {
+  async function fetchLiveWorkers({ forceRefresh = false } = {}) {
     renderLoading();
     try {
-      const realWorkers = await getPublicWorkers({ throwOnError: true });
+      const realWorkers = await getPublicWorkers({ throwOnError: true, forceRefresh });
       if (Array.isArray(realWorkers)) {
         setDiscoveredWorkers(realWorkers);
       }

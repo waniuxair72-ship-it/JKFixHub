@@ -4,6 +4,269 @@
    ========================================================================== */
 
 /* ==========================================================================
+   FAST INSTA/FB-STYLE FULLSCREEN OPENING REVEAL (~1.05s, GPU transform/opacity)
+   ========================================================================== */
+.app-launch-splash {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 78% 18%, rgba(124, 58, 237, 0.12), transparent 48%),
+    radial-gradient(ellipse at 22% 82%, rgba(37, 99, 235, 0.10), transparent 48%),
+    var(--bg, #f8fafc);
+  pointer-events: auto;
+  will-change: transform, opacity;
+}
+
+[data-theme="dark"] .app-launch-splash {
+  background:
+    radial-gradient(ellipse at 78% 18%, rgba(124, 58, 237, 0.22), transparent 50%),
+    radial-gradient(ellipse at 22% 82%, rgba(56, 189, 248, 0.14), transparent 50%),
+    var(--bg, #090d16);
+}
+
+html[data-jk-intro="play"] .app-launch-splash:not([hidden]) {
+  display: flex;
+}
+
+html[data-jk-intro="skip"] .app-launch-splash,
+html[data-jk-intro="done"] .app-launch-splash {
+  display: none !important;
+}
+
+.app-launch-splash.is-exiting {
+  pointer-events: none;
+  animation: splashZoomFadeOut 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.app-splash-aura {
+  position: absolute;
+  width: min(380px, 84vw);
+  height: min(380px, 84vw);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at center,
+    rgba(56, 189, 248, 0.32) 0%,
+    rgba(37, 99, 235, 0.22) 38%,
+    rgba(124, 58, 237, 0.10) 64%,
+    transparent 76%
+  );
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: splashRadialPulse 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+[data-theme="dark"] .app-splash-aura {
+  background: radial-gradient(
+    circle at center,
+    rgba(56, 189, 248, 0.38) 0%,
+    rgba(99, 102, 241, 0.28) 40%,
+    rgba(168, 85, 247, 0.14) 66%,
+    transparent 78%
+  );
+}
+
+.app-splash-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+  max-width: 100%;
+  text-align: center;
+}
+
+.app-splash-emblem {
+  position: relative;
+  width: min(248px, 64vw);
+  aspect-ratio: 1 / 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.app-splash-ring-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.app-splash-rail {
+  transform-origin: 270px 270px;
+  will-change: transform, opacity;
+  animation: splashRailSpin 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.app-splash-arc {
+  transform-origin: 270px 270px;
+  will-change: transform, opacity;
+}
+
+.app-splash-arc-tl { animation: splashArcSnapTL 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.02s both; }
+.app-splash-arc-tr { animation: splashArcSnapTR 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both; }
+.app-splash-arc-bl { animation: splashArcSnapBL 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both; }
+.app-splash-arc-br { animation: splashArcSnapBR 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.11s both; }
+
+.app-splash-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: splashWordmarkIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.app-splash-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: clamp(1.45rem, 6.2vw, 1.9rem);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.app-splash-jk {
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 55%, #7c3aed 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.app-splash-hub {
+  color: #0f172a;
+}
+
+[data-theme="dark"] .app-splash-hub {
+  color: #f8fafc;
+}
+
+.app-splash-underline {
+  width: 56%;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb 0%, #06b6d4 55%, #ffffff 100%);
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: splashUnderlineExpand 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+
+.app-splash-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    108deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.48) 50%,
+    transparent 68%
+  );
+  will-change: transform, opacity;
+  animation: splashLightSweep 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
+}
+
+[data-theme="dark"] .app-splash-sweep {
+  background: linear-gradient(
+    108deg,
+    transparent 32%,
+    rgba(125, 211, 252, 0.38) 50%,
+    transparent 68%
+  );
+}
+
+.app-splash-tagline {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--muted, #475569);
+  will-change: transform, opacity;
+  animation: splashTaglineIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+
+@keyframes splashRadialPulse {
+  0% { transform: scale(0.55); opacity: 0; }
+  45% { transform: scale(1.06); opacity: 0.92; }
+  100% { transform: scale(1.16); opacity: 0.55; }
+}
+
+@keyframes splashRailSpin {
+  0% { transform: rotate(-70deg) scale(0.84); opacity: 0; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+@keyframes splashArcSnapTL {
+  0% { transform: rotate(-28deg) scale(0.76); opacity: 0; }
+  65% { transform: rotate(3deg) scale(1.025); opacity: 1; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+@keyframes splashArcSnapTR {
+  0% { transform: rotate(30deg) scale(0.76); opacity: 0; }
+  65% { transform: rotate(-2deg) scale(1.025); opacity: 1; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+@keyframes splashArcSnapBL {
+  0% { transform: rotate(28deg) scale(0.76); opacity: 0; }
+  65% { transform: rotate(-2.5deg) scale(1.025); opacity: 1; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+@keyframes splashArcSnapBR {
+  0% { transform: rotate(-30deg) scale(0.76); opacity: 0; }
+  65% { transform: rotate(2.5deg) scale(1.025); opacity: 1; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+@keyframes splashWordmarkIn {
+  0% { transform: scale(0.86); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes splashUnderlineExpand {
+  0% { transform: scaleX(0); opacity: 0; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes splashLightSweep {
+  0% { transform: translateX(-115%); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateX(115%); opacity: 0; }
+}
+
+@keyframes splashTaglineIn {
+  0% { transform: translateY(6px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes splashZoomFadeOut {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.09); opacity: 0; }
+}
+
+@media (max-width: 420px) {
+  .app-splash-emblem {
+    width: min(210px, 58vw);
+  }
+  .app-splash-tagline {
+    font-size: 0.82rem;
+  }
+}
+
+/* ==========================================================================
    KASHMIR-INSPIRED MOUNTAIN & LAKE HERO BACKDROP
    ========================================================================== */
 .hero-kashmir-wrapper {
@@ -1020,6 +1283,9 @@
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
+  }
+  .app-launch-splash {
+    display: none !important;
   }
   .arc-top-left,
   .arc-bottom-left,
