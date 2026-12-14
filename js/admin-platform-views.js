@@ -1314,12 +1314,13 @@ export async function renderServicesDistrictsView(container, ctx) {
 // ============================================================================
 // 4. LIVE ANALYTICS DASHBOARD VIEW
 // ============================================================================
-export async function renderAnalyticsView(container, ctx) {
+export async function renderAnalyticsView(container, ctx, options = {}) {
   const { formatDateTime, applyResponsiveTableLabels } = ctx;
+  const forceRefresh = Boolean(options?.forceRefresh);
 
   let data;
   try {
-    data = await getAdminAnalyticsData();
+    data = await getAdminAnalyticsData({ forceRefresh });
   } catch (err) {
     container.replaceChildren();
     const errBox = document.createElement("div");
@@ -1332,7 +1333,7 @@ export async function renderAnalyticsView(container, ctx) {
     retry.type = "button";
     retry.className = "admin-btn-primary";
     retry.textContent = "Retry";
-    retry.onclick = () => renderAnalyticsView(container, ctx);
+    retry.onclick = () => renderAnalyticsView(container, ctx, { forceRefresh: true });
     errBox.append(h3, p, retry);
     container.appendChild(errBox);
     return;
@@ -1357,7 +1358,7 @@ export async function renderAnalyticsView(container, ctx) {
   refreshBtn.type = "button";
   refreshBtn.className = "admin-btn-subtle";
   refreshBtn.textContent = "↻ Refresh Live Data";
-  refreshBtn.onclick = () => renderAnalyticsView(container, ctx);
+  refreshBtn.onclick = () => renderAnalyticsView(container, ctx, { forceRefresh: true });
   actionsWrap.appendChild(refreshBtn);
   header.append(titleBox, actionsWrap);
   container.appendChild(header);

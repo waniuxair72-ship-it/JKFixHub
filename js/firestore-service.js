@@ -248,6 +248,8 @@ export async function recordAdminAuditLog({ adminUid, action, targetType, target
 
     const auditCollection = methods.collection(db, "auditLogs");
     await methods.addDoc(auditCollection, auditEntry);
+    adminListCache.delete("auditLogs");
+    adminListInflight.delete("auditLogs");
     return true;
   } catch (err) {
     console.warn("[JKFixHub Security] Audit log recording failed:", err?.message || err);
@@ -255,22 +257,123 @@ export async function recordAdminAuditLog({ adminUid, action, targetType, target
   }
 }
 
-// In-memory session cache for overview stats
+// In-memory session cache for overview stats and admin collection lists (Spark quota protection)
 let cachedOverviewStats = null;
 let statsCachedAt = 0;
-const STATS_CACHE_TTL_MS = 25000;
+const STATS_CACHE_TTL_MS = 30000;
+const ADMIN_LIST_CACHE_TTL_MS = 30000;
+const ADMIN_LOG_FETCH_LIMIT = 200;
 let inflightStatsPromise = null;
+let adminCacheGeneration = 0;
+const adminListCache = new Map();
+const adminListInflight = new Map();
 
 export function invalidateAdminStatsCache() {
+  adminCacheGeneration += 1;
   cachedOverviewStats = null;
   statsCachedAt = 0;
+  inflightStatsPromise = null;
+  adminListCache.clear();
+  adminListInflight.clear();
+}
+
+function cloneAdminList(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => (item && typeof item === "object" ? { ...item } : item));
+}
+
+/**
+ * Shared short-TTL cache + in-flight promise deduplication for admin list getters.
+ * Prevents duplicate full-collection scans when switching between Admin tabs and Analytics.
+ * Returning null from loaderFn indicates an unavailable/failed read and is not cached.
+ */
+async function runCachedAdminListFetch(cacheKey, loaderFn, options = {}) {
+  if (!isSessionAuthorizedAdmin()) return [];
+
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const now = Date.now();
+
+  if (!forceRefresh) {
+    const cached = adminListCache.get(cacheKey);
+    if (
+      cached &&
+      cached.generation === adminCacheGeneration &&
+      now - cached.fetchedAt < ADMIN_LIST_CACHE_TTL_MS
+    ) {
+      return cloneAdminList(cached.items);
+    }
+
+    const inflight = adminListInflight.get(cacheKey);
+    if (inflight && inflight.generation === adminCacheGeneration) {
+      const shared = await inflight.promise;
+      return cloneAdminList(shared);
+    }
+  }
+
+  const startGeneration = adminCacheGeneration;
+  const promise = (async () => {
+    const result = await loaderFn();
+    if (!Array.isArray(result)) return [];
+    if (startGeneration === adminCacheGeneration) {
+      adminListCache.set(cacheKey, {
+        items: result,
+        fetchedAt: Date.now(),
+        generation: startGeneration
+      });
+    }
+    return result;
+  })();
+
+  const inflightEntry = { promise, generation: startGeneration };
+  adminListInflight.set(cacheKey, inflightEntry);
+
+  try {
+    const resolved = await promise;
+    return cloneAdminList(resolved);
+  } finally {
+    if (adminListInflight.get(cacheKey) === inflightEntry) {
+      adminListInflight.delete(cacheKey);
+    }
+  }
+}
+
+/**
+ * Executes a bounded newest-first query on append-only log collections,
+ * falling back cleanly if timestamp ordering or limit helpers are unavailable.
+ */
+async function fetchBoundedAdminLogDocs(methods, colRef, maxDocs = ADMIN_LOG_FETCH_LIMIT) {
+  if (
+    typeof methods.query === "function" &&
+    typeof methods.orderBy === "function" &&
+    typeof methods.limit === "function"
+  ) {
+    try {
+      const orderedQ = methods.query(colRef, methods.orderBy("timestamp", "desc"), methods.limit(maxDocs));
+      return await methods.getDocs(orderedQ);
+    } catch (_) {
+      // Fallback below if timestamp ordering errors in legacy/mocked environments
+    }
+  }
+
+  if (typeof methods.query === "function" && typeof methods.limit === "function") {
+    try {
+      const boundedQ = methods.query(colRef, methods.limit(maxDocs));
+      return await methods.getDocs(boundedQ);
+    } catch (_) {
+      // Fallback below to full collection read (trimmed by caller)
+    }
+  }
+
+  return await methods.getDocs(colRef);
 }
 
 /**
  * Fetches overview metric counts from Firestore collections.
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<object>} Live statistics map.
  */
-export async function getAdminOverviewStats() {
+export async function getAdminOverviewStats(options = {}) {
   const stats = {
     totalCustomers: 0,
     suspendedCustomers: 0,
@@ -294,16 +397,18 @@ export async function getAdminOverviewStats() {
     return stats;
   }
 
+  const forceRefresh = Boolean(options?.forceRefresh);
   const now = Date.now();
-  if (cachedOverviewStats && now - statsCachedAt < STATS_CACHE_TTL_MS) {
+  if (!forceRefresh && cachedOverviewStats && now - statsCachedAt < STATS_CACHE_TTL_MS) {
     return { ...cachedOverviewStats };
   }
 
-  if (inflightStatsPromise) {
+  if (!forceRefresh && inflightStatsPromise) {
     return inflightStatsPromise;
   }
 
-  inflightStatsPromise = (async () => {
+  const startGeneration = adminCacheGeneration;
+  const statsPromise = (async () => {
     try {
       const { db } = await initializeFirestoreClient();
       const methods = await getFirestoreMethods();
@@ -409,132 +514,139 @@ export async function getAdminOverviewStats() {
       // Security Events
       stats.securityEvents = await fetchCount("securityEvents");
 
-      cachedOverviewStats = { ...stats };
-      statsCachedAt = Date.now();
+      if (startGeneration === adminCacheGeneration) {
+        cachedOverviewStats = { ...stats };
+        statsCachedAt = Date.now();
+      }
       return stats;
     } catch (err) {
       console.warn("[JKFixHub Admin] Could not retrieve overview metrics:", err?.message || err);
       return stats;
     } finally {
-      inflightStatsPromise = null;
+      if (inflightStatsPromise === statsPromise) {
+        inflightStatsPromise = null;
+      }
     }
   })();
 
-  return inflightStatsPromise;
+  inflightStatsPromise = statsPromise;
+  return statsPromise;
 }
 
 /**
  * Fetches worker records for administration.
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminWorkers() {
-  if (!isSessionAuthorizedAdmin()) return [];
-
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const workersSnap = await methods.getDocs(methods.collection(db, "workers"));
-    let usersSnap = null;
+export async function getAdminWorkers(options = {}) {
+  return runCachedAdminListFetch("workers", async () => {
     try {
-      usersSnap = await methods.getDocs(methods.collection(db, "users"));
-    } catch (_) {}
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-    const contactMap = new Map();
-    const userWorkerMap = new Map();
-    if (usersSnap && typeof usersSnap.forEach === "function") {
-      usersSnap.forEach((uDoc) => {
-        const u = typeof uDoc.data === "function" ? uDoc.data() : uDoc.data;
-        if (u) {
-          contactMap.set(uDoc.id, { email: u.email || null, phone: u.phone || null });
-          if (u.role === "worker") {
-            userWorkerMap.set(uDoc.id, u);
+      const workersSnap = await methods.getDocs(methods.collection(db, "workers"));
+      let usersSnap = null;
+      try {
+        usersSnap = await methods.getDocs(methods.collection(db, "users"));
+      } catch (_) {}
+
+      const contactMap = new Map();
+      const userWorkerMap = new Map();
+      if (usersSnap && typeof usersSnap.forEach === "function") {
+        usersSnap.forEach((uDoc) => {
+          const u = typeof uDoc.data === "function" ? uDoc.data() : uDoc.data;
+          if (u) {
+            contactMap.set(uDoc.id, { email: u.email || null, phone: u.phone || null });
+            if (u.role === "worker") {
+              userWorkerMap.set(uDoc.id, u);
+            }
           }
-        }
-      });
-    }
-
-    const workers = [];
-    workersSnap.forEach((doc) => {
-      const data = (typeof doc.data === "function" ? doc.data() : doc.data) || {};
-      const contact = contactMap.get(doc.id) || {};
-      const wv = normalizeWorkerVerification(data);
-      const officiallyVerified = isWorkerOfficiallyVerified(data);
-      workers.push({
-        id: doc.id,
-        ...data,
-        isVerified: officiallyVerified,
-        workerVerification: wv,
-        status: data.status || (officiallyVerified ? "active" : "pending"),
-        email: data.email || contact.email || null,
-        phone: data.phone || contact.phone || null
-      });
-    });
-
-    // Also defensively include any registered users with role: 'worker' missing from workers collection
-    userWorkerMap.forEach((u, uid) => {
-      if (!workers.some((w) => w.id === uid)) {
-        workers.push({
-          id: uid,
-          uid: uid,
-          name: u.name || "Worker",
-          district: u.district || "Srinagar",
-          service: u.service || "General Maintenance",
-          experience: u.experience || "1 year",
-          availability: "Available",
-          rating: null,
-          reviewCount: 0,
-          isVerified: false,
-          workerVerification: normalizeWorkerVerification({ isVerified: false }),
-          status: "pending",
-          createdAt: u.createdAt || null,
-          email: u.email || null,
-          phone: u.phone || null
         });
       }
-    });
 
-    // Hydrate authoritative genuine ratings from published reviews (never show fake/stale 5.0 defaults)
-    try {
-      const reviewsSnap = await methods.getDocs(methods.collection(db, "reviews"));
-      const allRevs = [];
-      reviewsSnap.forEach((d) => allRevs.push({ id: d.id, ...d.data() }));
-      const ratingsByWorker = aggregatePublishedReviewsByWorker(allRevs);
-      for (const w of workers) {
-        const agg = ratingsByWorker.get(String(w.id));
-        if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
-          w.rating = agg.rating;
-          w.reviewCount = agg.reviewCount;
-          w.verifiedWorkCount = agg.verifiedWorkCount;
-          w.verifiedWorkAverage = agg.verifiedWorkAverage;
-          w.unverifiedCount = agg.unverifiedCount;
-          w.ratingDistribution = agg.distribution;
-        } else {
-          w.rating = null;
-          w.reviewCount = 0;
-          w.verifiedWorkCount = 0;
-          w.verifiedWorkAverage = null;
-          w.unverifiedCount = 0;
-          w.ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+      const workers = [];
+      workersSnap.forEach((doc) => {
+        const data = (typeof doc.data === "function" ? doc.data() : doc.data) || {};
+        const contact = contactMap.get(doc.id) || {};
+        const wv = normalizeWorkerVerification(data);
+        const officiallyVerified = isWorkerOfficiallyVerified(data);
+        workers.push({
+          id: doc.id,
+          ...data,
+          isVerified: officiallyVerified,
+          workerVerification: wv,
+          status: data.status || (officiallyVerified ? "active" : "pending"),
+          email: data.email || contact.email || null,
+          phone: data.phone || contact.phone || null
+        });
+      });
+
+      // Also defensively include any registered users with role: 'worker' missing from workers collection
+      userWorkerMap.forEach((u, uid) => {
+        if (!workers.some((w) => w.id === uid)) {
+          workers.push({
+            id: uid,
+            uid: uid,
+            name: u.name || "Worker",
+            district: u.district || "Srinagar",
+            service: u.service || "General Maintenance",
+            experience: u.experience || "1 year",
+            availability: "Available",
+            rating: null,
+            reviewCount: 0,
+            isVerified: false,
+            workerVerification: normalizeWorkerVerification({ isVerified: false }),
+            status: "pending",
+            createdAt: u.createdAt || null,
+            email: u.email || null,
+            phone: u.phone || null
+          });
+        }
+      });
+
+      // Hydrate authoritative genuine ratings from published reviews (never show fake/stale 5.0 defaults)
+      try {
+        const reviewsSnap = await methods.getDocs(methods.collection(db, "reviews"));
+        const allRevs = [];
+        reviewsSnap.forEach((d) => allRevs.push({ id: d.id, ...d.data() }));
+        const ratingsByWorker = aggregatePublishedReviewsByWorker(allRevs);
+        for (const w of workers) {
+          const agg = ratingsByWorker.get(String(w.id));
+          if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
+            w.rating = agg.rating;
+            w.reviewCount = agg.reviewCount;
+            w.verifiedWorkCount = agg.verifiedWorkCount;
+            w.verifiedWorkAverage = agg.verifiedWorkAverage;
+            w.unverifiedCount = agg.unverifiedCount;
+            w.ratingDistribution = agg.distribution;
+          } else {
+            w.rating = null;
+            w.reviewCount = 0;
+            w.verifiedWorkCount = 0;
+            w.verifiedWorkAverage = null;
+            w.unverifiedCount = 0;
+            w.ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+          }
+        }
+      } catch {
+        for (const w of workers) {
+          const rc = typeof w.reviewCount === "number" ? w.reviewCount : 0;
+          const parsed = Number(w.rating);
+          if (rc <= 0 || Number.isNaN(parsed) || parsed < 1 || parsed > 5) {
+            w.rating = null;
+            w.reviewCount = 0;
+          }
         }
       }
-    } catch {
-      for (const w of workers) {
-        const rc = typeof w.reviewCount === "number" ? w.reviewCount : 0;
-        const parsed = Number(w.rating);
-        if (rc <= 0 || Number.isNaN(parsed) || parsed < 1 || parsed > 5) {
-          w.rating = null;
-          w.reviewCount = 0;
-        }
-      }
+
+      return workers;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Workers fetch failed:", err?.message || err);
+      return null;
     }
-
-    return workers;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Workers fetch failed:", err?.message || err);
-    return [];
-  }
+  }, options);
 }
 
 /**
@@ -736,45 +848,47 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
 
 /**
  * Fetches customer profiles for administration.
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminCustomers() {
-  if (!isSessionAuthorizedAdmin()) return [];
+export async function getAdminCustomers(options = {}) {
+  return runCachedAdminListFetch("customers", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const snap = await methods.getDocs(methods.collection(db, "users"));
-    const customers = [];
-    snap.forEach((doc) => {
-      const data = doc.data();
-      if (data.role === "customer") {
-        const cv = normalizeCustomerVerification(data);
-        customers.push({
-          id: doc.id,
-          uid: data.uid || doc.id,
-          name: data.name || "Customer",
-          email: data.email || null,
-          phone: data.phone || null,
-          emailVerified: Boolean(data.emailVerified),
-          district: data.district || null,
-          status: data.status || "active",
-          isVerified: cv.status === "Verified",
-          customerVerification: cv,
-          suspensionReason: data.suspensionReason || null,
-          suspendedAt: data.suspendedAt || null,
-          suspendedBy: data.suspendedBy || null,
-          createdAt: data.createdAt || null
-        });
-      }
-    });
-    return customers;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Customers fetch failed:", err?.message || err);
-    return [];
-  }
+      const snap = await methods.getDocs(methods.collection(db, "users"));
+      const customers = [];
+      snap.forEach((doc) => {
+        const data = doc.data();
+        if (data.role === "customer") {
+          const cv = normalizeCustomerVerification(data);
+          customers.push({
+            id: doc.id,
+            uid: data.uid || doc.id,
+            name: data.name || "Customer",
+            email: data.email || null,
+            phone: data.phone || null,
+            emailVerified: Boolean(data.emailVerified),
+            district: data.district || null,
+            status: data.status || "active",
+            isVerified: cv.status === "Verified",
+            customerVerification: cv,
+            suspensionReason: data.suspensionReason || null,
+            suspendedAt: data.suspendedAt || null,
+            suspendedBy: data.suspendedBy || null,
+            createdAt: data.createdAt || null
+          });
+        }
+      });
+      return customers;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Customers fetch failed:", err?.message || err);
+      return null;
+    }
+  }, options);
 }
 
 let activeAdminCustomersUnsub = null;
@@ -867,27 +981,29 @@ export async function subscribeToAdminCustomers(onUpdate, onError) {
 
 /**
  * Fetches service requests for administration.
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminRequests() {
-  if (!isSessionAuthorizedAdmin()) return [];
+export async function getAdminRequests(options = {}) {
+  return runCachedAdminListFetch("requests", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const snap = await methods.getDocs(methods.collection(db, "requests"));
-    const requests = [];
-    snap.forEach((doc) => {
-      const data = typeof doc.data === "function" ? doc.data() : doc.data;
-      requests.push({ id: doc.id, ...data });
-    });
-    return requests;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Requests fetch failed:", err?.message || err);
-    return [];
-  }
+      const snap = await methods.getDocs(methods.collection(db, "requests"));
+      const requests = [];
+      snap.forEach((doc) => {
+        const data = typeof doc.data === "function" ? doc.data() : doc.data;
+        requests.push({ id: doc.id, ...data });
+      });
+      return requests;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Requests fetch failed:", err?.message || err);
+      return null;
+    }
+  }, options);
 }
 
 /**
@@ -972,26 +1088,28 @@ export async function updateAdminRequestStatus(requestId, newStatus, adminUid, {
 
 /**
  * Fetches Trust & Safety reports.
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminReports() {
-  if (!isSessionAuthorizedAdmin()) return [];
+export async function getAdminReports(options = {}) {
+  return runCachedAdminListFetch("reports", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const snap = await methods.getDocs(methods.collection(db, "reports"));
-    const reports = [];
-    snap.forEach((doc) => {
-      reports.push({ id: doc.id, ...doc.data() });
-    });
-    return reports;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Reports fetch failed:", err?.message || err);
-    return [];
-  }
+      const snap = await methods.getDocs(methods.collection(db, "reports"));
+      const reports = [];
+      snap.forEach((doc) => {
+        reports.push({ id: doc.id, ...doc.data() });
+      });
+      return reports;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Reports fetch failed:", err?.message || err);
+      return null;
+    }
+  }, options);
 }
 
 /**
@@ -1053,26 +1171,28 @@ export async function updateAdminReportStatus(reportId, status, adminUid, note =
 
 /**
  * Fetches reviews for moderation.
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminReviews() {
-  if (!isSessionAuthorizedAdmin()) return [];
+export async function getAdminReviews(options = {}) {
+  return runCachedAdminListFetch("reviews", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const snap = await methods.getDocs(methods.collection(db, "reviews"));
-    const reviews = [];
-    snap.forEach((doc) => {
-      reviews.push({ id: doc.id, ...doc.data() });
-    });
-    return reviews;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Reviews fetch failed:", err?.message || err);
-    return [];
-  }
+      const snap = await methods.getDocs(methods.collection(db, "reviews"));
+      const reviews = [];
+      snap.forEach((doc) => {
+        reviews.push({ id: doc.id, ...doc.data() });
+      });
+      return reviews;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Reviews fetch failed:", err?.message || err);
+      return null;
+    }
+  }, options);
 }
 
 /**
@@ -1243,52 +1363,68 @@ function getTimestampMillis(v) {
  * Fetches security events in chronological order (newest first).
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminSecurityEvents() {
-  if (!isSessionAuthorizedAdmin()) return [];
+/**
+ * Fetches bounded recent security event records (newest first, up to 200).
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
+ * @returns {Promise<Array<object>>}
+ */
+export async function getAdminSecurityEvents(options = {}) {
+  return runCachedAdminListFetch("securityEvents", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const snap = await methods.getDocs(methods.collection(db, "securityEvents"));
-    const events = [];
-    snap.forEach((doc) => {
-      events.push({ id: doc.id, ...doc.data() });
-    });
-    // Sort newest first
-    events.sort((a, b) => getTimestampMillis(b.timestamp) - getTimestampMillis(a.timestamp));
-    return events;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Security events fetch failed:", err?.message || err);
-    return [];
-  }
+      const snap = await fetchBoundedAdminLogDocs(
+        methods,
+        methods.collection(db, "securityEvents"),
+        ADMIN_LOG_FETCH_LIMIT
+      );
+      const events = [];
+      snap.forEach((doc) => {
+        events.push({ id: doc.id, ...doc.data() });
+      });
+      // Sort newest first
+      events.sort((a, b) => getTimestampMillis(b.timestamp) - getTimestampMillis(a.timestamp));
+      return events.slice(0, ADMIN_LOG_FETCH_LIMIT);
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Security events fetch failed:", err?.message || err);
+      return null;
+    }
+  }, options);
 }
 
 /**
- * Fetches audit log records in chronological order (newest first).
+ * Fetches bounded recent audit log records in chronological order (newest first, up to 200).
+ * @param {object} [options]
+ * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
-export async function getAdminAuditLogs() {
-  if (!isSessionAuthorizedAdmin()) return [];
+export async function getAdminAuditLogs(options = {}) {
+  return runCachedAdminListFetch("auditLogs", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
-    if (!db || !methods || typeof methods.getDocs !== "function") return [];
-
-    const snap = await methods.getDocs(methods.collection(db, "auditLogs"));
-    const logs = [];
-    snap.forEach((doc) => {
-      logs.push({ id: doc.id, ...doc.data() });
-    });
-    // Sort newest first
-    logs.sort((a, b) => getTimestampMillis(b.timestamp) - getTimestampMillis(a.timestamp));
-    return logs;
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Audit logs fetch failed:", err?.message || err);
-    return [];
-  }
+      const snap = await fetchBoundedAdminLogDocs(
+        methods,
+        methods.collection(db, "auditLogs"),
+        ADMIN_LOG_FETCH_LIMIT
+      );
+      const logs = [];
+      snap.forEach((doc) => {
+        logs.push({ id: doc.id, ...doc.data() });
+      });
+      // Sort newest first
+      logs.sort((a, b) => getTimestampMillis(b.timestamp) - getTimestampMillis(a.timestamp));
+      return logs.slice(0, ADMIN_LOG_FETCH_LIMIT);
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Audit logs fetch failed:", err?.message || err);
+      return null;
+    }
+  }, options);
 }
 
 /**
@@ -1937,6 +2073,7 @@ export async function updateAdminPlatformConfig(patch, adminUid, { actionType = 
       }
     });
 
+    invalidateAdminStatsCache();
     return { success: true, error: null, config: publicPayload };
   } catch (err) {
     console.error("[JKFixHub Admin] Platform config update failed:", err?.message || err);
@@ -2050,6 +2187,7 @@ export async function createAdminAnnouncement(payload, adminUid) {
       details: { title, audience, priority, status }
     });
 
+    invalidateAdminStatsCache();
     return { success: true, error: null, id: ref?.id, announcement: { id: ref?.id, ...docData } };
   } catch (err) {
     console.error("[JKFixHub Admin] Announcement create failed:", err?.message || err);
@@ -2146,6 +2284,7 @@ export async function updateAdminAnnouncement(announcementId, payload, adminUid)
       details: { title, audience, priority, previousStatus: prevStatus, newStatus: status }
     });
 
+    invalidateAdminStatsCache();
     return { success: true, error: null };
   } catch (err) {
     console.error("[JKFixHub Admin] Announcement update failed:", err?.message || err);
@@ -2217,6 +2356,7 @@ export async function updateAdminAnnouncementStatus(announcementId, status, admi
       }
     });
 
+    invalidateAdminStatsCache();
     return { success: true, error: null };
   } catch (err) {
     console.error("[JKFixHub Admin] Announcement status change failed:", err?.message || err);
@@ -2228,7 +2368,7 @@ export async function updateAdminAnnouncementStatus(announcementId, status, admi
  * Aggregates live Firebase collections for the Admin Analytics Dashboard.
  * Never fabricates statistics and never exposes private PII in aggregated metrics.
  */
-export async function getAdminAnalyticsData() {
+export async function getAdminAnalyticsData(options = {}) {
   const empty = {
     totalCustomers: 0,
     activeCustomers: 0,
@@ -2252,13 +2392,14 @@ export async function getAdminAnalyticsData() {
 
   if (!isSessionAuthorizedAdmin()) return empty;
 
+  const forceRefresh = Boolean(options?.forceRefresh);
   try {
     const [customers, workers, requests, reports, auditLogs] = await Promise.all([
-      getAdminCustomers(),
-      getAdminWorkers(),
-      getAdminRequests(),
-      getAdminReports(),
-      getAdminAuditLogs()
+      getAdminCustomers({ forceRefresh }),
+      getAdminWorkers({ forceRefresh }),
+      getAdminRequests({ forceRefresh }),
+      getAdminReports({ forceRefresh }),
+      getAdminAuditLogs({ forceRefresh })
     ]);
 
     const serviceCounts = new Map();

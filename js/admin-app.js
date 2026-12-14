@@ -27,7 +27,6 @@ import {
   getAdminWorkers,
   updateAdminWorkerStatus,
   getAdminCustomers,
-  subscribeToAdminCustomers,
   updateAdminCustomerStatus,
   getAdminRequests,
   updateAdminRequestStatus,
@@ -37,7 +36,8 @@ import {
   updateAdminReviewStatus,
   getAdminSecurityEvents,
   getAdminAuditLogs,
-  getAdminPlatformConfig
+  getAdminPlatformConfig,
+  invalidateAdminStatsCache
 } from "./firestore-service.js";
 
 import {
@@ -471,7 +471,7 @@ function getPlatformViewContext() {
   };
 }
 
-async function renderReportsModerationView(container) {
+async function renderReportsModerationView(container, options = {}) {
   container.replaceChildren();
   const subTabs = document.createElement("div");
   subTabs.className = "admin-subtabs";
@@ -485,7 +485,7 @@ async function renderReportsModerationView(container) {
   ];
 
   const subContent = document.createElement("div");
-  const renderSub = async () => {
+  const renderSub = async (subOptions = {}) => {
     subTabs.querySelectorAll(".admin-subtab-btn").forEach((b) => {
       const isAct = b.dataset.subTab === activeReportsSubTab;
       b.classList.toggle("active", isAct);
@@ -502,11 +502,11 @@ async function renderReportsModerationView(container) {
     subContent.appendChild(loading);
 
     if (activeReportsSubTab === "reviews") {
-      await renderReviewsView(subContent);
+      await renderReviewsView(subContent, subOptions);
     } else if (activeReportsSubTab === "trust-safety") {
-      await renderTrustSafetyView(subContent);
+      await renderTrustSafetyView(subContent, subOptions);
     } else {
-      await renderReportsView(subContent);
+      await renderReportsView(subContent, subOptions);
     }
     subContent.querySelectorAll("table.admin-table").forEach(applyResponsiveTableLabels);
   };
@@ -526,10 +526,10 @@ async function renderReportsModerationView(container) {
   }
 
   container.append(subTabs, subContent);
-  await renderSub();
+  await renderSub(options);
 }
 
-async function renderSecurityAuditView(container) {
+async function renderSecurityAuditView(container, options = {}) {
   container.replaceChildren();
   const subTabs = document.createElement("div");
   subTabs.className = "admin-subtabs";
@@ -542,7 +542,7 @@ async function renderSecurityAuditView(container) {
   ];
 
   const subContent = document.createElement("div");
-  const renderSub = async () => {
+  const renderSub = async (subOptions = {}) => {
     subTabs.querySelectorAll(".admin-subtab-btn").forEach((b) => {
       const isAct = b.dataset.subTab === activeSecuritySubTab;
       b.classList.toggle("active", isAct);
@@ -559,9 +559,9 @@ async function renderSecurityAuditView(container) {
     subContent.appendChild(loading);
 
     if (activeSecuritySubTab === "audit") {
-      await renderAuditLogView(subContent);
+      await renderAuditLogView(subContent, subOptions);
     } else {
-      await renderSecurityView(subContent);
+      await renderSecurityView(subContent, subOptions);
     }
     subContent.querySelectorAll("table.admin-table").forEach(applyResponsiveTableLabels);
   };
@@ -581,19 +581,25 @@ async function renderSecurityAuditView(container) {
   }
 
   container.append(subTabs, subContent);
-  await renderSub();
+  await renderSub(options);
+}
+
+function appendAdminRefreshAction(header, onRefresh) {
+  const actionsWrap = document.createElement("div");
+  actionsWrap.className = "admin-view-actions";
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "admin-btn-subtle";
+  refreshBtn.textContent = "↻ Refresh Live Data";
+  refreshBtn.onclick = onRefresh;
+  actionsWrap.appendChild(refreshBtn);
+  header.appendChild(actionsWrap);
 }
 
 // ----------------------------------------------------------------------------
 // View Rendering Dispatcher
 // ----------------------------------------------------------------------------
-let activeCustomersUnsubscribe = null;
-
-async function renderActiveView() {
-  if (typeof activeCustomersUnsubscribe === "function") {
-    try { activeCustomersUnsubscribe(); } catch (_) {}
-    activeCustomersUnsubscribe = null;
-  }
+async function renderActiveView(options = {}) {
 
   if (!currentAdmin || currentAdmin.role !== "admin" || currentAdmin.active !== true) {
     unmountAdminShell();
@@ -628,22 +634,27 @@ async function renderActiveView() {
   container.appendChild(loadingWrap);
 
   try {
+    const forceRefresh = Boolean(options?.forceRefresh);
+    if (forceRefresh) {
+      invalidateAdminStatsCache();
+    }
+    const fetchOpts = { forceRefresh };
     switch (effectiveTab) {
       case "overview":
       case "dashboard":
-        await renderOverviewView(container);
+        await renderOverviewView(container, fetchOpts);
         break;
       case "analytics":
-        await renderAnalyticsView(container, getPlatformViewContext());
+        await renderAnalyticsView(container, getPlatformViewContext(), fetchOpts);
         break;
       case "workers":
-        await renderWorkersView(container);
+        await renderWorkersView(container, fetchOpts);
         break;
       case "customers":
-        await renderCustomersView(container);
+        await renderCustomersView(container, fetchOpts);
         break;
       case "requests":
-        await renderRequestsView(container);
+        await renderRequestsView(container, fetchOpts);
         break;
       case "announcements":
         await renderAnnouncementsView(container, getPlatformViewContext());
@@ -664,18 +675,18 @@ async function renderActiveView() {
       case "reports":
       case "reviews":
       case "trust-safety":
-        await renderReportsModerationView(container);
+        await renderReportsModerationView(container, fetchOpts);
         break;
       case "security-audit":
       case "security":
       case "audit":
-        await renderSecurityAuditView(container);
+        await renderSecurityAuditView(container, fetchOpts);
         break;
       case "settings":
         await renderSettingsView(container);
         break;
       default:
-        await renderOverviewView(container);
+        await renderOverviewView(container, fetchOpts);
     }
     container.querySelectorAll("table.admin-table").forEach(applyResponsiveTableLabels);
   } catch (err) {
@@ -691,7 +702,7 @@ async function renderActiveView() {
     retryBtn.type = "button";
     retryBtn.className = "admin-btn-primary";
     retryBtn.textContent = "Retry";
-    retryBtn.onclick = () => renderActiveView();
+    retryBtn.onclick = () => renderActiveView({ forceRefresh: true });
     errBox.append(h3, ep, retryBtn);
     container.appendChild(errBox);
   }
@@ -700,10 +711,11 @@ async function renderActiveView() {
 // ----------------------------------------------------------------------------
 // 1. COMMAND: Overview (Command Center)
 // ----------------------------------------------------------------------------
-async function renderOverviewView(container) {
+async function renderOverviewView(container, options = {}) {
+  const fetchOpts = { forceRefresh: Boolean(options?.forceRefresh) };
   const [stats, auditLogs, platformConfig] = await Promise.all([
-    getAdminOverviewStats(),
-    getAdminAuditLogs(),
+    getAdminOverviewStats(fetchOpts),
+    getAdminAuditLogs(fetchOpts),
     getAdminPlatformConfig()
   ]);
 
@@ -722,6 +734,7 @@ async function renderOverviewView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderOverviewView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Section: Live Platform Operational Status
@@ -1084,8 +1097,8 @@ async function renderOverviewView(container) {
 // ----------------------------------------------------------------------------
 // 2. OPERATIONS: Workers
 // ----------------------------------------------------------------------------
-async function renderWorkersView(container) {
-  const workers = await getAdminWorkers();
+async function renderWorkersView(container, options = {}) {
+  const workers = await getAdminWorkers({ forceRefresh: Boolean(options?.forceRefresh) });
   container.replaceChildren();
 
   // Header
@@ -1100,6 +1113,7 @@ async function renderWorkersView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderWorkersView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar (Search & Filters)
@@ -1660,8 +1674,8 @@ async function renderWorkersView(container) {
 // ----------------------------------------------------------------------------
 // 3. OPERATIONS: Customers
 // ----------------------------------------------------------------------------
-async function renderCustomersView(container) {
-  let customers = await getAdminCustomers();
+async function renderCustomersView(container, options = {}) {
+  let customers = await getAdminCustomers({ forceRefresh: Boolean(options?.forceRefresh) });
   container.replaceChildren();
 
   // Header
@@ -1676,6 +1690,7 @@ async function renderCustomersView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderCustomersView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar
@@ -2016,23 +2031,15 @@ async function renderCustomersView(container) {
   });
 
   renderTable();
-
-  // Attach real-time listener for continuous live customer updates
-  try {
-    activeCustomersUnsubscribe = await subscribeToAdminCustomers((updatedCustomers) => {
-      customers = updatedCustomers;
-      renderTable();
-    });
-  } catch (err) {
-    console.warn("[JKFixHub Admin] Real-time customer subscription notice:", err?.message || err);
-  }
+  // Live onSnapshot listener on /users removed to avoid duplicate full-collection reads on Spark quota;
+  // cached 30s getAdminCustomers() + explicit "Refresh Live Data" button keeps customer data fresh on demand.
 }
 
 // ----------------------------------------------------------------------------
 // 4. OPERATIONS: Requests
 // ----------------------------------------------------------------------------
-async function renderRequestsView(container) {
-  const requests = await getAdminRequests();
+async function renderRequestsView(container, options = {}) {
+  const requests = await getAdminRequests({ forceRefresh: Boolean(options?.forceRefresh) });
   container.replaceChildren();
 
   // Header
@@ -2047,6 +2054,7 @@ async function renderRequestsView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderRequestsView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar
@@ -2500,8 +2508,8 @@ async function renderRequestsView(container) {
 // ----------------------------------------------------------------------------
 // 5. TRUST & SAFETY: Reports
 // ----------------------------------------------------------------------------
-async function renderReportsView(container) {
-  const reports = await getAdminReports();
+async function renderReportsView(container, options = {}) {
+  const reports = await getAdminReports({ forceRefresh: Boolean(options?.forceRefresh) });
   container.replaceChildren();
 
   // Header
@@ -2516,6 +2524,7 @@ async function renderReportsView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderReportsView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar
@@ -2763,10 +2772,11 @@ async function renderReportsView(container) {
 // ----------------------------------------------------------------------------
 // 6. TRUST & SAFETY: Reviews
 // ----------------------------------------------------------------------------
-async function renderReviewsView(container) {
+async function renderReviewsView(container, options = {}) {
+  const fetchOpts = { forceRefresh: Boolean(options?.forceRefresh) };
   const [reviews, allReports] = await Promise.all([
-    getAdminReviews(),
-    getAdminReports().catch(() => [])
+    getAdminReviews(fetchOpts),
+    getAdminReports(fetchOpts).catch(() => [])
   ]);
   const reportsByReviewId = new Map();
   for (const rep of allReports || []) {
@@ -2790,6 +2800,7 @@ async function renderReviewsView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderReviewsView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar
@@ -3108,11 +3119,12 @@ async function renderReviewsView(container) {
 // ----------------------------------------------------------------------------
 // 7. TRUST & SAFETY: Trust & Safety Hub
 // ----------------------------------------------------------------------------
-async function renderTrustSafetyView(container) {
+async function renderTrustSafetyView(container, options = {}) {
+  const fetchOpts = { forceRefresh: Boolean(options?.forceRefresh) };
   const [reports, reviews, events] = await Promise.all([
-    getAdminReports(),
-    getAdminReviews(),
-    getAdminSecurityEvents()
+    getAdminReports(fetchOpts),
+    getAdminReviews(fetchOpts),
+    getAdminSecurityEvents(fetchOpts)
   ]);
 
   container.replaceChildren();
@@ -3129,6 +3141,7 @@ async function renderTrustSafetyView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderTrustSafetyView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Summary Metrics
@@ -3414,8 +3427,8 @@ async function renderTrustSafetyView(container) {
 // ----------------------------------------------------------------------------
 // 8. SYSTEM: Security & Abuse
 // ----------------------------------------------------------------------------
-async function renderSecurityView(container) {
-  const events = await getAdminSecurityEvents();
+async function renderSecurityView(container, options = {}) {
+  const events = await getAdminSecurityEvents({ forceRefresh: Boolean(options?.forceRefresh) });
   container.replaceChildren();
 
   // Header
@@ -3430,6 +3443,7 @@ async function renderSecurityView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderSecurityView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar
@@ -3622,8 +3636,8 @@ async function renderSecurityView(container) {
 // ----------------------------------------------------------------------------
 // 9. SYSTEM: Audit Log
 // ----------------------------------------------------------------------------
-async function renderAuditLogView(container) {
-  const logs = await getAdminAuditLogs();
+async function renderAuditLogView(container, options = {}) {
+  const logs = await getAdminAuditLogs({ forceRefresh: Boolean(options?.forceRefresh) });
   container.replaceChildren();
 
   // Header
@@ -3638,6 +3652,7 @@ async function renderAuditLogView(container) {
   titleBox.appendChild(h2);
   titleBox.appendChild(p);
   header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderAuditLogView(container, { forceRefresh: true }));
   container.appendChild(header);
 
   // Toolbar
