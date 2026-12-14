@@ -322,13 +322,14 @@ async function isEmulatorAvailable() {
   }
 }
 
-function makeAuthHeader(uid, email = `${uid}@example.com`) {
+function makeAuthHeader(uid, email = `${uid}@example.com`, emailVerified = true) {
   if (!uid) return {};
   const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
   const payload = Buffer.from(JSON.stringify({
     sub: uid,
     user_id: uid,
     email,
+    email_verified: emailVerified,
     aud: PROJECT_ID,
     iss: `https://securetoken.google.com/${PROJECT_ID}`
   })).toString("base64url");

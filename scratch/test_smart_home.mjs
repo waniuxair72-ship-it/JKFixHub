@@ -293,6 +293,8 @@ server.listen(PORT, async () => {
     console.log("SUITE 4: AUTHENTICATED WORKER SMART HOME");
     console.log("=======================================================");
     const workerLoginResult = await evaluate(`(async () => {
+      const store = await import("./js/store.js");
+      store.clearDiscoveredWorkers();
       const auth = await import("./js/auth.js");
       auth.demoLogin("worker");
       const publicHero = document.getElementById("publicHeroWrapper");

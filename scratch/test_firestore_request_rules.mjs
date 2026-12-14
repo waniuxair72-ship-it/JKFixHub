@@ -212,13 +212,14 @@ async function isEmulatorAvailable() {
   }
 }
 
-function makeAuthHeader(uid, email = `${uid}@example.com`) {
+function makeAuthHeader(uid, email = `${uid}@example.com`, emailVerified = true) {
   if (!uid) return {};
   const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
   const payload = Buffer.from(JSON.stringify({
     sub: uid,
     user_id: uid,
     email,
+    email_verified: emailVerified,
     aud: PROJECT_ID,
     iss: `https://securetoken.google.com/${PROJECT_ID}`
   })).toString("base64url");
@@ -264,13 +265,13 @@ async function seedDocument(collection, docId, data) {
   }
 }
 
-async function createDocAsUser(collection, docId, data, uid) {
+async function createDocAsUser(collection, docId, data, uid, emailVerified = true) {
   const url = `${BASE_URL}/${collection}?documentId=${docId}`;
   return await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...makeAuthHeader(uid)
+      ...makeAuthHeader(uid, `${uid}@example.com`, emailVerified)
     },
     body: JSON.stringify({ fields: toFirestoreFields(data) })
   });
@@ -311,6 +312,11 @@ if (!emulatorLive) {
   console.log("Run this suite with 'firebase emulators:exec' to run live rule assertions.\n");
 } else {
   console.log("\n--- Part 2: Live Firestore Emulator Rules Verification ---");
+
+  // Reset emulator database for a fresh test run
+  await fetch(`http://${EMULATOR_HOST}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
+    method: "DELETE"
+  });
 
   // Seed baseline users & admin
   await seedDocument("admins", "admin-1", { role: "admin", active: true });
@@ -453,6 +459,17 @@ if (!emulatorLive) {
       status: "Pending"
     }, "cust-1");
     assert.equal(res.status, 200);
+  });
+
+  await runAsyncTest("3d-extra. Customer with unverified email creating Pending request is DENIED (403)", async () => {
+    const res = await createDocAsUser("requests", "req-new-unverified", {
+      id: "req-new-unverified",
+      customerId: "cust-unverified",
+      workerUid: "worker-1",
+      service: "Plumbing",
+      status: "Pending"
+    }, "cust-unverified", false);
+    assert.equal(res.status, 403);
   });
 
   await runAsyncTest("3e. Customer cancelling their own Pending request is ALLOWED (200)", async () => {
