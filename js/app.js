@@ -16,6 +16,7 @@ import { initializeReports } from "./reports.js";
 import { initializeBrandReveal } from "./brand-reveal.js";
 import { initializeTheme } from "./theme.js";
 import { initializeSmartHome } from "./smart-home.js";
+import { initializePwa } from "./pwa.js";
 import {
   loadPlatformConfig,
   renderPlatformMaintenanceBanner,
@@ -88,6 +89,7 @@ function initializeApp() {
   initializePointerMotion();
   initializeBrandReveal();
   initializeSmartHome();
+  initializePwa({ showToast });
 
   subscribePlatformConfig((cfg) => {
     renderPlatformMaintenanceBanner(cfg);
