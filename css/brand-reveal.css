@@ -388,79 +388,94 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 [data-theme="dark"] .hero-kashmir-landscape {
   background-image:
-    linear-gradient(180deg, rgba(9, 13, 22, 0.35) 0%, rgba(9, 13, 22, 0.65) 44%, rgba(9, 13, 22, 0.95) 86%, #090d16 100%),
+    linear-gradient(180deg, rgba(9, 10, 13, 0.36) 0%, rgba(9, 10, 13, 0.68) 44%, rgba(9, 10, 13, 0.96) 86%, #090A0D 100%),
     url("../assets/images/kashmir-night.jpg");
   background-position: center 30%;
 }
 
 /* Dark Mode Hero & Brand Overrides */
 [data-theme="dark"] .hero-headline {
-  color: #f8fafc;
+  color: #F4EFE6;
+}
+
+[data-theme="dark"] .hero-headline-accent,
+[data-theme="dark"] .hero .hero-headline span.hero-headline-accent {
+  background: none !important;
+  -webkit-background-clip: initial !important;
+  background-clip: initial !important;
+  -webkit-text-fill-color: #F4EFE6 !important;
+  color: #F4EFE6 !important;
 }
 
 [data-theme="dark"] .brand-hero-tagline {
-  color: #94a3b8;
+  color: #A7A299;
 }
 
 [data-theme="dark"] .svg-hub {
-  fill: #f8fafc !important;
+  fill: #F4EFE6 !important;
 }
 
 [data-theme="dark"] .slogan-badge {
-  background: rgba(15, 23, 42, 0.72);
-  border-color: rgba(124, 58, 237, 0.45);
-  color: #c084fc;
+  background: rgba(9, 10, 13, 0.8);
+  border-color: rgba(217, 56, 30, 0.42);
+  color: #F4EFE6;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
 [data-theme="dark"] .slogan-dot {
-  background: #a855f7;
-  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.3);
+  background: #D9381E;
+  box-shadow: 0 0 0 3px rgba(217, 56, 30, 0.3);
 }
 
 [data-theme="dark"] .hero-worker-cta {
-  background: rgba(15, 23, 42, 0.75);
-  color: #f8fafc;
-  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(17, 19, 25, 0.84);
+  color: #F4EFE6;
+  border-color: rgba(244, 239, 230, 0.24);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
 
 [data-theme="dark"] .hero-worker-cta:hover {
-  background: rgba(30, 41, 59, 0.88);
-  border-color: #818cf8;
+  background: rgba(28, 31, 39, 0.94);
+  border-color: #D9381E;
   color: #ffffff;
-  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 6px 20px rgba(217, 56, 30, 0.28);
 }
 
 [data-theme="dark"] .coverage-badge {
-  background: rgba(15, 23, 42, 0.72);
-  border-color: rgba(255, 255, 255, 0.16);
-  color: #cbd5e1;
+  background: rgba(9, 10, 13, 0.78);
+  border-color: rgba(244, 239, 230, 0.16);
+  color: #E2DDD3;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
 
 [data-theme="dark"] .hero-emblem-card {
-  background: rgba(15, 20, 30, 0.92);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(9, 10, 13, 0.9);
+  border-color: rgba(244, 239, 230, 0.16);
   box-shadow:
-    0 20px 42px -12px rgba(0, 0, 0, 0.65),
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+    0 22px 48px -12px rgba(0, 0, 0, 0.72),
+    0 0 28px -8px rgba(217, 56, 30, 0.2),
+    0 1px 0 rgba(244, 239, 230, 0.08) inset;
+}
+
+[data-theme="dark"] .hero-emblem-perimeter-base {
+  stroke: rgba(244, 239, 230, 0.22);
+}
+
+[data-theme="dark"] .hero-emblem-vernier-top,
+[data-theme="dark"] .hero-emblem-vernier-bottom {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(244, 239, 230, 0.28) 0 1px,
+    transparent 1px 10px
+  );
 }
 
 [data-theme="dark"] .hero-emblem-corner {
-  border-color: rgba(244, 239, 230, 0.3);
-}
-
-[data-theme="dark"] .hero-emblem-meta {
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-}
-
-[data-theme="dark"] .hero-emblem-meta-text {
-  color: rgba(241, 245, 249, 0.66);
+  border-color: rgba(217, 56, 30, 0.75);
 }
 
 [data-theme="dark"] .hero-emblem-monogram {
@@ -468,11 +483,11 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 [data-theme="dark"] .hero-emblem-wordmark {
-  color: #F8FAFC;
+  color: #F4EFE6;
 }
 
-[data-theme="dark"] .hero-emblem-jk {
-  color: #F4EFE6;
+[data-theme="dark"] .hero-emblem-i-stem {
+  background-color: #F4EFE6;
 }
 
 /* 1. Hero Centered Landing Layout */
@@ -514,10 +529,11 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 .hero-headline-accent,
 .hero .hero-headline span.hero-headline-accent {
-  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%) !important;
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  -webkit-text-fill-color: transparent !important;
+  background: none !important;
+  -webkit-background-clip: initial !important;
+  background-clip: initial !important;
+  -webkit-text-fill-color: #111215 !important;
+  color: #111215 !important;
   display: inline !important;
 }
 
@@ -531,74 +547,146 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   overflow: visible;
 }
 
-/* 2. Architectural Matte-Framed JK Hero Emblem (replaces glowing ring) */
+/* 2. Kinetic Architectural Frame for JK FixHub Emblem */
 .hero-emblem-stage {
+  --emblem-rx: 0deg;
+  --emblem-ry: 0deg;
+  --emblem-gx: 50%;
+  --emblem-gy: 50%;
   position: relative;
   width: 100%;
-  max-width: 344px;
+  max-width: 356px;
   display: flex;
   justify-content: center;
   margin: 12px auto 18px;
   padding: 6px;
   box-sizing: border-box;
+  perspective: 820px;
 }
 
 .hero-emblem-card {
   position: relative;
   width: 100%;
-  padding: 16px 20px 18px;
+  padding: 22px 26px;
   box-sizing: border-box;
-  border-radius: 6px;
-  background: rgba(252, 250, 246, 0.94);
-  border: 1px solid rgba(17, 18, 21, 0.14);
+  background: rgba(244, 239, 230, 0.94);
+  clip-path: polygon(
+    12px 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    0 calc(100% - 12px),
+    0 12px
+  );
   box-shadow:
-    0 14px 32px -10px rgba(15, 23, 42, 0.14),
-    0 1px 0 rgba(255, 255, 255, 0.85) inset;
-  text-align: left;
+    0 16px 34px -10px rgba(17, 18, 21, 0.18),
+    0 0 22px -6px rgba(217, 56, 30, 0.18);
+  text-align: center;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  transform: rotateX(var(--emblem-rx)) rotateY(var(--emblem-ry)) translate3d(0, 0, 0);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  will-change: transform;
+}
+
+.hero-emblem-rim-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    circle at var(--emblem-gx) var(--emblem-gy),
+    rgba(217, 56, 30, 0.14) 0%,
+    rgba(196, 69, 28, 0.05) 45%,
+    transparent 74%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.hero-emblem-vernier-top,
+.hero-emblem-vernier-bottom {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  height: 5px;
+  pointer-events: none;
+  z-index: 2;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(17, 18, 21, 0.22) 0 1px,
+    transparent 1px 10px
+  );
+}
+
+.hero-emblem-vernier-top {
+  top: 4px;
+}
+
+.hero-emblem-vernier-bottom {
+  bottom: 4px;
+}
+
+.hero-emblem-perimeter-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+
+.hero-emblem-perimeter-base {
+  fill: none;
+  stroke: rgba(17, 18, 21, 0.24);
+  stroke-width: 1.5;
+}
+
+.hero-emblem-perimeter-trace {
+  fill: none;
+  stroke: #D9381E;
+  stroke-width: 2.2;
+  stroke-linecap: square;
+  stroke-dasharray: 140 860;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 5px rgba(217, 56, 30, 0.52));
+  animation: heroCaliperTrace 5.2s linear infinite;
+  will-change: stroke-dashoffset;
+}
+
+@keyframes heroCaliperTrace {
+  0% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -1000; }
 }
 
 .hero-emblem-corner {
   position: absolute;
-  width: 9px;
-  height: 9px;
+  width: 11px;
+  height: 11px;
   pointer-events: none;
-  border-color: rgba(17, 18, 21, 0.28);
+  z-index: 4;
+  border-color: #D9381E;
   border-style: solid;
   border-width: 0;
+  opacity: 0.8;
+  animation: heroCornerPulse 2.8s ease-in-out infinite;
 }
 
-.hero-emblem-tl { top: 6px; left: 6px; border-top-width: 1.5px; border-left-width: 1.5px; }
-.hero-emblem-tr { top: 6px; right: 6px; border-top-width: 1.5px; border-right-width: 1.5px; }
-.hero-emblem-bl { bottom: 6px; left: 6px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
-.hero-emblem-br { bottom: 6px; right: 6px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+.hero-emblem-tl { top: 6px; left: 6px; border-top-width: 2px; border-left-width: 2px; }
+.hero-emblem-tr { top: 6px; right: 6px; border-top-width: 2px; border-right-width: 2px; animation-delay: 0.7s; }
+.hero-emblem-br { bottom: 6px; right: 6px; border-bottom-width: 2px; border-right-width: 2px; animation-delay: 1.4s; }
+.hero-emblem-bl { bottom: 6px; left: 6px; border-bottom-width: 2px; border-left-width: 2px; animation-delay: 2.1s; }
 
-.hero-emblem-meta {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding-bottom: 10px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid rgba(17, 18, 21, 0.1);
-}
-
-.hero-emblem-dot {
-  width: 7px;
-  height: 7px;
-  background-color: #D9381E;
-  flex-shrink: 0;
-}
-
-.hero-emblem-meta-text {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  color: rgba(17, 18, 21, 0.62);
+@keyframes heroCornerPulse {
+  0%, 100% { opacity: 0.45; }
+  45% { opacity: 1; }
 }
 
 .hero-emblem-lockup {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -606,45 +694,70 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 .hero-emblem-monogram {
-  width: 62px;
-  height: 46px;
+  width: 72px;
+  height: 52px;
   flex-shrink: 0;
   color: #111215;
 }
 
-.hero-emblem-wordmark-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-}
-
 .hero-emblem-wordmark {
-  font-size: clamp(1.55rem, 4.2vw, 1.9rem);
+  display: inline-flex;
+  align-items: baseline;
+  font-size: clamp(1.75rem, 4.5vw, 2.15rem);
   font-weight: 900;
   letter-spacing: -0.04em;
   line-height: 1;
   color: #111215;
 }
 
-.hero-emblem-jk {
-  color: #111215;
-  margin-right: 1px;
+/* Precision Vermilion dot on the 'i' without cross-font vertical drift */
+.hero-emblem-i-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 0.25em;
+  height: 0.76em;
+  margin: 0 0.025em;
 }
 
-.hero-emblem-accent-line {
-  display: block;
+.hero-emblem-i-visual {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
   width: 100%;
-  height: 2.5px;
+  height: 100%;
+}
+
+.hero-emblem-i-dot {
+  position: absolute;
+  top: -0.03em;
+  width: 0.195em;
+  height: 0.195em;
   background-color: #D9381E;
   border-radius: 1px;
+}
+
+.hero-emblem-i-stem {
+  width: 0.175em;
+  height: 0.51em;
+  background-color: #111215;
+}
+
+.hero-emblem-i-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Settled Quiescent State */
 .hero-emblem-stage.is-settled .hero-emblem-card {
   opacity: 1;
-  transform: none;
 }
 
 /* ==========================================================================
@@ -669,20 +782,20 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   gap: 7px;
   padding: 4px 14px;
   border-radius: 999px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
+  background: #F4EFE6;
+  border: 1px solid rgba(217, 56, 30, 0.34);
+  color: #111215;
   font-size: 0.88rem;
   font-weight: 800;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.08);
+  box-shadow: 0 2px 6px rgba(17, 18, 21, 0.08);
 }
 
 .slogan-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #7c3aed;
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.22);
+  background: #D9381E;
+  box-shadow: 0 0 0 3px rgba(217, 56, 30, 0.22);
   animation: dotPulse 2s infinite ease-in-out;
 }
 
@@ -722,18 +835,19 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   font-size: 0.94rem;
   font-weight: 800;
   letter-spacing: -0.01em;
-  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%) !important;
+  background: #D9381E !important;
   color: #ffffff !important;
   text-decoration: none;
-  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.2) inset !important;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 4px 16px rgba(217, 56, 30, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.18) inset !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
   min-height: 44px;
   cursor: pointer;
 }
 
 .hero-primary-cta:hover {
+  background: #E5482E !important;
   transform: translateY(-2px);
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.42) !important;
+  box-shadow: 0 8px 22px rgba(217, 56, 30, 0.42) !important;
 }
 
 .cta-arrow {
@@ -755,10 +869,10 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   border-radius: 999px;
   font-size: 0.94rem;
   font-weight: 750;
-  background: #ffffff;
-  color: #1e293b;
-  border: 1.5px solid rgba(99, 102, 241, 0.35);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  background: #F4EFE6;
+  color: #111215;
+  border: 1.5px solid rgba(17, 18, 21, 0.25);
+  box-shadow: 0 2px 8px rgba(17, 18, 21, 0.06);
   cursor: pointer;
   transition: all 0.18s ease;
   min-height: 48px;
@@ -766,11 +880,11 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 .hero-signin-btn:hover,
 .hero-worker-cta:hover {
-  border-color: #4f46e5;
-  background: #f8fafc;
-  color: #0f172a;
+  border-color: #D9381E;
+  background: #ffffff;
+  color: #111215;
   transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.15);
+  box-shadow: 0 6px 18px rgba(217, 56, 30, 0.16);
 }
 
 .hero-location-coverage {
@@ -826,7 +940,7 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   font-size: 0.78rem;
   font-weight: 850;
   letter-spacing: 0.08em;
-  color: #1e40af;
+  color: #D9381E;
   text-transform: uppercase;
 }
 
@@ -862,10 +976,10 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 .service-card-item:hover,
 .service-card-item:focus-visible {
-  border-color: #93c5fd;
+  border-color: #D9381E;
   background: #f8fafc;
   transform: translateY(-2px);
-  box-shadow: 0 8px 18px -4px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 8px 18px -4px rgba(217, 56, 30, 0.14);
 }
 
 .service-card-icon {
@@ -883,15 +997,15 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 .icon-blue {
-  background: #eff6ff;
-  color: #2563eb;
-  border: 1px solid #bfdbfe;
+  background: rgba(217, 56, 30, 0.09);
+  color: #D9381E;
+  border: 1px solid rgba(217, 56, 30, 0.25);
 }
 
 .icon-violet {
-  background: #f5f3ff;
-  color: #7c3aed;
-  border: 1px solid #ddd6fe;
+  background: #F4EFE6;
+  color: #111215;
+  border: 1px solid rgba(17, 18, 21, 0.16);
 }
 
 .icon-teal {
@@ -927,7 +1041,7 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 .service-card-item:hover .service-card-chevron {
-  color: #2563eb;
+  color: #D9381E;
   transform: translateX(3px);
 }
 
@@ -962,8 +1076,8 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   flex-shrink: 0;
 }
 
-.trust-blue { background: #eff6ff; color: #2563eb; }
-.trust-violet { background: #f5f3ff; color: #7c3aed; }
+.trust-blue { background: rgba(217, 56, 30, 0.1); color: #D9381E; }
+.trust-violet { background: #F4EFE6; color: #111215; }
 .trust-teal { background: #f0fdfa; color: #0d9488; }
 
 .trust-bar-text {
@@ -997,7 +1111,7 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-  color: #2563eb;
+  color: #D9381E;
   font-size: 0.82rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -1044,8 +1158,8 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 .category-card:hover,
 .category-card:focus-visible {
   transform: translateY(-4px);
-  border-color: #93c5fd;
-  box-shadow: 0 16px 32px -6px rgba(37, 99, 235, 0.12), 0 0 0 1px rgba(37, 99, 235, 0.1);
+  border-color: #D9381E;
+  box-shadow: 0 16px 32px -6px rgba(217, 56, 30, 0.14), 0 0 0 1px rgba(217, 56, 30, 0.12);
 }
 
 .category-icon {
@@ -1058,8 +1172,8 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   flex-shrink: 0;
 }
 
-.cat-violet { background: #f5f3ff; color: #7c3aed; border: 1px solid #ddd6fe; }
-.cat-blue { background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; }
+.cat-violet { background: #F4EFE6; color: #111215; border: 1px solid rgba(17, 18, 21, 0.18); }
+.cat-blue { background: rgba(217, 56, 30, 0.09); color: #D9381E; border: 1px solid rgba(217, 56, 30, 0.24); }
 .cat-teal { background: #f0fdfa; color: #0d9488; border: 1px solid #99f6e4; }
 .cat-coral { background: #fff1f2; color: #f43f5e; border: 1px solid #fecdd3; }
 
@@ -1088,7 +1202,7 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 .category-cta-link {
   font-size: 0.86rem;
   font-weight: 750;
-  color: #2563eb;
+  color: #D9381E;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1166,11 +1280,11 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
     margin-bottom: 6px;
   }
   .hero-emblem-stage {
-    max-width: 310px;
+    max-width: 316px;
     margin: 10px auto 14px;
   }
   .hero-emblem-card {
-    padding: 14px 16px 15px;
+    padding: 18px 20px;
   }
   .hero-actions {
     flex-direction: column;
@@ -1216,15 +1330,15 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
     font-size: clamp(1.3rem, 6vw, 1.55rem);
   }
   .hero-emblem-stage {
-    max-width: 288px;
+    max-width: 292px;
     margin: 8px auto 12px;
   }
   .hero-emblem-monogram {
-    width: 52px;
-    height: 39px;
+    width: 60px;
+    height: 44px;
   }
   .hero-emblem-wordmark {
-    font-size: 1.42rem;
+    font-size: 1.56rem;
   }
   .slogan-badge {
     font-size: 0.8rem;
@@ -1288,9 +1402,15 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
     display: none !important;
   }
   .hero-emblem-stage,
-  .hero-emblem-card {
+  .hero-emblem-card,
+  .hero-emblem-perimeter-trace,
+  .hero-emblem-corner {
     transform: none !important;
     opacity: 1 !important;
     animation: none !important;
+  }
+  .hero-emblem-perimeter-trace {
+    stroke-dasharray: none !important;
+    stroke-dashoffset: 0 !important;
   }
 }

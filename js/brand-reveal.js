@@ -309,6 +309,40 @@ export function initializeBrandReveal() {
   const stage = document.querySelector(".hero-emblem-stage");
   if (stage) {
     stage.classList.add("is-settled");
+
+    // Subtle 2.5D pointer-tilt parallax on desktop hover/move (respects reduced-motion)
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const finePointer =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+    if (!prefersReducedMotion && finePointer) {
+      stage.addEventListener("pointermove", (ev) => {
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = (ev.clientX - rect.left) / rect.width - 0.5;
+        const ny = (ev.clientY - rect.top) / rect.height - 0.5;
+        const tiltY = (nx * 7).toFixed(2);
+        const tiltX = (ny * -5).toFixed(2);
+        const glowX = Math.round((nx + 0.5) * 100);
+        const glowY = Math.round((ny + 0.5) * 100);
+        stage.style.setProperty("--emblem-rx", `${tiltX}deg`);
+        stage.style.setProperty("--emblem-ry", `${tiltY}deg`);
+        stage.style.setProperty("--emblem-gx", `${glowX}%`);
+        stage.style.setProperty("--emblem-gy", `${glowY}%`);
+      });
+
+      stage.addEventListener("pointerleave", () => {
+        stage.style.setProperty("--emblem-rx", "0deg");
+        stage.style.setProperty("--emblem-ry", "0deg");
+        stage.style.setProperty("--emblem-gx", "50%");
+        stage.style.setProperty("--emblem-gy", "50%");
+      });
+    }
   }
 
   // Interactive routing for the Coverage Across Kashmir service cards

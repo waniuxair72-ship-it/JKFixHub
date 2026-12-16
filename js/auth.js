@@ -2257,16 +2257,25 @@ export function updateJkMenu() {
     const displayName = worker?.name || user?.name || "";
     const firstName = displayName ? displayName.split(" ")[0] : "";
 
+    const badgeInitialsEl = document.getElementById("jkBadgeInitials");
     if (authed) {
       if (labelEl) setTextContent(labelEl, firstName || (role === "worker" ? "Worker" : "Account"));
-      if (badgeEl) {
-        const initials = (worker?.initials || (displayName ? displayName.slice(0, 2).toUpperCase() : "JK"));
+      const initials = (worker?.initials || (displayName ? displayName.slice(0, 2).toUpperCase() : "JK"));
+      if (badgeInitialsEl) {
+        setTextContent(badgeInitialsEl, initials);
+        if (badgeEl) badgeEl.setAttribute("data-jk-badge-mode", "initials");
+      } else if (badgeEl) {
         setTextContent(badgeEl, initials);
       }
       menuBtn.setAttribute("aria-label", `${displayName || "User"} account menu`);
     } else {
       if (labelEl) setTextContent(labelEl, "Sign In");
-      if (badgeEl) setTextContent(badgeEl, "JK");
+      if (badgeInitialsEl) {
+        setTextContent(badgeInitialsEl, "JK");
+        if (badgeEl) badgeEl.setAttribute("data-jk-badge-mode", "monogram");
+      } else if (badgeEl) {
+        setTextContent(badgeEl, "JK");
+      }
       menuBtn.setAttribute("aria-label", "Open JK FixHub menu");
     }
 
