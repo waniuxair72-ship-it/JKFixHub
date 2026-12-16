@@ -149,7 +149,8 @@ service cloud.firestore {
         (!('location' in resource.data) || request.resource.data.location == resource.data.location) &&
         (!('preferredTime' in resource.data) || request.resource.data.preferredTime == resource.data.preferredTime) &&
         (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
-        (!('submittedAt' in resource.data) || request.resource.data.submittedAt == resource.data.submittedAt);
+        (!('submittedAt' in resource.data) || request.resource.data.submittedAt == resource.data.submittedAt) &&
+        (!('customerSharedPhone' in resource.data) || request.resource.data.customerSharedPhone == resource.data.customerSharedPhone);
     }
 
     // Customer Request Cancellation:
@@ -175,12 +176,50 @@ service cloud.firestore {
         !isAccountDeletionInProgress(request.auth.uid) &&
         resource.data.workerUid == request.auth.uid &&
         requestCoreFieldsUnchanged() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectReason', 'completedAt'
-        ]) &&
         (
-          (resource.data.status == "Pending" && request.resource.data.status in ["Accepted", "Rejected"]) ||
-          (resource.data.status == "Accepted" && request.resource.data.status == "Completed")
+          (
+            resource.data.status == "Pending" &&
+            request.resource.data.status in ["Accepted", "Rejected"] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'updatedAt', 'acceptedAt', 'rejectedAt', 'rejectReason'
+            ])
+          ) ||
+          (
+            resource.data.status in ["Accepted", "accepted", "in_progress"] &&
+            request.resource.data.status == "Completed" &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'updatedAt', 'completedAt', 'workerContactShared', 'workerSharedPhone', 'contactSharedAt'
+            ]) &&
+            request.resource.data.get('workerContactShared', false) == false &&
+            (!('workerSharedPhone' in request.resource.data) || request.resource.data.workerSharedPhone == null)
+          )
+        );
+    }
+
+    // Opt-In Worker Direct Contact Handoff:
+    // Assigned worker on an active Accepted/in_progress request may explicitly toggle
+    // direct WhatsApp & Call sharing ON (+91 Indian mobile) or OFF (clears workerSharedPhone).
+    function isValidWorkerContactShareUpdate() {
+      return isAuthenticated() &&
+        !isAccountDeletionInProgress(request.auth.uid) &&
+        resource.data.workerUid == request.auth.uid &&
+        resource.data.status in ["Accepted", "accepted", "in_progress"] &&
+        request.resource.data.status == resource.data.status &&
+        requestCoreFieldsUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'workerContactShared', 'workerSharedPhone', 'contactSharedAt', 'updatedAt'
+        ]) &&
+        request.resource.data.workerContactShared is bool &&
+        (
+          (
+            request.resource.data.workerContactShared == true &&
+            request.resource.data.workerSharedPhone is string &&
+            request.resource.data.workerSharedPhone.matches('^\\+91[6-9][0-9]{9}$')
+          ) ||
+          (
+            request.resource.data.workerContactShared == false &&
+            (!('workerSharedPhone' in request.resource.data) || request.resource.data.workerSharedPhone == null)
+          )
         );
     }
 
@@ -509,9 +548,12 @@ service cloud.firestore {
                     !isAccountDeletionInProgress(request.resource.data.workerUid) &&
                     request.resource.data.status == "Pending" &&
                     request.resource.data.workerUid is string &&
-                    request.resource.data.workerUid.size() > 0) || isAdmin();
+                    request.resource.data.workerUid.size() > 0 &&
+                    request.resource.data.get('workerContactShared', false) == false &&
+                    !('workerSharedPhone' in request.resource.data)) || isAdmin();
       allow update: if isValidCustomerRequestCancellation() ||
                        isValidWorkerRequestUpdate() ||
+                       isValidWorkerContactShareUpdate() ||
                        isAdmin();
       allow delete: if isAdmin();
     }

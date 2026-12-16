@@ -19,9 +19,11 @@ import {
 import {
   getWorkerFirestoreRequests,
   updateFirestoreRequestStatus,
+  updateFirestoreWorkerContactShare,
   subscribeToWorkerFirestoreRequests,
   unsubscribeWorkerFirestoreRequests
 } from "./firestore-service.js";
+import { buildWorkerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
 import { renderWorkerReviews } from "./reviews.js";
 import {
   fetchActiveAnnouncementsForAudience,
@@ -220,7 +222,7 @@ function buildRequestCard(request) {
 
     actions.append(acceptBtn, rejectBtn);
     aside.append(actions);
-  } else if (request.status === "Accepted") {
+  } else if (isActiveJobStatus(request.status)) {
     const actions = document.createElement("div");
     actions.className = "dashboard-request-actions";
 
@@ -239,6 +241,11 @@ function buildRequestCard(request) {
 
     actions.append(completeBtn, chatBtn);
     aside.append(actions);
+
+    const contactPanel = buildWorkerContactHandoffPanel(request);
+    if (contactPanel) {
+      main.append(contactPanel);
+    }
   } else if (request.status === "Completed") {
     const actions = document.createElement("div");
     actions.className = "dashboard-request-actions";
@@ -259,6 +266,8 @@ function buildRequestCard(request) {
 
 let workerDashboardUnsubscribe = null;
 let activeListeningWorkerId = null;
+let latestWorkerRequests = [];
+let notifyToast = null;
 
 export function stopWorkerDashboardSubscription() {
   const previousWorkerId = activeListeningWorkerId;
@@ -323,6 +332,7 @@ function renderWorkerRequestsError(err, worker) {
 }
 
 export function renderWorkerRequestsList(requests, worker) {
+  latestWorkerRequests = Array.isArray(requests) ? requests : [];
   const requestsContainer = document.getElementById("workerDashboardRequests");
   if (!requestsContainer) return;
 
@@ -330,7 +340,7 @@ export function renderWorkerRequestsList(requests, worker) {
   if (statistics) {
     const total = requests.length;
     const pending = requests.filter((r) => r.status === "Pending").length;
-    const accepted = requests.filter((r) => r.status === "Accepted").length;
+    const accepted = requests.filter((r) => isActiveJobStatus(r.status)).length;
     const completed = requests.filter((r) => r.status === "Completed").length;
     const rejected = requests.filter((r) => r.status === "Rejected").length;
     const workerUid = worker.workerUid || worker.uid || worker.id;
@@ -455,6 +465,49 @@ async function handleWorkerRequestAction(requestId, newStatus, worker, actionBut
     if (feedbackEl) {
       setTextContent(feedbackEl, "An error occurred while updating the request.");
     }
+  } finally {
+    restoreBtn();
+  }
+}
+
+async function handleWorkerContactShareToggle(requestId, worker, toggleButton = null) {
+  const feedbackEl = document.getElementById("workerDashboardFeedback");
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const offlineMsg = "Network connection error. Please check your internet connection and try again.";
+    if (feedbackEl) setTextContent(feedbackEl, offlineMsg);
+    if (notifyToast) notifyToast(offlineMsg);
+    return;
+  }
+
+  const currentReq = latestWorkerRequests.find((r) => r.id === requestId);
+  const currentlyShared = currentReq?.workerContactShared === true && Boolean(currentReq?.workerSharedPhone);
+  const nextShared = !currentlyShared;
+  const restoreBtn = toggleButton ? setButtonLoading(toggleButton, nextShared ? "Sharing..." : "Hiding...") : () => {};
+
+  try {
+    const workerUid = worker.workerUid || worker.uid || worker.id;
+    const currentUser = getCurrentUser();
+    const rawPhone = currentUser?.phone || worker.phone || null;
+    const res = await updateFirestoreWorkerContactShare(requestId, workerUid, nextShared, rawPhone);
+
+    if (res.success) {
+      const msg = res.shared
+        ? "WhatsApp & Call contact shared for this job."
+        : "WhatsApp & Call contact hidden. In-app chat remains active.";
+      if (feedbackEl) setTextContent(feedbackEl, msg);
+      if (notifyToast) notifyToast(msg);
+      await loadAndRenderWorkerRequests(worker);
+    } else {
+      const errMsg = res.error || "Could not update WhatsApp & Call sharing.";
+      if (feedbackEl) setTextContent(feedbackEl, errMsg);
+      if (notifyToast) notifyToast(errMsg);
+    }
+  } catch (err) {
+    console.warn("[JKFixHub Worker Dashboard] Contact share toggle error:", err?.message || err);
+    const errMsg = "An error occurred while updating contact sharing.";
+    if (feedbackEl) setTextContent(feedbackEl, errMsg);
+    if (notifyToast) notifyToast(errMsg);
   } finally {
     restoreBtn();
   }
@@ -928,7 +981,10 @@ export function openWorkerDashboard() {
   return true;
 }
 
-export function initializeWorkerDashboard() {
+export function initializeWorkerDashboard({ showToast } = {}) {
+  if (typeof showToast === "function") {
+    notifyToast = showToast;
+  }
   if (initialized) return;
   initialized = true;
   const view = document.getElementById("workerDashboardView");
@@ -1107,6 +1163,16 @@ export function initializeWorkerDashboard() {
       }
 
       handleWorkerRequestAction(requestId, newStatus, worker, workerActionButton);
+      return;
+    }
+
+    const contactToggleBtn = target.closest("[data-worker-contact-toggle]");
+    if (contactToggleBtn) {
+      const worker = getActiveWorker();
+      const requestId = contactToggleBtn.dataset.workerContactToggle;
+      if (worker && requestId) {
+        handleWorkerContactShareToggle(requestId, worker, contactToggleBtn);
+      }
       return;
     }
 

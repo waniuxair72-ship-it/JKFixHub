@@ -17,15 +17,25 @@ import {
   getFirestoreRequestById,
   getOrCreateFirestoreConversation,
   sendFirestoreChatMessage,
-  subscribeToFirestoreChatMessages
+  subscribeToFirestoreChatMessages,
+  subscribeToFirestoreRequest,
+  updateFirestoreWorkerContactShare
 } from "./firestore-service.js";
 import { mountPublicBadgeIfVerified } from "./badges.js";
+import {
+  buildCustomerContactHandoffPanel,
+  buildWorkerContactHandoffPanel,
+  isActiveJobStatus
+} from "./contact-handoff.js";
 
 const MAX_MESSAGE_LENGTH = 1000;
 let initialized = false;
 let returnTo = null;
 let currentChatConversation = null;
+let currentChatRequest = null;
 let chatMessagesUnsubscribe = null;
+let chatRequestUnsubscribe = null;
+let notifyChatToast = null;
 
 let feedbackTimer = null;
 const renderedMessageIds = new Set();
@@ -373,6 +383,35 @@ export function getCurrentChatConversation() {
   return currentChatConversation;
 }
 
+function stopChatRequestSubscription() {
+  if (typeof chatRequestUnsubscribe === "function") {
+    try {
+      chatRequestUnsubscribe();
+    } catch (_) {}
+    chatRequestUnsubscribe = null;
+  }
+}
+
+function renderChatContactHandoffSlot(request, role) {
+  const slot = document.getElementById("chatContactHandoffSlot");
+  if (!slot) return;
+  if (!request || !isActiveJobStatus(request.status)) {
+    slot.replaceChildren();
+    slot.hidden = true;
+    return;
+  }
+  const panel = role === "worker"
+    ? buildWorkerContactHandoffPanel(request)
+    : buildCustomerContactHandoffPanel(request);
+  if (panel) {
+    slot.replaceChildren(panel);
+    slot.hidden = false;
+  } else {
+    slot.replaceChildren();
+    slot.hidden = true;
+  }
+}
+
 let isClosingChat = false;
 
 export function closeChat(returnToList = true) {
@@ -387,7 +426,10 @@ export function closeChat(returnToList = true) {
       } catch (_) {}
       chatMessagesUnsubscribe = null;
     }
+    stopChatRequestSubscription();
     currentChatConversation = null;
+    currentChatRequest = null;
+    renderChatContactHandoffSlot(null, "");
     const chatBadgeSlot = document.getElementById("chatParticipantVerifiedBadge");
     if (chatBadgeSlot) chatBadgeSlot.replaceChildren();
     closeModal("chatModal");
@@ -467,6 +509,9 @@ export async function openChatForRequest(requestId) {
     } catch (_) {}
     chatMessagesUnsubscribe = null;
   }
+  stopChatRequestSubscription();
+  currentChatRequest = null;
+  renderChatContactHandoffSlot(null, "");
   currentChatConversation = null;
   returnTo = role;
   renderedMessageIds.clear();
@@ -556,7 +601,7 @@ export async function openChatForRequest(requestId) {
   }
 
   const isClosedRequest = request.status === "Completed" || request.status === "Cancelled";
-  if (!isClosedRequest && request.status !== "Accepted") {
+  if (!isClosedRequest && !isActiveJobStatus(request.status)) {
     recordSecurityEvent("CHAT_ACCESS_DENIED", role);
     setChatFeedback(`Chat is locked (request is ${request.status}). Available only when Accepted.`, "error");
     if (messageList) {
@@ -651,6 +696,23 @@ export async function openChatForRequest(requestId) {
     document.getElementById("chatRequestStatus"),
     isClosed ? `Request ${request.status} • Closed` : `Request ${request.status || "Accepted"}`
   );
+
+  currentChatRequest = request;
+  renderChatContactHandoffSlot(request, role);
+
+  if (!isClosed) {
+    subscribeToFirestoreRequest(requestId, (updatedRequest) => {
+      if (currentToken !== activeChatOpToken || !updatedRequest) return;
+      currentChatRequest = updatedRequest;
+      renderChatContactHandoffSlot(updatedRequest, role);
+    }).then((unsub) => {
+      if (currentToken !== activeChatOpToken || !document.getElementById("chatModal")?.classList.contains("open")) {
+        if (typeof unsub === "function") unsub();
+        return;
+      }
+      chatRequestUnsubscribe = unsub;
+    }).catch(() => {});
+  }
 
   // Configure composer
   const quickResponses = document.getElementById("chatQuickResponses");
@@ -841,6 +903,50 @@ function handleChatActions(event) {
     return;
   }
 
+  const chatContactToggle = target.closest("#chatContactHandoffSlot [data-worker-contact-toggle]");
+  if (chatContactToggle) {
+    const requestId = chatContactToggle.dataset.workerContactToggle;
+    const currentUser = getCurrentUser();
+    const actorUid = currentUser?.firebaseUid || currentUser?.id;
+    if (!requestId || !actorUid || getUserRole() !== "worker") return;
+
+    const currentlyShared = currentChatRequest?.workerContactShared === true && Boolean(currentChatRequest?.workerSharedPhone);
+    const nextShared = !currentlyShared;
+    const restoreBtn = setButtonLoading(chatContactToggle, nextShared ? "Sharing..." : "Hiding...");
+
+    updateFirestoreWorkerContactShare(requestId, actorUid, nextShared, currentUser?.phone || null)
+      .then((res) => {
+        if (res.success) {
+          if (currentChatRequest && currentChatRequest.id === requestId) {
+            currentChatRequest = {
+              ...currentChatRequest,
+              workerContactShared: res.shared,
+              workerSharedPhone: res.shared ? res.phone : null
+            };
+            renderChatContactHandoffSlot(currentChatRequest, "worker");
+          }
+          const msg = res.shared
+            ? "WhatsApp & Call contact shared for this job."
+            : "WhatsApp & Call contact hidden. In-app chat remains active.";
+          setChatFeedback(msg);
+          if (notifyChatToast) notifyChatToast(msg);
+        } else {
+          const errMsg = res.error || "Could not update direct contact sharing.";
+          setChatFeedback(errMsg, "error");
+          if (notifyChatToast) notifyChatToast(errMsg);
+        }
+      })
+      .catch(() => {
+        const errMsg = "Could not update direct contact sharing.";
+        setChatFeedback(errMsg, "error");
+        if (notifyChatToast) notifyChatToast(errMsg);
+      })
+      .finally(() => {
+        restoreBtn();
+      });
+    return;
+  }
+
   const customerChatButton = target.closest("[data-open-customer-chat]");
   if (customerChatButton) {
     openChatForRequest(customerChatButton.dataset.openCustomerChat);
@@ -876,7 +982,10 @@ function handleChatActions(event) {
   }
 }
 
-export function initializeChat() {
+export function initializeChat({ showToast } = {}) {
+  if (typeof showToast === "function") {
+    notifyChatToast = showToast;
+  }
   if (initialized) return;
   initialized = true;
 

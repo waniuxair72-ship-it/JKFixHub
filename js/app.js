@@ -79,10 +79,10 @@ function initializeApp() {
   initializeSearch({ showToast });
   initializeModalHandlers(showToast);
   initializeRequestFlow();
-  initializeWorkerDashboard();
+  initializeWorkerDashboard({ showToast });
   initializeAuth();
   initializeCustomerRequests();
-  initializeChat();
+  initializeChat({ showToast });
   initializeReviews();
   initializeReports({ showToast });
   initializeRevealObserver();

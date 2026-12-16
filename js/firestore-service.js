@@ -33,6 +33,7 @@ import {
   normalizeWorkerVerification
 } from "./membership-schema.js";
 import { setCachedBadgeStatus, clearCachedBadgeStatus } from "./badges.js";
+import { isActiveJobStatus, normalizeIndianPhone } from "./contact-handoff.js";
 
 function resolveFirestoreReviewType(r) {
   if (!r || typeof r !== "object") return "verified_work";
@@ -2946,10 +2947,10 @@ export async function updateFirestoreRequestStatus(requestId, newStatus, actorUi
     }
 
     // State machine guard:
-    // - Worker completing must transition from "Accepted"
+    // - Worker completing must transition from an active accepted status
     // - Worker accepting/rejecting or customer cancelling must transition from "Pending"
     if (newStatus === "Completed") {
-      if (currentData.status !== "Accepted") {
+      if (!isActiveJobStatus(currentData.status)) {
         return {
           success: false,
           requestId,
@@ -2979,6 +2980,12 @@ export async function updateFirestoreRequestStatus(requestId, newStatus, actorUi
       updatePayload.rejectedAt = nowIso;
     } else if (newStatus === "Completed") {
       updatePayload.completedAt = nowIso;
+      if (currentData.workerContactShared === true || "workerSharedPhone" in currentData) {
+        const clearVal = typeof methods.deleteField === "function" ? methods.deleteField() : null;
+        updatePayload.workerContactShared = false;
+        updatePayload.workerSharedPhone = clearVal;
+        updatePayload.contactSharedAt = clearVal;
+      }
     } else if (newStatus === "Cancelled") {
       updatePayload.cancelledAt = nowIso;
     }
@@ -3030,6 +3037,141 @@ export async function updateFirestoreRequestStatus(requestId, newStatus, actorUi
       requestId,
       status: null,
       error: err?.message || "Failed to update request status in Firestore."
+    };
+  }
+}
+
+/**
+ * Allows the assigned worker on an active Accepted/in_progress request to
+ * explicitly enable or revoke direct WhatsApp & Call contact sharing.
+ *
+ * @param {string} requestId
+ * @param {string} actorUid
+ * @param {boolean} shareEnabled
+ * @param {string|null} [rawPhone]
+ * @returns {Promise<{ success: boolean, requestId: string, shared: boolean, phone?: string|null, error: string|null }>}
+ */
+export async function updateFirestoreWorkerContactShare(requestId, actorUid, shareEnabled, rawPhone = null) {
+  if (!requestId || !actorUid) {
+    return {
+      success: false,
+      requestId: requestId || "",
+      shared: false,
+      error: "Missing request or account details."
+    };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.getDoc !== "function") {
+      return {
+        success: false,
+        requestId,
+        shared: false,
+        error: "Firestore is not available right now."
+      };
+    }
+
+    const docRef = methods.doc(db, "requests", requestId);
+    const docSnap = await methods.getDoc(docRef);
+    if (!docSnap || !(typeof docSnap.exists === "function" ? docSnap.exists() : docSnap.exists)) {
+      return {
+        success: false,
+        requestId,
+        shared: false,
+        error: "Service request not found."
+      };
+    }
+
+    const currentData = docSnap.data();
+    if (currentData.workerUid !== actorUid) {
+      return {
+        success: false,
+        requestId,
+        shared: false,
+        error: "Unauthorized: Only the assigned professional can manage contact sharing."
+      };
+    }
+
+    if (!isActiveJobStatus(currentData.status)) {
+      return {
+        success: false,
+        requestId,
+        shared: false,
+        error: `Direct contact sharing is only available on active accepted requests (current: ${currentData.status || "Pending"}).`
+      };
+    }
+
+    const enable = Boolean(shareEnabled);
+    const nowIso = new Date().toISOString();
+
+    if (enable) {
+      let normalized = normalizeIndianPhone(rawPhone);
+      if (!normalized) {
+        const userSnap = await methods.getDoc(methods.doc(db, "users", actorUid));
+        const userExists = userSnap && (typeof userSnap.exists === "function" ? userSnap.exists() : userSnap.exists);
+        if (userExists) {
+          const uData = userSnap.data() || {};
+          normalized = normalizeIndianPhone(uData.phone || uData.whatsapp || uData.contactPhone || null);
+        }
+      }
+
+      if (!normalized) {
+        return {
+          success: false,
+          requestId,
+          shared: false,
+          error: "Add a valid 10-digit Indian phone number to your profile before sharing WhatsApp & Call."
+        };
+      }
+
+      await methods.updateDoc(docRef, {
+        workerContactShared: true,
+        workerSharedPhone: normalized.e164,
+        contactSharedAt: nowIso,
+        updatedAt: nowIso
+      });
+
+      return {
+        success: true,
+        requestId,
+        shared: true,
+        phone: normalized.e164,
+        error: null
+      };
+    }
+
+    const clearVal = typeof methods.deleteField === "function" ? methods.deleteField() : null;
+    await methods.updateDoc(docRef, {
+      workerContactShared: false,
+      workerSharedPhone: clearVal,
+      contactSharedAt: clearVal,
+      updatedAt: nowIso
+    });
+
+    return {
+      success: true,
+      requestId,
+      shared: false,
+      phone: null,
+      error: null
+    };
+  } catch (err) {
+    console.warn("[JKFixHub Contact Handoff] Toggle error:", err?.message || err);
+    if (err?.code === "permission-denied") {
+      return {
+        success: false,
+        requestId,
+        shared: false,
+        error: "Permission denied. Only the assigned worker on an accepted request can update contact sharing."
+      };
+    }
+    return {
+      success: false,
+      requestId,
+      shared: false,
+      error: err?.message || "Failed to update direct contact sharing setting."
     };
   }
 }

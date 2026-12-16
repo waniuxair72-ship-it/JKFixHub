@@ -10214,3 +10214,242 @@ button.is-loading {
     font-size: 0.78rem;
   }
 }
+
+/* ============================================================================
+   OPT-IN CONTACT HANDOFF (Darkroom Vermilion / Matte Obsidian / Ivory)
+   ============================================================================ */
+.contact-handoff-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(17, 18, 21, 0.14);
+  background: #F4EFE6;
+  color: #111215;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.contact-handoff-panel.is-unlocked {
+  border-color: rgba(217, 56, 30, 0.45);
+  box-shadow: 0 4px 14px rgba(17, 18, 21, 0.08);
+}
+
+.contact-handoff-header,
+.contact-handoff-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+
+.contact-handoff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(217, 56, 30, 0.12);
+  color: #B92B15;
+  border: 1px solid rgba(217, 56, 30, 0.28);
+}
+
+.contact-handoff-hint,
+.contact-handoff-state-text,
+.contact-handoff-sublabel {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #444752;
+  font-weight: 600;
+}
+
+.contact-handoff-state-text.is-shared {
+  color: #B92B15;
+}
+
+.contact-handoff-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contact-handoff-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  flex: 1 1 140px;
+  min-width: 0;
+  box-sizing: border-box;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 140ms ease;
+}
+
+.contact-btn-whatsapp {
+  background: #090A0D;
+  color: #F4EFE6;
+  border: 1.5px solid #16a34a;
+}
+
+.contact-btn-whatsapp:hover,
+.contact-btn-whatsapp:focus-visible {
+  background: #14532d;
+  border-color: #22c55e;
+  color: #ffffff;
+}
+
+.contact-btn-call {
+  background: #D9381E;
+  color: #ffffff;
+  border: 1.5px solid #D9381E;
+}
+
+.contact-btn-call:hover,
+.contact-btn-call:focus-visible {
+  background: #E5482E;
+  border-color: #E5482E;
+  color: #ffffff;
+}
+
+.contact-handoff-toggle-btn {
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border-radius: 9px;
+}
+
+.contact-handoff-toggle-btn.is-active {
+  background: #D9381E;
+  color: #ffffff;
+  border: 1px solid #D9381E;
+}
+
+.contact-handoff-toggle-btn.is-active:hover,
+.contact-handoff-toggle-btn.is-active:focus-visible {
+  background: #E5482E;
+  border-color: #E5482E;
+}
+
+.contact-handoff-customer-block {
+  padding-top: 9px;
+  border-top: 1px dashed rgba(17, 18, 21, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.contact-handoff-privacy-note {
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 0.79rem;
+  line-height: 1.38;
+  color: #444752;
+  background: rgba(244, 239, 230, 0.72);
+  border: 1px dashed rgba(17, 18, 21, 0.2);
+}
+
+.customer-request-details-contact {
+  margin: 12px 0 6px;
+}
+
+.customer-request-details-contact .contact-handoff-privacy-note {
+  margin-top: 0;
+}
+
+.chat-contact-handoff-slot {
+  padding: 0 18px 10px;
+  flex-shrink: 0;
+}
+
+.chat-contact-handoff-slot .contact-handoff-panel {
+  margin-top: 0;
+  padding: 10px 12px;
+}
+
+.chat-contact-handoff-slot .contact-handoff-privacy-note {
+  margin-top: 0;
+}
+
+/* Dark Mode Surfaces */
+[data-theme="dark"] .contact-handoff-panel {
+  background: #090A0D;
+  color: #F4EFE6;
+  border-color: rgba(244, 239, 230, 0.16);
+}
+
+[data-theme="dark"] .contact-handoff-panel.is-unlocked {
+  border-color: rgba(217, 56, 30, 0.56);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="dark"] .contact-handoff-badge {
+  background: rgba(217, 56, 30, 0.18);
+  color: #ffb4a2;
+  border-color: rgba(217, 56, 30, 0.42);
+}
+
+[data-theme="dark"] .contact-handoff-hint,
+[data-theme="dark"] .contact-handoff-state-text,
+[data-theme="dark"] .contact-handoff-sublabel {
+  color: #c9c3b8;
+}
+
+[data-theme="dark"] .contact-handoff-state-text.is-shared {
+  color: #ff8e78;
+}
+
+[data-theme="dark"] .contact-btn-whatsapp {
+  background: #14532d;
+  color: #F4EFE6;
+  border-color: #22c55e;
+}
+
+[data-theme="dark"] .contact-btn-whatsapp:hover,
+[data-theme="dark"] .contact-btn-whatsapp:focus-visible {
+  background: #166534;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .contact-handoff-customer-block {
+  border-top-color: rgba(244, 239, 230, 0.14);
+}
+
+[data-theme="dark"] .contact-handoff-privacy-note {
+  background: rgba(9, 10, 13, 0.85);
+  color: #c9c3b8;
+  border-color: rgba(244, 239, 230, 0.22);
+}
+
+@media (max-width: 480px) {
+  .contact-handoff-panel {
+    padding: 10px 11px;
+  }
+
+  .contact-handoff-toggle-btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  .contact-handoff-btn {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .chat-contact-handoff-slot {
+    padding: 0 12px 8px;
+  }
+}

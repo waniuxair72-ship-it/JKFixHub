@@ -29,6 +29,7 @@ import {
   renderAnnouncementsIntoContainer
 } from "./platform-config.js";
 import { mountPublicBadgeIfVerified } from "./badges.js";
+import { buildCustomerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
 
 let initialized = false;
 let pendingCancellationId = null;
@@ -43,6 +44,19 @@ export function stopCustomerDetailsSubscription() {
     customerDetailsUnsubscribe = null;
   }
   activeDetailsRequestId = null;
+}
+
+function renderCustomerDetailsContactSlot(request) {
+  const slot = document.getElementById("customerRequestDetailsContact");
+  if (!slot) return;
+  const panel = buildCustomerContactHandoffPanel(request);
+  if (panel) {
+    slot.replaceChildren(panel);
+    slot.hidden = false;
+  } else {
+    slot.replaceChildren();
+    slot.hidden = true;
+  }
 }
 
 function startCustomerDetailsSubscription(requestId) {
@@ -71,12 +85,14 @@ function startCustomerDetailsSubscription(requestId) {
 
     const chatButton = document.getElementById("customerRequestDetailsChat");
     if (chatButton) {
-      const isAccepted = updatedRequest.status === "Accepted";
+      const isAccepted = isActiveJobStatus(updatedRequest.status);
       const isClosed = updatedRequest.status === "Completed" || updatedRequest.status === "Cancelled";
       chatButton.hidden = !isAccepted && !isClosed;
       setTextContent(chatButton, isAccepted ? "Chat with Worker" : "View Chat History");
       chatButton.dataset.openCustomerChat = updatedRequest.id;
     }
+
+    renderCustomerDetailsContactSlot(updatedRequest);
 
     // Also update request list in the background if rendered
     renderCustomerRequests();
@@ -162,7 +178,7 @@ function renderCustomerSummary() {
   const counts = [
     ["Total", requests.length],
     ["Pending", requests.filter((request) => request.status === "Pending").length],
-    ["Accepted", requests.filter((request) => request.status === "Accepted").length],
+    ["Accepted", requests.filter((request) => isActiveJobStatus(request.status)).length],
     ["Completed", requests.filter((request) => request.status === "Completed").length],
     ["Cancelled", requests.filter((request) => request.status === "Cancelled").length]
   ];
@@ -251,7 +267,12 @@ function buildRequestCard(request) {
     chatLocked.className = "customer-chat-locked";
     setTextContent(chatLocked, "Chat locked · available after worker acceptance");
     actions.append(chatLocked);
-  } else if (request.status === "Accepted") {
+  } else if (isActiveJobStatus(request.status)) {
+    const handoffPanel = buildCustomerContactHandoffPanel(request);
+    if (handoffPanel) {
+      details.append(handoffPanel);
+    }
+
     const chatButton = document.createElement("button");
     chatButton.className = "button primary";
     chatButton.type = "button";
@@ -394,13 +415,15 @@ function showRequestDetails(id) {
   cancelButton.dataset.customerRequestCancel = request.id;
 
   const chatButton = document.getElementById("customerRequestDetailsChat");
+  const isAccepted = isActiveJobStatus(request.status);
   if (chatButton) {
-    const isAccepted = request.status === "Accepted";
     const isClosed = request.status === "Completed" || request.status === "Cancelled";
     chatButton.hidden = !isAccepted && !isClosed;
     setTextContent(chatButton, isAccepted ? "Chat with Worker" : "View Chat History");
     chatButton.dataset.openCustomerChat = request.id;
   }
+
+  renderCustomerDetailsContactSlot(request);
 
   const reviewButton = document.getElementById("customerRequestDetailsReview");
   if (reviewButton) {
@@ -436,7 +459,7 @@ function showRequestDetails(id) {
   closeModal("customerRequestsModal");
   openModal("customerRequestDetailsModal");
 
-  if (request.status === "Pending") {
+  if (request.status === "Pending" || isAccepted) {
     startCustomerDetailsSubscription(request.id);
   } else {
     stopCustomerDetailsSubscription();
