@@ -4,7 +4,7 @@
    ========================================================================== */
 
 /* ==========================================================================
-   02 DARKROOM BATH - FULLSCREEN ANALOG OPENING REVEAL (~1.35s, GPU + Canvas)
+   02 DARKROOM BATH - FULLSCREEN ANALOG OPENING REVEAL (~2.15s, GPU + Canvas)
    ========================================================================== */
 .app-launch-splash.darkroom-splash {
   --safelight-x: 0px;
@@ -44,10 +44,10 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 .app-launch-splash.darkroom-splash.is-exiting {
   pointer-events: none;
-  animation: darkroomTrayLiftOff 0.37s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: darkroomTrayLiftOff 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Warm crimson-amber overhead safelight wash (~14% peak opacity) */
+/* Warm crimson-amber overhead safelight wash (~16% peak opacity) */
 .darkroom-safelight {
   position: absolute;
   inset: -14%;
@@ -55,13 +55,13 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   z-index: 1;
   background: radial-gradient(
     circle at 50% 34%,
-    rgba(217, 56, 30, 0.16) 0%,
-    rgba(196, 69, 28, 0.08) 38%,
+    rgba(217, 56, 30, 0.18) 0%,
+    rgba(196, 69, 28, 0.085) 38%,
     rgba(9, 10, 13, 0) 70%
   );
   transform: translate3d(var(--safelight-x), var(--safelight-y), 0) scale(1);
   will-change: transform, opacity;
-  animation: darkroomSafelightWarm 0.22s ease-out both;
+  animation: darkroomSafelightWarm 0.3s ease-out both;
 }
 
 .darkroom-vignette {
@@ -72,23 +72,13 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   background: radial-gradient(
     ellipse at center,
     rgba(9, 10, 13, 0) 44%,
-    rgba(4, 5, 7, 0.72) 100%
+    rgba(4, 5, 7, 0.74) 100%
   );
-}
-
-.darkroom-bath-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  pointer-events: none;
-  z-index: 3;
 }
 
 .darkroom-tray-stage {
   position: relative;
-  z-index: 4;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -97,34 +87,73 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   pointer-events: none;
 }
 
+/* Canvas washes *over* the submerged paper sheet for genuine liquid immersion */
+.darkroom-bath-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.darkroom-tray-frame {
+  position: relative;
+  padding: 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Subtle metallic tray corner registration clips */
+.darkroom-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  border-color: rgba(244, 239, 230, 0.32);
+  border-style: solid;
+  border-width: 0;
+  transition: border-color 0.55s ease;
+}
+
+.darkroom-corner-tl { top: 0; left: 0; border-top-width: 1.5px; border-left-width: 1.5px; }
+.darkroom-corner-tr { top: 0; right: 0; border-top-width: 1.5px; border-right-width: 1.5px; }
+.darkroom-corner-bl { bottom: 0; left: 0; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.darkroom-corner-br { bottom: 0; right: 0; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+
+.darkroom-splash.is-fixer-locked .darkroom-corner {
+  border-color: rgba(217, 56, 30, 0.65);
+}
+
 /* Warm cotton-ivory archival sheet */
 .darkroom-paper-sheet {
   position: relative;
-  width: clamp(310px, 84vw, 430px);
-  max-width: calc(100vw - 28px);
+  width: clamp(296px, 84vw, 430px);
+  max-width: calc(100vw - 52px);
   padding: 22px 24px 18px;
   box-sizing: border-box;
-  border-radius: 4px;
+  border-radius: 3px;
   overflow: hidden;
   background-color: #F4EFE6;
   color: #111215;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.72),
     0 2px 10px rgba(0, 0, 0, 0.45),
-    inset 0 0 28px rgba(160, 128, 92, 0.14);
+    inset 0 0 32px rgba(154, 118, 78, 0.18);
   transform: translate3d(0, 0, 0);
   will-change: transform, opacity;
-  animation: darkroomPaperSubmerge 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: darkroomPaperSubmerge 0.58s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .darkroom-paper-grain {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(rgba(17, 18, 21, 0.045) 0.7px, transparent 0.7px);
+  background-image: radial-gradient(rgba(17, 18, 21, 0.05) 0.7px, transparent 0.7px);
   background-size: 5px 5px;
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
 /* Fixer lock crisp horizontal liquid meniscus bar */
@@ -134,14 +163,15 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   right: 0;
   top: 0;
   height: 3px;
+  z-index: 4;
   pointer-events: none;
   opacity: 0;
   background: linear-gradient(
     90deg,
     rgba(217, 56, 30, 0) 0%,
-    rgba(217, 56, 30, 0.72) 25%,
-    rgba(255, 245, 232, 0.95) 50%,
-    rgba(217, 56, 30, 0.72) 75%,
+    rgba(217, 56, 30, 0.85) 22%,
+    rgba(255, 245, 232, 0.98) 50%,
+    rgba(217, 56, 30, 0.85) 78%,
     rgba(217, 56, 30, 0) 100%
   );
   transform: translate3d(0, -10px, 0);
@@ -149,7 +179,7 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 .darkroom-splash.is-fixer-locked .darkroom-meniscus-line {
-  animation: darkroomMeniscusSweep 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: darkroomMeniscusSweep 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .darkroom-registration-bar {
@@ -167,9 +197,9 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   height: 8px;
   background-color: #D9381E;
   flex-shrink: 0;
-  opacity: 0.25;
+  opacity: 0.16;
   transform: scale(0.75);
-  transition: opacity 0.36s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.55s ease 0.14s, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
 }
 
 .darkroom-reg-label {
@@ -177,8 +207,8 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.16em;
-  color: rgba(17, 18, 21, 0.22);
-  transition: color 0.38s ease;
+  color: rgba(17, 18, 21, 0.14);
+  transition: color 0.56s ease 0.32s;
 }
 
 .darkroom-monogram-lockup {
@@ -194,13 +224,13 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   width: 72px;
   height: 54px;
   flex-shrink: 0;
-  color: rgba(17, 18, 21, 0.15);
-  transition: color 0.48s cubic-bezier(0.22, 1, 0.36, 1), transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  color: rgba(17, 18, 21, 0.09);
+  transition: color 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0s, transform 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0s;
 }
 
 .darkroom-monogram-svg .jk-reg-dot {
-  opacity: 0.22;
-  transition: opacity 0.42s ease;
+  opacity: 0.14;
+  transition: opacity 0.56s ease 0.16s;
 }
 
 .darkroom-wordmark-wrap {
@@ -215,16 +245,16 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   font-weight: 900;
   letter-spacing: -0.04em;
   line-height: 1.05;
-  color: rgba(17, 18, 21, 0.15);
-  transition: color 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+  color: rgba(17, 18, 21, 0.1);
+  transition: color 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.22s;
 }
 
 .darkroom-tagline {
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: rgba(17, 18, 21, 0.18);
-  transition: color 0.46s ease;
+  color: rgba(17, 18, 21, 0.12);
+  transition: color 0.56s ease 0.34s;
 }
 
 .darkroom-paper-footer {
@@ -240,15 +270,15 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: rgba(17, 18, 21, 0.28);
-  transition: color 0.36s ease;
+  color: rgba(17, 18, 21, 0.18);
+  transition: color 0.56s ease 0.34s;
 }
 
 .darkroom-bath-state {
   color: #D9381E;
 }
 
-/* Phase 2: Latent Silver-Grey -> Emerging Ink Contrast (180ms-650ms) */
+/* Phase 2: Latent Silver-Grey -> Emerging Ink Contrast (300ms-1250ms staggered) */
 .darkroom-splash.is-developing .darkroom-monogram-svg,
 .darkroom-splash.is-fixer-locked .darkroom-monogram-svg {
   color: #111215;
@@ -261,12 +291,12 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 .darkroom-splash.is-developing .darkroom-tagline,
 .darkroom-splash.is-fixer-locked .darkroom-tagline {
-  color: rgba(17, 18, 21, 0.72);
+  color: rgba(17, 18, 21, 0.74);
 }
 
 .darkroom-splash.is-developing .darkroom-reg-label,
 .darkroom-splash.is-fixer-locked .darkroom-reg-label {
-  color: rgba(17, 18, 21, 0.78);
+  color: rgba(17, 18, 21, 0.82);
 }
 
 .darkroom-splash.is-developing .darkroom-reg-mark,
@@ -279,7 +309,7 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 .darkroom-splash.is-developing .darkroom-paper-footer,
 .darkroom-splash.is-fixer-locked .darkroom-paper-footer {
-  color: rgba(17, 18, 21, 0.58);
+  color: rgba(17, 18, 21, 0.62);
 }
 
 @keyframes darkroomSafelightWarm {
@@ -294,19 +324,23 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 
 @keyframes darkroomMeniscusSweep {
   0% { opacity: 0; transform: translate3d(0, 0, 0); }
-  20% { opacity: 1; }
-  100% { opacity: 0; transform: translate3d(0, 178px, 0); }
+  22% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(0, 184px, 0); }
 }
 
 @keyframes darkroomTrayLiftOff {
   0% { transform: translate3d(0, 0, 0); opacity: 1; }
-  85% { opacity: 0.96; }
+  82% { opacity: 0.94; }
   100% { transform: translate3d(0, -100%, 0); opacity: 0; }
 }
 
 @media (max-width: 400px) {
+  .darkroom-tray-frame {
+    padding: 9px;
+  }
   .darkroom-paper-sheet {
-    padding: 18px 18px 15px;
+    padding: 18px 16px 15px;
+    max-width: calc(100vw - 44px);
   }
   .darkroom-monogram-lockup {
     gap: 14px;
@@ -409,14 +443,36 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   -webkit-backdrop-filter: blur(10px);
 }
 
-[data-theme="dark"] .ring-atmosphere-aura {
-  background: radial-gradient(circle at center, rgba(56, 189, 248, 0.28) 0%, rgba(99, 102, 241, 0.2) 36%, rgba(124, 58, 237, 0.1) 65%, transparent 78%);
-  opacity: 0.95;
+[data-theme="dark"] .hero-emblem-card {
+  background: rgba(15, 20, 30, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 20px 42px -12px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
 }
 
-[data-theme="dark"] .rail-outer-1,
-[data-theme="dark"] .rail-outer-2 {
-  stroke: rgba(255, 255, 255, 0.22);
+[data-theme="dark"] .hero-emblem-corner {
+  border-color: rgba(244, 239, 230, 0.3);
+}
+
+[data-theme="dark"] .hero-emblem-meta {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .hero-emblem-meta-text {
+  color: rgba(241, 245, 249, 0.66);
+}
+
+[data-theme="dark"] .hero-emblem-monogram {
+  color: #F4EFE6;
+}
+
+[data-theme="dark"] .hero-emblem-wordmark {
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .hero-emblem-jk {
+  color: #F4EFE6;
 }
 
 /* 1. Hero Centered Landing Layout */
@@ -475,241 +531,120 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   overflow: visible;
 }
 
-/* 2. Kashmir Location Beacon Stage (approved scale on desktop: 370px) */
-.hero-ring-stage {
+/* 2. Architectural Matte-Framed JK Hero Emblem (replaces glowing ring) */
+.hero-emblem-stage {
   position: relative;
   width: 100%;
-  max-width: 370px;
-  aspect-ratio: 1 / 1;
-  display: grid;
-  place-items: center;
-  margin-bottom: 8px;
-  overflow: visible;
-  animation: kashmirLocationFloat 6.5s ease-in-out infinite;
+  max-width: 344px;
+  display: flex;
+  justify-content: center;
+  margin: 12px auto 18px;
+  padding: 6px;
+  box-sizing: border-box;
 }
 
-@keyframes kashmirLocationFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+.hero-emblem-card {
+  position: relative;
+  width: 100%;
+  padding: 16px 20px 18px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: rgba(252, 250, 246, 0.94);
+  border: 1px solid rgba(17, 18, 21, 0.14);
+  box-shadow:
+    0 14px 32px -10px rgba(15, 23, 42, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.85) inset;
+  text-align: left;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
-.ring-atmosphere-aura {
+.hero-emblem-corner {
   position: absolute;
-  inset: -6%;
-  border-radius: 50%;
-  background: radial-gradient(circle at center, rgba(56, 189, 248, 0.20) 0%, rgba(37, 99, 235, 0.12) 36%, rgba(124, 58, 237, 0.05) 65%, transparent 78%);
-  filter: blur(24px);
+  width: 9px;
+  height: 9px;
   pointer-events: none;
-  z-index: 0;
-  opacity: 0.85;
-  animation: auraPulse 6s ease-in-out infinite;
+  border-color: rgba(17, 18, 21, 0.28);
+  border-style: solid;
+  border-width: 0;
 }
 
-@keyframes auraPulse {
-  0%, 100% { opacity: 0.85; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.03); }
+.hero-emblem-tl { top: 6px; left: 6px; border-top-width: 1.5px; border-left-width: 1.5px; }
+.hero-emblem-tr { top: 6px; right: 6px; border-top-width: 1.5px; border-right-width: 1.5px; }
+.hero-emblem-bl { bottom: 6px; left: 6px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.hero-emblem-br { bottom: 6px; right: 6px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+
+.hero-emblem-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(17, 18, 21, 0.1);
 }
 
-/* Kashmir Waypoint Beacon Pulse */
-.waypoint-pulse {
-  transform-origin: 270px 54px;
-  animation: waypointPulse 3.2s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+.hero-emblem-dot {
+  width: 7px;
+  height: 7px;
+  background-color: #D9381E;
+  flex-shrink: 0;
 }
 
-@keyframes waypointPulse {
-  0% { r: 5px; opacity: 0.9; stroke-width: 1.8px; }
-  60% { r: 16px; opacity: 0.25; stroke-width: 1px; }
-  100% { r: 22px; opacity: 0; stroke-width: 0.4px; }
+.hero-emblem-meta-text {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  color: rgba(17, 18, 21, 0.62);
 }
 
-/* Lake Water Ripple Shimmer */
-.kashmir-lake-ripple {
-  animation: lakeRippleShimmer 5s ease-in-out infinite alternate;
-}
-
-@keyframes lakeRippleShimmer {
-  0% { stroke-dashoffset: 0; opacity: 0.35; }
-  100% { stroke-dashoffset: 28; opacity: 0.75; }
-}
-
-/* Distant Mountain Peak Contour */
-.kashmir-mountain-silhouette {
-  animation: mountainMistBreeze 7s ease-in-out infinite alternate;
-}
-
-@keyframes mountainMistBreeze {
-  0% { opacity: 0.38; }
-  100% { opacity: 0.55; }
-}
-
-.ring-svg-wrapper {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
+.hero-emblem-lockup {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 16px;
 }
 
-.segmented-ring-svg {
-  width: 100%;
-  height: 100%;
+.hero-emblem-monogram {
+  width: 62px;
+  height: 46px;
+  flex-shrink: 0;
+  color: #111215;
+}
+
+.hero-emblem-wordmark-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hero-emblem-wordmark {
+  font-size: clamp(1.55rem, 4.2vw, 1.9rem);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: #111215;
+}
+
+.hero-emblem-jk {
+  color: #111215;
+  margin-right: 1px;
+}
+
+.hero-emblem-accent-line {
   display: block;
-  overflow: visible;
-}
-
-/* ==========================================================================
-   MECHANICAL OPENING ANIMATION SEQUENCE (approx 1.8s - 2.5s)
-   ========================================================================== */
-
-/* Stage B: Coordinated Mechanical Opening */
-.arc-top-left {
-  transform-origin: 270px 270px;
-  animation: arcOpenTL 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes arcOpenTL {
-  0% {
-    transform: rotate(-22deg) scale(0.92);
-    opacity: 0.35;
-  }
-  45% {
-    transform: rotate(3deg) scale(1.02);
-    opacity: 1;
-  }
-  100% {
-    transform: rotate(0deg) scale(1);
-    opacity: 1;
-  }
-}
-
-.arc-bottom-left {
-  transform-origin: 270px 270px;
-  animation: arcOpenBL 2.4s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
-}
-
-@keyframes arcOpenBL {
-  0% {
-    transform: rotate(26deg) scale(0.91);
-    opacity: 0.3;
-  }
-  50% {
-    transform: rotate(-3deg) scale(1.02);
-    opacity: 1;
-  }
-  100% {
-    transform: rotate(0deg) scale(1);
-    opacity: 1;
-  }
-}
-
-.arc-top-right {
-  transform-origin: 270px 270px;
-  animation: arcOpenTR 2.1s cubic-bezier(0.16, 1, 0.3, 1) 0.04s forwards;
-}
-
-@keyframes arcOpenTR {
-  0% {
-    transform: rotate(34deg) scale(0.93);
-    opacity: 0.35;
-  }
-  45% {
-    transform: rotate(-2deg) scale(1.015);
-    opacity: 1;
-  }
-  100% {
-    transform: rotate(0deg) scale(1);
-    opacity: 1;
-  }
-}
-
-.arc-bottom-right {
-  transform-origin: 270px 270px;
-  animation: arcOpenBR 2.3s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
-}
-
-@keyframes arcOpenBR {
-  0% {
-    transform: rotate(-32deg) scale(0.92);
-    opacity: 0.3;
-  }
-  55% {
-    transform: rotate(2deg) scale(1.025);
-    opacity: 1;
-  }
-  100% {
-    transform: rotate(0deg) scale(1);
-    opacity: 1;
-  }
-}
-
-/* Concentric Rails Animation */
-.rail-inner {
-  transform-origin: 270px 270px;
-  animation: railSpin 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes railSpin {
-  0% { transform: rotate(-90deg); opacity: 0; }
-  100% { transform: rotate(0deg); opacity: 1; }
-}
-
-/* Stage C: Center Brand Reveal Aperture */
-.ring-brand-center {
-  animation: brandRevealText 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both;
-}
-
-@keyframes brandRevealText {
-  0% {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.brand-underline-bar {
-  transform-origin: 270px 292px;
-  animation: barExpand 1.4s cubic-bezier(0.16, 1, 0.3, 1) 0.9s both;
-}
-
-@keyframes barExpand {
-  0% { transform: scaleX(0); opacity: 0; }
-  100% { transform: scaleX(1); opacity: 1; }
-}
-
-.aperture-sweep-beam {
-  animation: sweepBeam 1.2s ease-in-out 1.2s forwards;
-}
-
-@keyframes sweepBeam {
-  0% { opacity: 0; transform: translateX(-160px); }
-  40% { opacity: 0.9; }
-  100% { opacity: 0; transform: translateX(160px); }
-}
-
-/* Backward compatibility animation names for regression test suites */
-@keyframes strokeDrawLetters {
-  0% { opacity: 0; stroke-dashoffset: 400; }
-  100% { opacity: 1; stroke-dashoffset: 0; }
-}
-
-@keyframes plasmaSweep {
-  0% { opacity: 0; transform: translateX(-100px); }
-  100% { opacity: 0; transform: translateX(100px); }
+  width: 100%;
+  height: 2.5px;
+  background-color: #D9381E;
+  border-radius: 1px;
 }
 
 /* Settled Quiescent State */
-.hero-ring-stage.is-settled .arc-segment,
-.hero-ring-stage.is-settled .rail-inner,
-.hero-ring-stage.is-settled .ring-brand-center,
-.hero-ring-stage.is-settled .brand-underline-bar {
-  animation: none !important;
-  transform: none !important;
-  opacity: 1 !important;
+.hero-emblem-stage.is-settled .hero-emblem-card {
+  opacity: 1;
+  transform: none;
 }
 
 /* ==========================================================================
@@ -1230,9 +1165,12 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
     line-height: 1.15;
     margin-bottom: 6px;
   }
-  .hero-ring-stage {
-    max-width: min(275px, 34vh);
-    margin-bottom: 6px;
+  .hero-emblem-stage {
+    max-width: 310px;
+    margin: 10px auto 14px;
+  }
+  .hero-emblem-card {
+    padding: 14px 16px 15px;
   }
   .hero-actions {
     flex-direction: column;
@@ -1277,9 +1215,16 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   .hero-headline {
     font-size: clamp(1.3rem, 6vw, 1.55rem);
   }
-  .hero-ring-stage {
-    max-width: min(235px, 32vh);
-    margin-bottom: 4px;
+  .hero-emblem-stage {
+    max-width: 288px;
+    margin: 8px auto 12px;
+  }
+  .hero-emblem-monogram {
+    width: 52px;
+    height: 39px;
+  }
+  .hero-emblem-wordmark {
+    font-size: 1.42rem;
   }
   .slogan-badge {
     font-size: 0.8rem;
@@ -1304,9 +1249,12 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 @media (max-height: 600px) {
-  .hero-ring-stage {
-    max-width: min(200px, 30vh);
-    margin-bottom: 4px;
+  .hero-emblem-stage {
+    max-width: 270px;
+    margin: 6px auto 10px;
+  }
+  .hero-emblem-card {
+    padding: 12px 14px;
   }
   .hero-headline {
     font-size: 1.35rem;
@@ -1339,14 +1287,8 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   .app-launch-splash {
     display: none !important;
   }
-  .arc-top-left,
-  .arc-bottom-left,
-  .arc-top-right,
-  .arc-bottom-right,
-  .rail-inner,
-  .ring-brand-center,
-  .brand-underline-bar,
-  .ring-atmosphere-aura {
+  .hero-emblem-stage,
+  .hero-emblem-card {
     transform: none !important;
     opacity: 1 !important;
     animation: none !important;

@@ -5,8 +5,9 @@
 // ==========================================================================
 
 const INTRO_SESSION_KEY = "jkfixhub_intro_shown";
-const TOTAL_LIFT_START_MS = 980;
-const HARD_FAILSAFE_MS = 1750;
+const TOTAL_LIFT_START_MS = 1670;
+const EXIT_DURATION_MS = 480;
+const HARD_FAILSAFE_MS = 2600;
 const REDUCED_FADE_MS = 250;
 
 function markIntroSessionShown() {
@@ -94,7 +95,7 @@ export function initializeLaunchSplash() {
     return;
   }
 
-  // Hard failsafe <= 1,800ms so splash can never stall
+  // Hard failsafe <= 2,600ms so splash can never stall
   timers.push(window.setTimeout(finishSplash, HARD_FAILSAFE_MS));
 
   const beginExit = () => {
@@ -111,17 +112,19 @@ export function initializeLaunchSplash() {
       },
       listenerOpts
     );
-    timers.push(window.setTimeout(finishSplash, 410));
+    timers.push(window.setTimeout(finishSplash, EXIT_DURATION_MS + 40));
   };
 
-  // Choreography timeline anchored smoothly so full darkroom sequence finishes within ~1.35s
+  // Choreography timeline anchored cleanly for ~2,150ms physical sequence:
+  // 0-300ms tray/safelight warm-up, 300-1,250ms developer wash & staggered reveal,
+  // 1,250-1,650ms Vermilion fixer lock, 1,670-2,150ms smooth GPU tray lift-off.
   const bootOffsetMs =
     typeof performance !== "undefined" && typeof performance.now === "function"
-      ? Math.min(performance.now(), 260)
+      ? Math.min(performance.now(), 250)
       : 0;
-  const devDelay = Math.max(40, Math.round(180 - bootOffsetMs));
-  const fixDelay = Math.max(devDelay + 240, Math.round(650 - bootOffsetMs));
-  const liftDelay = Math.max(fixDelay + 180, Math.round(TOTAL_LIFT_START_MS - bootOffsetMs));
+  const devDelay = Math.max(80, Math.round(300 - bootOffsetMs));
+  const fixDelay = Math.max(devDelay + 550, Math.round(1250 - bootOffsetMs));
+  const liftDelay = Math.max(fixDelay + 340, Math.round(TOTAL_LIFT_START_MS - bootOffsetMs));
 
   timers.push(
     window.setTimeout(() => {
@@ -221,23 +224,24 @@ export function initializeLaunchSplash() {
       if (finished) return;
       const elapsed = nowTs - startTs;
       const t = elapsed / 1000;
-      const bathDamping = elapsed > fixDelay ? Math.max(0.18, 1 - (elapsed - fixDelay) / 360) : 1;
+      const bathDamping = elapsed > fixDelay ? Math.max(0.2, 1 - (elapsed - fixDelay) / 420) : 1;
+      const submergeProgress = Math.min(1, elapsed / 1180);
 
       ctx.clearRect(0, 0, width, height);
 
-      // Subtle translucent developer bath caustic wave bands
-      const baseWaveY = height * (0.56 - Math.min(elapsed / 950, 1) * 0.14);
-      const tiltOffset = pointerNormY * 14;
+      // Translucent crimson-amber & warm silver developer fluid washes visibly across/over the paper
+      const baseWaveY = height * (0.64 - submergeProgress * 0.24);
+      const tiltOffset = pointerNormY * 14 + pointerNormX * 5;
       for (let layer = 0; layer < 2; layer++) {
         ctx.beginPath();
-        const amp = (layer === 0 ? 11 : 7) * bathDamping;
-        const freq = layer === 0 ? 0.011 : 0.016;
-        const speed = layer === 0 ? 5.2 : -4.1;
+        const amp = (layer === 0 ? 14 : 9) * bathDamping;
+        const freq = layer === 0 ? 0.011 : 0.0165;
+        const speed = layer === 0 ? 4.4 : -3.5;
         ctx.moveTo(0, height);
-        for (let x = 0; x <= width; x += 24) {
+        for (let x = 0; x <= width; x += 20) {
           const y =
             baseWaveY +
-            layer * 18 +
+            layer * 22 +
             tiltOffset * (x / width - 0.5) +
             Math.sin(x * freq + t * speed) * amp;
           ctx.lineTo(x, y);
@@ -246,20 +250,34 @@ export function initializeLaunchSplash() {
         ctx.closePath();
         ctx.fillStyle =
           layer === 0
-            ? `rgba(217, 56, 30, ${(0.075 * bathDamping).toFixed(3)})`
-            : `rgba(244, 239, 230, ${(0.03 * bathDamping).toFixed(3)})`;
+            ? `rgba(217, 56, 30, ${(0.125 * bathDamping).toFixed(3)})`
+            : `rgba(182, 134, 86, ${(0.075 * bathDamping).toFixed(3)})`;
         ctx.fill();
       }
 
-      // Liquid meniscus line highlight
+      // Wet liquid meniscus crest & warm specular highlight line rolling across the sheet
       ctx.beginPath();
-      for (let x = 0; x <= width; x += 24) {
-        const y = baseWaveY + tiltOffset * (x / width - 0.5) + Math.sin(x * 0.011 + t * 5.2) * (11 * bathDamping);
+      for (let x = 0; x <= width; x += 18) {
+        const y = baseWaveY + tiltOffset * (x / width - 0.5) + Math.sin(x * 0.011 + t * 4.4) * (14 * bathDamping);
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = `rgba(217, 56, 30, ${(0.24 * bathDamping).toFixed(3)})`;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = `rgba(217, 56, 30, ${(0.34 * bathDamping).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      for (let x = 0; x <= width; x += 18) {
+        const y =
+          baseWaveY -
+          3 +
+          tiltOffset * (x / width - 0.5) +
+          Math.sin(x * 0.011 + t * 4.4) * (14 * bathDamping);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `rgba(255, 246, 232, ${(0.24 * bathDamping).toFixed(3)})`;
+      ctx.lineWidth = 1.1;
       ctx.stroke();
 
       // Interactive tap/bath ripples
@@ -288,32 +306,9 @@ export function initializeLaunchSplash() {
 export function initializeBrandReveal() {
   initializeLaunchSplash();
 
-  const stage = document.querySelector(".hero-ring-stage");
-  if (!stage) return;
-
-  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  // Immediate static settle if reduced motion is preferred
-  if (prefersReducedMotion) {
+  const stage = document.querySelector(".hero-emblem-stage");
+  if (stage) {
     stage.classList.add("is-settled");
-  } else {
-    // Stage D: Settle after coordinated mechanical opening sequence (~2.4s)
-    const settleTimeout = setTimeout(() => {
-      stage.classList.add("is-settled");
-    }, 2400);
-
-    // If arc animation fires an animationend event, settle smoothly
-    const primaryArc = stage.querySelector(".arc-top-left");
-    if (primaryArc) {
-      primaryArc.addEventListener(
-        "animationend",
-        () => {
-          clearTimeout(settleTimeout);
-          stage.classList.add("is-settled");
-        },
-        { once: true }
-      );
-    }
   }
 
   // Interactive routing for the Coverage Across Kashmir service cards

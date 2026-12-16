@@ -39,7 +39,7 @@
             sessionStorage.setItem("jkfixhub_intro_shown", "1");
           } catch (_) {}
         }
-      }, 2200);
+      }, 2950);
     }
   } catch (_) {}
 })();
