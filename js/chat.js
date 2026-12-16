@@ -25,7 +25,8 @@ import { mountPublicBadgeIfVerified } from "./badges.js";
 import {
   buildCustomerContactHandoffPanel,
   buildWorkerContactHandoffPanel,
-  isActiveJobStatus
+  isActiveJobStatus,
+  normalizeIndianPhone
 } from "./contact-handoff.js";
 
 const MAX_MESSAGE_LENGTH = 1000;
@@ -392,7 +393,56 @@ function stopChatRequestSubscription() {
   }
 }
 
-function renderChatContactHandoffSlot(request, role) {
+function isAssignedWorkerForRequest(request, currentUser, role = getUserRole()) {
+  if (!request || !currentUser || role !== "worker") return false;
+  const reqWorkerUid = request.workerUid ? String(request.workerUid) : "";
+  const reqWorkerId = request.workerId ? String(request.workerId) : "";
+  const candidateIds = [
+    currentUser.firebaseUid,
+    currentUser.uid,
+    currentUser.id,
+    currentUser.workerId
+  ]
+    .filter(Boolean)
+    .map((v) => String(v));
+  if (candidateIds.length === 0) return false;
+  return Boolean(
+    (reqWorkerUid && candidateIds.includes(reqWorkerUid)) ||
+    (reqWorkerId && candidateIds.includes(reqWorkerId))
+  );
+}
+
+function syncChatWorkerContactSwitch(request, role = getUserRole(), currentUser = getCurrentUser()) {
+  const switchBtn = document.getElementById("chatWorkerContactSwitch");
+  if (!switchBtn) return;
+
+  const canShow = Boolean(
+    request &&
+    isActiveJobStatus(request.status) &&
+    isAssignedWorkerForRequest(request, currentUser, role)
+  );
+
+  if (!canShow) {
+    switchBtn.hidden = true;
+    switchBtn.disabled = false;
+    switchBtn.removeAttribute("aria-busy");
+    switchBtn.setAttribute("aria-checked", "false");
+    switchBtn.classList.remove("is-shared");
+    return;
+  }
+
+  const isShared = request.workerContactShared === true && Boolean(normalizeIndianPhone(request.workerSharedPhone));
+  switchBtn.hidden = false;
+  switchBtn.setAttribute("aria-checked", String(isShared));
+  switchBtn.classList.toggle("is-shared", isShared);
+  switchBtn.title = isShared
+    ? "Sharing WhatsApp & Call with customer — Tap to hide"
+    : "Share WhatsApp & direct phone number with customer";
+}
+
+function renderChatContactHandoffSlot(request, role, currentUser = getCurrentUser()) {
+  syncChatWorkerContactSwitch(request, role, currentUser);
+
   const slot = document.getElementById("chatContactHandoffSlot");
   if (!slot) return;
   if (!request || !isActiveJobStatus(request.status)) {
@@ -401,7 +451,7 @@ function renderChatContactHandoffSlot(request, role) {
     return;
   }
   const panel = role === "worker"
-    ? buildWorkerContactHandoffPanel(request)
+    ? buildWorkerContactHandoffPanel(request, { showToggle: false })
     : buildCustomerContactHandoffPanel(request);
   if (panel) {
     slot.replaceChildren(panel);
@@ -410,6 +460,17 @@ function renderChatContactHandoffSlot(request, role) {
     slot.replaceChildren();
     slot.hidden = true;
   }
+}
+
+/**
+ * Exposes live chat contact controls sync for verified browser/integration flows.
+ * @param {object|null} request
+ * @param {string} [role]
+ * @param {object|null} [currentUser]
+ */
+export function syncChatContactControlsForRequest(request, role = getUserRole(), currentUser = getCurrentUser()) {
+  currentChatRequest = request || null;
+  renderChatContactHandoffSlot(currentChatRequest, role, currentUser);
 }
 
 let isClosingChat = false;
@@ -429,7 +490,7 @@ export function closeChat(returnToList = true) {
     stopChatRequestSubscription();
     currentChatConversation = null;
     currentChatRequest = null;
-    renderChatContactHandoffSlot(null, "");
+    renderChatContactHandoffSlot(null, "", null);
     const chatBadgeSlot = document.getElementById("chatParticipantVerifiedBadge");
     if (chatBadgeSlot) chatBadgeSlot.replaceChildren();
     closeModal("chatModal");
@@ -511,7 +572,7 @@ export async function openChatForRequest(requestId) {
   }
   stopChatRequestSubscription();
   currentChatRequest = null;
-  renderChatContactHandoffSlot(null, "");
+  renderChatContactHandoffSlot(null, "", null);
   currentChatConversation = null;
   returnTo = role;
   renderedMessageIds.clear();
@@ -698,13 +759,13 @@ export async function openChatForRequest(requestId) {
   );
 
   currentChatRequest = request;
-  renderChatContactHandoffSlot(request, role);
+  renderChatContactHandoffSlot(request, role, currentUser);
 
   if (!isClosed) {
     subscribeToFirestoreRequest(requestId, (updatedRequest) => {
       if (currentToken !== activeChatOpToken || !updatedRequest) return;
       currentChatRequest = updatedRequest;
-      renderChatContactHandoffSlot(updatedRequest, role);
+      renderChatContactHandoffSlot(updatedRequest, role, currentUser);
     }).then((unsub) => {
       if (currentToken !== activeChatOpToken || !document.getElementById("chatModal")?.classList.contains("open")) {
         if (typeof unsub === "function") unsub();
@@ -903,16 +964,20 @@ function handleChatActions(event) {
     return;
   }
 
-  const chatContactToggle = target.closest("#chatContactHandoffSlot [data-worker-contact-toggle]");
-  if (chatContactToggle) {
-    const requestId = chatContactToggle.dataset.workerContactToggle;
+  const composerSwitch = target.closest("#chatWorkerContactSwitch");
+  if (composerSwitch && !composerSwitch.hidden && !composerSwitch.disabled) {
     const currentUser = getCurrentUser();
-    const actorUid = currentUser?.firebaseUid || currentUser?.id;
-    if (!requestId || !actorUid || getUserRole() !== "worker") return;
+    const role = getUserRole();
+    const requestId = currentChatRequest?.id;
+    const actorUid = currentUser?.firebaseUid || currentUser?.uid || currentUser?.id;
+    if (!requestId || !actorUid || !isActiveJobStatus(currentChatRequest?.status) || !isAssignedWorkerForRequest(currentChatRequest, currentUser, role)) {
+      return;
+    }
 
-    const currentlyShared = currentChatRequest?.workerContactShared === true && Boolean(currentChatRequest?.workerSharedPhone);
+    const currentlyShared = currentChatRequest?.workerContactShared === true && Boolean(normalizeIndianPhone(currentChatRequest?.workerSharedPhone));
     const nextShared = !currentlyShared;
-    const restoreBtn = setButtonLoading(chatContactToggle, nextShared ? "Sharing..." : "Hiding...");
+    composerSwitch.disabled = true;
+    composerSwitch.setAttribute("aria-busy", "true");
 
     updateFirestoreWorkerContactShare(requestId, actorUid, nextShared, currentUser?.phone || null)
       .then((res) => {
@@ -923,7 +988,7 @@ function handleChatActions(event) {
               workerContactShared: res.shared,
               workerSharedPhone: res.shared ? res.phone : null
             };
-            renderChatContactHandoffSlot(currentChatRequest, "worker");
+            renderChatContactHandoffSlot(currentChatRequest, role, currentUser);
           }
           const msg = res.shared
             ? "WhatsApp & Call contact shared for this job."
@@ -942,7 +1007,8 @@ function handleChatActions(event) {
         if (notifyChatToast) notifyChatToast(errMsg);
       })
       .finally(() => {
-        restoreBtn();
+        composerSwitch.disabled = false;
+        composerSwitch.removeAttribute("aria-busy");
       });
     return;
   }

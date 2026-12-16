@@ -212,44 +212,54 @@ export function buildCustomerContactHandoffPanel(request) {
 
 /**
  * Renders the worker-side opt-in toggle + authorized customer contact links on an active job.
+ * When `showToggle` is false (e.g., in chat where the composer switch handles toggling),
+ * renders ONLY authorized customer WhatsApp/Call links (or returns null if none).
  * Returns null for non-active statuses (Pending, Completed, Cancelled, Rejected).
  *
  * @param {object} request
+ * @param {{ showToggle?: boolean }} [options]
  * @returns {HTMLElement|null}
  */
-export function buildWorkerContactHandoffPanel(request) {
+export function buildWorkerContactHandoffPanel(request, { showToggle = true } = {}) {
   if (!request || !isActiveJobStatus(request.status)) return null;
 
   const isShared = request.workerContactShared === true && Boolean(normalizeIndianPhone(request.workerSharedPhone));
-  const panel = document.createElement("div");
-  panel.className = `contact-handoff-panel worker-contact-handoff${isShared ? " is-unlocked" : ""}`;
-  panel.dataset.contactHandoffWorker = String(request.id || "");
-
-  const toggleRow = document.createElement("div");
-  toggleRow.className = "contact-handoff-toggle-row";
-
-  const toggleBtn = document.createElement("button");
-  toggleBtn.type = "button";
-  toggleBtn.className = `button contact-handoff-toggle-btn${isShared ? " is-active" : " subtle"}`;
-  toggleBtn.dataset.workerContactToggle = String(request.id || "");
-  toggleBtn.setAttribute("aria-pressed", String(isShared));
-  setTextContent(
-    toggleBtn,
-    isShared ? "Hide WhatsApp & Call from Customer" : "Share WhatsApp & Call with Customer"
-  );
-
-  const stateHint = document.createElement("span");
-  stateHint.className = `contact-handoff-state-text${isShared ? " is-shared" : ""}`;
-  setTextContent(
-    stateHint,
-    isShared ? "Shared with customer — Tap to hide" : "Private — In-app chat only"
-  );
-
-  toggleRow.append(toggleBtn, stateHint);
-  panel.append(toggleRow);
-
   const customerRawPhone = request.customerSharedPhone || request.customerPhone || null;
   const customerPhoneNorm = normalizeIndianPhone(customerRawPhone);
+
+  if (!showToggle && !customerPhoneNorm) {
+    return null;
+  }
+
+  const panel = document.createElement("div");
+  panel.className = `contact-handoff-panel worker-contact-handoff${isShared ? " is-unlocked" : ""}${showToggle ? "" : " is-links-only"}`;
+  panel.dataset.contactHandoffWorker = String(request.id || "");
+
+  if (showToggle) {
+    const toggleRow = document.createElement("div");
+    toggleRow.className = "contact-handoff-toggle-row";
+
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = `button contact-handoff-toggle-btn${isShared ? " is-active" : " subtle"}`;
+    toggleBtn.dataset.workerContactToggle = String(request.id || "");
+    toggleBtn.setAttribute("aria-pressed", String(isShared));
+    setTextContent(
+      toggleBtn,
+      isShared ? "Hide WhatsApp & Call from Customer" : "Share WhatsApp & Call with Customer"
+    );
+
+    const stateHint = document.createElement("span");
+    stateHint.className = `contact-handoff-state-text${isShared ? " is-shared" : ""}`;
+    setTextContent(
+      stateHint,
+      isShared ? "Shared with customer — Tap to hide" : "Private — In-app chat only"
+    );
+
+    toggleRow.append(toggleBtn, stateHint);
+    panel.append(toggleRow);
+  }
+
   if (customerPhoneNorm) {
     const custLinks = buildDirectContactLinksRow({
       rawPhone: customerPhoneNorm.e164,

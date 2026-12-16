@@ -10453,3 +10453,160 @@ button.is-loading {
     padding: 0 12px 8px;
   }
 }
+
+/* ============================================================================
+   CHAT COMPOSER INLINE CONTACT SWITCH (Worker-Only Active Accepted Jobs)
+   ============================================================================ */
+.chat-composer-tools-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.contact-handoff-panel.is-links-only .contact-handoff-customer-block {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.chat-contact-switch[hidden] {
+  display: none;
+}
+
+.chat-contact-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 3px 9px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(17, 18, 21, 0.16);
+  background: #F4EFE6;
+  color: #111215;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.chat-contact-switch:hover,
+.chat-contact-switch:focus-visible {
+  border-color: #D9381E;
+}
+
+.chat-contact-switch[aria-checked="true"],
+.chat-contact-switch.is-shared {
+  border-color: rgba(217, 56, 30, 0.55);
+  background: rgba(217, 56, 30, 0.11);
+  color: #9e220e;
+}
+
+.chat-contact-switch[disabled] {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.chat-contact-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: rgba(17, 18, 21, 0.25);
+  flex-shrink: 0;
+  transition: background-color 160ms ease;
+}
+
+.chat-contact-switch[aria-checked="true"] .chat-contact-switch-track,
+.chat-contact-switch.is-shared .chat-contact-switch-track {
+  background: #D9381E;
+}
+
+.chat-contact-switch-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  transform: translateX(2px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms ease;
+}
+
+.chat-contact-switch[aria-checked="true"] .chat-contact-switch-thumb,
+.chat-contact-switch.is-shared .chat-contact-switch-thumb {
+  transform: translateX(15px);
+}
+
+.chat-contact-switch-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme="dark"] .chat-contact-switch {
+  background: #090A0D;
+  border-color: rgba(244, 239, 230, 0.22);
+  color: #F4EFE6;
+}
+
+[data-theme="dark"] .chat-contact-switch:hover,
+[data-theme="dark"] .chat-contact-switch:focus-visible {
+  border-color: #E5482E;
+}
+
+[data-theme="dark"] .chat-contact-switch-track {
+  background: rgba(244, 239, 230, 0.28);
+}
+
+[data-theme="dark"] .chat-contact-switch[aria-checked="true"],
+[data-theme="dark"] .chat-contact-switch.is-shared {
+  background: rgba(217, 56, 30, 0.22);
+  border-color: rgba(217, 56, 30, 0.65);
+  color: #ffb4a2;
+}
+
+@media (max-width: 400px) {
+  .chat-composer-tools {
+    gap: 6px;
+  }
+
+  .chat-composer-tools-left {
+    gap: 5px;
+  }
+
+  .chat-attach-placeholder {
+    padding: 3px 6px;
+    font-size: 0.68rem;
+    gap: 4px;
+  }
+
+  .chat-contact-switch {
+    padding: 2px 7px 2px 5px;
+    gap: 5px;
+    font-size: 0.68rem;
+  }
+
+  .chat-contact-switch-track {
+    width: 26px;
+    height: 15px;
+  }
+
+  .chat-contact-switch-thumb {
+    width: 11px;
+    height: 11px;
+  }
+
+  .chat-contact-switch[aria-checked="true"] .chat-contact-switch-thumb,
+  .chat-contact-switch.is-shared .chat-contact-switch-thumb {
+    transform: translateX(13px);
+  }
+}
