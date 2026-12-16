@@ -1,9 +1,13 @@
 // ==========================================================================
-// JK FIXHUB - OPENING SPLASH & SEGMENTED-RING HERO SEQUENCER
-// Handles first-session app opening reveal, reduced-motion overrides, and hero lifecycle.
+// JK FIXHUB - 02 DARKROOM BATH REVEAL & SEGMENTED-RING HERO SEQUENCER
+// Tactile analog darkroom canvas + GPU tray reveal once per session.
+// Zero external dependencies, CSP-safe, caps Canvas DPR at 2 for 60fps mobile.
 // ==========================================================================
 
 const INTRO_SESSION_KEY = "jkfixhub_intro_shown";
+const TOTAL_LIFT_START_MS = 980;
+const HARD_FAILSAFE_MS = 1750;
+const REDUCED_FADE_MS = 250;
 
 function markIntroSessionShown() {
   try {
@@ -12,8 +16,8 @@ function markIntroSessionShown() {
 }
 
 /**
- * Orchestrates the lightweight ~1.05s Insta/FB-style opening reveal overlay once per tab session.
- * Never blocks Auth, Firestore, or Smart Home initialization underneath.
+ * Renders the 02 Darkroom Bath liquid developer meniscus and interactive touch/pointer ripples
+ * onto #darkroomBathCanvas, then lifts the tray cleanly to reveal the live storefront.
  */
 export function initializeLaunchSplash() {
   if (typeof document === "undefined") return;
@@ -29,34 +33,256 @@ export function initializeLaunchSplash() {
     alreadyShown = sessionStorage.getItem(INTRO_SESSION_KEY) === "1";
   } catch (_) {}
 
-  if (!splash || prefersReducedMotion || alreadyShown || root.getAttribute("data-jk-intro") === "skip") {
+  if (!splash || alreadyShown || root.getAttribute("data-jk-intro") === "skip") {
     root.setAttribute("data-jk-intro", "skip");
+    root.style.backgroundColor = "";
     if (splash) splash.hidden = true;
-    if (prefersReducedMotion) markIntroSessionShown();
     return;
   }
 
   root.setAttribute("data-jk-intro", "play");
+  if (typeof window !== "undefined") window.__jkDarkroomRevealActive = true;
   splash.hidden = false;
   markIntroSessionShown();
 
+  const canvas = document.getElementById("darkroomBathCanvas");
+  const statusEl = document.getElementById("darkroomBathStatus");
+  const abortCtrl = typeof AbortController === "function" ? new AbortController() : null;
+  const listenerOpts = abortCtrl ? { signal: abortCtrl.signal } : undefined;
+  let rafId = 0;
+  let finished = false;
+  let exiting = false;
+  const timers = [];
+
+  const cleanupResources = () => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    for (const id of timers) clearTimeout(id);
+    timers.length = 0;
+    if (abortCtrl) abortCtrl.abort();
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    root.style.backgroundColor = "";
+  };
+
   const finishSplash = () => {
-    if (root.getAttribute("data-jk-intro") === "done") return;
+    if (finished) return;
+    finished = true;
+    cleanupResources();
     root.setAttribute("data-jk-intro", "done");
-    splash.classList.remove("is-exiting");
+    splash.classList.remove("is-exiting", "is-developing", "is-fixer-locked");
     splash.hidden = true;
   };
 
-  // Start smooth zoom/fade exit around ~760ms from page start so total launch reveal finishes in ~1.06s
-  const elapsedMs = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : 0;
-  const holdDelayMs = Math.max(180, Math.round(760 - elapsedMs));
+  // Reduced-motion path: jump straight to developed frame and execute a clean 250ms cross-fade
+  if (prefersReducedMotion) {
+    splash.classList.add("is-developing", "is-fixer-locked");
+    if (statusEl) statusEl.textContent = "FIXED";
+    if (typeof splash.animate === "function") {
+      const anim = splash.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: REDUCED_FADE_MS,
+        easing: "ease",
+        fill: "forwards"
+      });
+      anim.onfinish = finishSplash;
+    }
+    timers.push(window.setTimeout(finishSplash, REDUCED_FADE_MS + 20));
+    return;
+  }
 
-  window.setTimeout(() => {
-    if (root.getAttribute("data-jk-intro") !== "play") return;
-    splash.classList.add("is-exiting");
-    splash.addEventListener("animationend", finishSplash, { once: true });
-    window.setTimeout(finishSplash, 340);
-  }, holdDelayMs);
+  // Hard failsafe <= 1,800ms so splash can never stall
+  timers.push(window.setTimeout(finishSplash, HARD_FAILSAFE_MS));
+
+  const beginExit = () => {
+    if (exiting || finished) return;
+    exiting = true;
+    splash.classList.add("is-developing", "is-fixer-locked", "is-exiting");
+    if (statusEl) statusEl.textContent = "FIXED";
+    splash.addEventListener(
+      "animationend",
+      (ev) => {
+        if (ev.target === splash && ev.animationName === "darkroomTrayLiftOff") {
+          finishSplash();
+        }
+      },
+      listenerOpts
+    );
+    timers.push(window.setTimeout(finishSplash, 410));
+  };
+
+  // Choreography timeline anchored smoothly so full darkroom sequence finishes within ~1.35s
+  const bootOffsetMs =
+    typeof performance !== "undefined" && typeof performance.now === "function"
+      ? Math.min(performance.now(), 260)
+      : 0;
+  const devDelay = Math.max(40, Math.round(180 - bootOffsetMs));
+  const fixDelay = Math.max(devDelay + 240, Math.round(650 - bootOffsetMs));
+  const liftDelay = Math.max(fixDelay + 180, Math.round(TOTAL_LIFT_START_MS - bootOffsetMs));
+
+  timers.push(
+    window.setTimeout(() => {
+      if (!finished && !exiting) splash.classList.add("is-developing");
+    }, devDelay)
+  );
+  timers.push(
+    window.setTimeout(() => {
+      if (!finished && !exiting) {
+        splash.classList.add("is-fixer-locked");
+        if (statusEl) statusEl.textContent = "FIXED";
+      }
+    }, fixDelay)
+  );
+  timers.push(window.setTimeout(beginExit, liftDelay));
+
+  // Interactive Canvas chemical liquid waves + touch ripples + desktop 2.5D pointer parallax
+  const ripples = [];
+  let pointerNormX = 0;
+  let pointerNormY = 0;
+  let width = 0;
+  let height = 0;
+  const ctx = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+
+  const resizeCanvas = () => {
+    if (!canvas || !ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 360);
+    height = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 640);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+
+  const spawnRipple = (x, y, maxR = 140) => {
+    ripples.push({ x, y, r: 8, maxR, alpha: 0.45 });
+    if (ripples.length > 6) ripples.shift();
+  };
+
+  const handlePointerParallax = (clientX, clientY) => {
+    if (!width || !height) return;
+    pointerNormX = (clientX / width - 0.5) * 2;
+    pointerNormY = (clientY / height - 0.5) * 2;
+    splash.style.setProperty("--safelight-x", `${Math.round(pointerNormX * -14)}px`);
+    splash.style.setProperty("--safelight-y", `${Math.round(pointerNormY * -10)}px`);
+  };
+
+  if (typeof window !== "undefined") {
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas, listenerOpts);
+    window.addEventListener(
+      "keydown",
+      (ev) => {
+        if (ev.key === "Escape") beginExit();
+      },
+      listenerOpts
+    );
+  }
+
+  splash.addEventListener(
+    "pointermove",
+    (ev) => {
+      handlePointerParallax(ev.clientX, ev.clientY);
+    },
+    listenerOpts
+  );
+
+  splash.addEventListener(
+    "pointerdown",
+    (ev) => {
+      handlePointerParallax(ev.clientX, ev.clientY);
+      spawnRipple(ev.clientX, ev.clientY, 160);
+    },
+    listenerOpts
+  );
+
+  splash.addEventListener(
+    "touchmove",
+    (ev) => {
+      const touch = ev.touches && ev.touches[0];
+      if (touch) {
+        handlePointerParallax(touch.clientX, touch.clientY);
+        spawnRipple(touch.clientX, touch.clientY, 90);
+      }
+    },
+    { ...(listenerOpts || {}), passive: true }
+  );
+
+  splash.addEventListener("click", () => beginExit(), listenerOpts);
+
+  if (ctx) {
+    const startTs = performance.now();
+    // Pre-seed gentle initial bath ripple across center
+    spawnRipple(width * 0.5, height * 0.48, Math.min(width, height) * 0.42);
+
+    const drawFrame = (nowTs) => {
+      if (finished) return;
+      const elapsed = nowTs - startTs;
+      const t = elapsed / 1000;
+      const bathDamping = elapsed > fixDelay ? Math.max(0.18, 1 - (elapsed - fixDelay) / 360) : 1;
+
+      ctx.clearRect(0, 0, width, height);
+
+      // Subtle translucent developer bath caustic wave bands
+      const baseWaveY = height * (0.56 - Math.min(elapsed / 950, 1) * 0.14);
+      const tiltOffset = pointerNormY * 14;
+      for (let layer = 0; layer < 2; layer++) {
+        ctx.beginPath();
+        const amp = (layer === 0 ? 11 : 7) * bathDamping;
+        const freq = layer === 0 ? 0.011 : 0.016;
+        const speed = layer === 0 ? 5.2 : -4.1;
+        ctx.moveTo(0, height);
+        for (let x = 0; x <= width; x += 24) {
+          const y =
+            baseWaveY +
+            layer * 18 +
+            tiltOffset * (x / width - 0.5) +
+            Math.sin(x * freq + t * speed) * amp;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(width, height);
+        ctx.closePath();
+        ctx.fillStyle =
+          layer === 0
+            ? `rgba(217, 56, 30, ${(0.075 * bathDamping).toFixed(3)})`
+            : `rgba(244, 239, 230, ${(0.03 * bathDamping).toFixed(3)})`;
+        ctx.fill();
+      }
+
+      // Liquid meniscus line highlight
+      ctx.beginPath();
+      for (let x = 0; x <= width; x += 24) {
+        const y = baseWaveY + tiltOffset * (x / width - 0.5) + Math.sin(x * 0.011 + t * 5.2) * (11 * bathDamping);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `rgba(217, 56, 30, ${(0.24 * bathDamping).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Interactive tap/bath ripples
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += 4.2;
+        rp.alpha *= 0.945;
+        if (rp.r >= rp.maxR || rp.alpha <= 0.02) {
+          ripples.splice(i, 1);
+          continue;
+        }
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(217, 56, 30, ${rp.alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      rafId = requestAnimationFrame(drawFrame);
+    };
+
+    rafId = requestAnimationFrame(drawFrame);
+  }
 }
 
 export function initializeBrandReveal() {
@@ -79,17 +305,21 @@ export function initializeBrandReveal() {
     // If arc animation fires an animationend event, settle smoothly
     const primaryArc = stage.querySelector(".arc-top-left");
     if (primaryArc) {
-      primaryArc.addEventListener("animationend", () => {
-        clearTimeout(settleTimeout);
-        stage.classList.add("is-settled");
-      }, { once: true });
+      primaryArc.addEventListener(
+        "animationend",
+        () => {
+          clearTimeout(settleTimeout);
+          stage.classList.add("is-settled");
+        },
+        { once: true }
+      );
     }
   }
 
   // Interactive routing for the Coverage Across Kashmir service cards
   const serviceCards = document.querySelectorAll(".service-card-item");
   serviceCards.forEach((card) => {
-    card.addEventListener("click", (event) => {
+    card.addEventListener("click", () => {
       const serviceTarget = card.getAttribute("data-service-select");
       if (serviceTarget) {
         const serviceSelect = document.getElementById("serviceFilter");

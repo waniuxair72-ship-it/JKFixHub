@@ -4,265 +4,317 @@
    ========================================================================== */
 
 /* ==========================================================================
-   FAST INSTA/FB-STYLE FULLSCREEN OPENING REVEAL (~1.05s, GPU transform/opacity)
+   02 DARKROOM BATH - FULLSCREEN ANALOG OPENING REVEAL (~1.35s, GPU + Canvas)
    ========================================================================== */
-.app-launch-splash {
+.app-launch-splash.darkroom-splash {
+  --safelight-x: 0px;
+  --safelight-y: 0px;
   display: none;
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
   z-index: 9999;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse at 78% 18%, rgba(124, 58, 237, 0.12), transparent 48%),
-    radial-gradient(ellipse at 22% 82%, rgba(37, 99, 235, 0.10), transparent 48%),
-    var(--bg, #f8fafc);
-  pointer-events: auto;
+  padding:
+    max(16px, env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    max(16px, env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  background-color: #090A0D;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
   will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
 }
 
-[data-theme="dark"] .app-launch-splash {
-  background:
-    radial-gradient(ellipse at 78% 18%, rgba(124, 58, 237, 0.22), transparent 50%),
-    radial-gradient(ellipse at 22% 82%, rgba(56, 189, 248, 0.14), transparent 50%),
-    var(--bg, #090d16);
-}
-
-html[data-jk-intro="play"] .app-launch-splash:not([hidden]) {
+html[data-jk-intro="play"] .app-launch-splash.darkroom-splash:not([hidden]) {
   display: flex;
 }
 
-html[data-jk-intro="skip"] .app-launch-splash,
-html[data-jk-intro="done"] .app-launch-splash {
+html[data-jk-intro="skip"] .app-launch-splash.darkroom-splash,
+html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   display: none !important;
 }
 
-.app-launch-splash.is-exiting {
+.app-launch-splash.darkroom-splash.is-exiting {
   pointer-events: none;
-  animation: splashZoomFadeOut 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: darkroomTrayLiftOff 0.37s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.app-splash-aura {
+/* Warm crimson-amber overhead safelight wash (~14% peak opacity) */
+.darkroom-safelight {
   position: absolute;
-  width: min(380px, 84vw);
-  height: min(380px, 84vw);
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at center,
-    rgba(56, 189, 248, 0.32) 0%,
-    rgba(37, 99, 235, 0.22) 38%,
-    rgba(124, 58, 237, 0.10) 64%,
-    transparent 76%
-  );
+  inset: -14%;
   pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    circle at 50% 34%,
+    rgba(217, 56, 30, 0.16) 0%,
+    rgba(196, 69, 28, 0.08) 38%,
+    rgba(9, 10, 13, 0) 70%
+  );
+  transform: translate3d(var(--safelight-x), var(--safelight-y), 0) scale(1);
   will-change: transform, opacity;
-  animation: splashRadialPulse 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: darkroomSafelightWarm 0.22s ease-out both;
 }
 
-[data-theme="dark"] .app-splash-aura {
+.darkroom-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
   background: radial-gradient(
-    circle at center,
-    rgba(56, 189, 248, 0.38) 0%,
-    rgba(99, 102, 241, 0.28) 40%,
-    rgba(168, 85, 247, 0.14) 66%,
-    transparent 78%
+    ellipse at center,
+    rgba(9, 10, 13, 0) 44%,
+    rgba(4, 5, 7, 0.72) 100%
   );
 }
 
-.app-splash-stage {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 20px;
-  max-width: 100%;
-  text-align: center;
-}
-
-.app-splash-emblem {
-  position: relative;
-  width: min(248px, 64vw);
-  aspect-ratio: 1 / 1;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 50%;
-}
-
-.app-splash-ring-svg {
+.darkroom-bath-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  pointer-events: none;
+  z-index: 3;
 }
 
-.app-splash-rail {
-  transform-origin: 270px 270px;
-  will-change: transform, opacity;
-  animation: splashRailSpin 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.app-splash-arc {
-  transform-origin: 270px 270px;
-  will-change: transform, opacity;
-}
-
-.app-splash-arc-tl { animation: splashArcSnapTL 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.02s both; }
-.app-splash-arc-tr { animation: splashArcSnapTR 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both; }
-.app-splash-arc-bl { animation: splashArcSnapBL 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both; }
-.app-splash-arc-br { animation: splashArcSnapBR 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.11s both; }
-
-.app-splash-center {
-  position: absolute;
-  inset: 0;
+.darkroom-tray-stage {
+  position: relative;
+  z-index: 4;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  width: 100%;
+  max-width: 100%;
   pointer-events: none;
+}
+
+/* Warm cotton-ivory archival sheet */
+.darkroom-paper-sheet {
+  position: relative;
+  width: clamp(310px, 84vw, 430px);
+  max-width: calc(100vw - 28px);
+  padding: 22px 24px 18px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  overflow: hidden;
+  background-color: #F4EFE6;
+  color: #111215;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.72),
+    0 2px 10px rgba(0, 0, 0, 0.45),
+    inset 0 0 28px rgba(160, 128, 92, 0.14);
+  transform: translate3d(0, 0, 0);
   will-change: transform, opacity;
-  animation: splashWordmarkIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+  animation: darkroomPaperSubmerge 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.app-splash-wordmark {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: clamp(1.45rem, 6.2vw, 1.9rem);
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-
-.app-splash-jk {
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 55%, #7c3aed 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.app-splash-hub {
-  color: #0f172a;
-}
-
-[data-theme="dark"] .app-splash-hub {
-  color: #f8fafc;
-}
-
-.app-splash-underline {
-  width: 56%;
-  height: 3px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb 0%, #06b6d4 55%, #ffffff 100%);
-  transform-origin: center;
-  will-change: transform, opacity;
-  animation: splashUnderlineExpand 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
-}
-
-.app-splash-sweep {
+.darkroom-paper-grain {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  background-image: radial-gradient(rgba(17, 18, 21, 0.045) 0.7px, transparent 0.7px);
+  background-size: 5px 5px;
+  opacity: 0.45;
+}
+
+/* Fixer lock crisp horizontal liquid meniscus bar */
+.darkroom-meniscus-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  pointer-events: none;
+  opacity: 0;
   background: linear-gradient(
-    108deg,
-    transparent 32%,
-    rgba(255, 255, 255, 0.48) 50%,
-    transparent 68%
+    90deg,
+    rgba(217, 56, 30, 0) 0%,
+    rgba(217, 56, 30, 0.72) 25%,
+    rgba(255, 245, 232, 0.95) 50%,
+    rgba(217, 56, 30, 0.72) 75%,
+    rgba(217, 56, 30, 0) 100%
   );
+  transform: translate3d(0, -10px, 0);
   will-change: transform, opacity;
-  animation: splashLightSweep 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
 }
 
-[data-theme="dark"] .app-splash-sweep {
-  background: linear-gradient(
-    108deg,
-    transparent 32%,
-    rgba(125, 211, 252, 0.38) 50%,
-    transparent 68%
-  );
+.darkroom-splash.is-fixer-locked .darkroom-meniscus-line {
+  animation: darkroomMeniscusSweep 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.app-splash-tagline {
-  margin: 0;
-  font-size: 0.88rem;
+.darkroom-registration-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(17, 18, 21, 0.12);
+}
+
+.darkroom-reg-mark {
+  width: 8px;
+  height: 8px;
+  background-color: #D9381E;
+  flex-shrink: 0;
+  opacity: 0.25;
+  transform: scale(0.75);
+  transition: opacity 0.36s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.darkroom-reg-label {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(17, 18, 21, 0.22);
+  transition: color 0.38s ease;
+}
+
+.darkroom-monogram-lockup {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 0 18px;
+}
+
+.darkroom-monogram-svg {
+  width: 72px;
+  height: 54px;
+  flex-shrink: 0;
+  color: rgba(17, 18, 21, 0.15);
+  transition: color 0.48s cubic-bezier(0.22, 1, 0.36, 1), transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.darkroom-monogram-svg .jk-reg-dot {
+  opacity: 0.22;
+  transition: opacity 0.42s ease;
+}
+
+.darkroom-wordmark-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.darkroom-wordmark {
+  font-size: clamp(1.45rem, 5.4vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: rgba(17, 18, 21, 0.15);
+  transition: color 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.darkroom-tagline {
+  font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: var(--muted, #475569);
-  will-change: transform, opacity;
-  animation: splashTaglineIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+  color: rgba(17, 18, 21, 0.18);
+  transition: color 0.46s ease;
 }
 
-@keyframes splashRadialPulse {
-  0% { transform: scale(0.55); opacity: 0; }
-  45% { transform: scale(1.06); opacity: 0.92; }
-  100% { transform: scale(1.16); opacity: 0.55; }
+.darkroom-paper-footer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(17, 18, 21, 0.12);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: rgba(17, 18, 21, 0.28);
+  transition: color 0.36s ease;
 }
 
-@keyframes splashRailSpin {
-  0% { transform: rotate(-70deg) scale(0.84); opacity: 0; }
-  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+.darkroom-bath-state {
+  color: #D9381E;
 }
 
-@keyframes splashArcSnapTL {
-  0% { transform: rotate(-28deg) scale(0.76); opacity: 0; }
-  65% { transform: rotate(3deg) scale(1.025); opacity: 1; }
-  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+/* Phase 2: Latent Silver-Grey -> Emerging Ink Contrast (180ms-650ms) */
+.darkroom-splash.is-developing .darkroom-monogram-svg,
+.darkroom-splash.is-fixer-locked .darkroom-monogram-svg {
+  color: #111215;
 }
 
-@keyframes splashArcSnapTR {
-  0% { transform: rotate(30deg) scale(0.76); opacity: 0; }
-  65% { transform: rotate(-2deg) scale(1.025); opacity: 1; }
-  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+.darkroom-splash.is-developing .darkroom-wordmark,
+.darkroom-splash.is-fixer-locked .darkroom-wordmark {
+  color: #111215;
 }
 
-@keyframes splashArcSnapBL {
-  0% { transform: rotate(28deg) scale(0.76); opacity: 0; }
-  65% { transform: rotate(-2.5deg) scale(1.025); opacity: 1; }
-  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+.darkroom-splash.is-developing .darkroom-tagline,
+.darkroom-splash.is-fixer-locked .darkroom-tagline {
+  color: rgba(17, 18, 21, 0.72);
 }
 
-@keyframes splashArcSnapBR {
-  0% { transform: rotate(-30deg) scale(0.76); opacity: 0; }
-  65% { transform: rotate(2.5deg) scale(1.025); opacity: 1; }
-  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+.darkroom-splash.is-developing .darkroom-reg-label,
+.darkroom-splash.is-fixer-locked .darkroom-reg-label {
+  color: rgba(17, 18, 21, 0.78);
 }
 
-@keyframes splashWordmarkIn {
-  0% { transform: scale(0.86); opacity: 0; }
-  100% { transform: scale(1); opacity: 1; }
+.darkroom-splash.is-developing .darkroom-reg-mark,
+.darkroom-splash.is-fixer-locked .darkroom-reg-mark,
+.darkroom-splash.is-developing .darkroom-monogram-svg .jk-reg-dot,
+.darkroom-splash.is-fixer-locked .darkroom-monogram-svg .jk-reg-dot {
+  opacity: 1;
+  transform: scale(1);
 }
 
-@keyframes splashUnderlineExpand {
-  0% { transform: scaleX(0); opacity: 0; }
-  100% { transform: scaleX(1); opacity: 1; }
+.darkroom-splash.is-developing .darkroom-paper-footer,
+.darkroom-splash.is-fixer-locked .darkroom-paper-footer {
+  color: rgba(17, 18, 21, 0.58);
 }
 
-@keyframes splashLightSweep {
-  0% { transform: translateX(-115%); opacity: 0; }
-  35% { opacity: 1; }
-  100% { transform: translateX(115%); opacity: 0; }
+@keyframes darkroomSafelightWarm {
+  0% { opacity: 0.15; }
+  100% { opacity: 1; }
 }
 
-@keyframes splashTaglineIn {
-  0% { transform: translateY(6px); opacity: 0; }
-  100% { transform: translateY(0); opacity: 1; }
+@keyframes darkroomPaperSubmerge {
+  0% { opacity: 0.78; transform: translate3d(0, 6px, 0) scale(0.985); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
-@keyframes splashZoomFadeOut {
-  0% { transform: scale(1); opacity: 1; }
-  100% { transform: scale(1.09); opacity: 0; }
+@keyframes darkroomMeniscusSweep {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(0, 178px, 0); }
 }
 
-@media (max-width: 420px) {
-  .app-splash-emblem {
-    width: min(210px, 58vw);
+@keyframes darkroomTrayLiftOff {
+  0% { transform: translate3d(0, 0, 0); opacity: 1; }
+  85% { opacity: 0.96; }
+  100% { transform: translate3d(0, -100%, 0); opacity: 0; }
+}
+
+@media (max-width: 400px) {
+  .darkroom-paper-sheet {
+    padding: 18px 18px 15px;
   }
-  .app-splash-tagline {
-    font-size: 0.82rem;
+  .darkroom-monogram-lockup {
+    gap: 14px;
+    padding: 16px 0 14px;
+  }
+  .darkroom-monogram-svg {
+    width: 60px;
+    height: 46px;
   }
 }
 

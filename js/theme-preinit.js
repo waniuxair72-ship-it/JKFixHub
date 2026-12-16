@@ -12,27 +12,34 @@
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.style.colorScheme = theme;
 
-    const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let introShown = false;
     try {
       introShown = sessionStorage.getItem("jkfixhub_intro_shown") === "1";
     } catch (_) {}
 
-    if (prefersReducedMotion || introShown) {
+    if (introShown) {
       document.documentElement.setAttribute("data-jk-intro", "skip");
     } else {
       document.documentElement.setAttribute("data-jk-intro", "play");
-      // Failsafe guard in case module loading is delayed or blocked on slow networks
+      // Align root boot backdrop with #090A0D Darkroom Bath tray to prevent white flash
+      document.documentElement.style.backgroundColor = "#090A0D";
+      // Emergency failsafe only if brand-reveal module failed to boot (e.g. network stall)
       window.setTimeout(function () {
-        if (document.documentElement.getAttribute("data-jk-intro") === "play") {
+        if (!window.__jkDarkroomRevealActive && document.documentElement.getAttribute("data-jk-intro") === "play") {
           document.documentElement.setAttribute("data-jk-intro", "done");
+          document.documentElement.style.backgroundColor = "";
           const splash = document.getElementById("appLaunchSplash");
           if (splash) splash.hidden = true;
+          const canvas = document.getElementById("darkroomBathCanvas");
+          if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
           try {
             sessionStorage.setItem("jkfixhub_intro_shown", "1");
           } catch (_) {}
         }
-      }, 1900);
+      }, 2200);
     }
   } catch (_) {}
 })();
