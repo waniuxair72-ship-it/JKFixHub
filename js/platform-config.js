@@ -41,6 +41,7 @@ export function expandDisabledServiceNames(services) {
 }
 
 export const DEFAULT_JK_DISTRICTS = Object.freeze([
+  "Shopian",
   "Anantnag",
   "Bandipora",
   "Baramulla",
@@ -58,7 +59,6 @@ export const DEFAULT_JK_DISTRICTS = Object.freeze([
   "Ramban",
   "Reasi",
   "Samba",
-  "Shopian",
   "Srinagar",
   "Udhampur"
 ]);

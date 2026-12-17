@@ -910,191 +910,12 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
 }
 
 /* ==========================================================================
-   RIGHT COLUMN: COVERAGE ACROSS KASHMIR SERVICE PANEL
+   RIGHT COLUMN: COVERAGE HERO VISUAL CONTAINER
    ========================================================================== */
 .hero-visual {
   width: 100%;
   max-width: 440px;
   justify-self: center;
-}
-
-.kashmir-service-panel {
-  background: #ffffff;
-  border-radius: 20px;
-  border: 1px solid rgba(226, 232, 240, 0.9);
-  box-shadow: 0 16px 36px -8px rgba(15, 23, 42, 0.07), 0 0 0 1px rgba(15, 23, 42, 0.03);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.service-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 2px;
-}
-
-.service-panel-tag {
-  font-size: 0.78rem;
-  font-weight: 850;
-  letter-spacing: 0.08em;
-  color: #D9381E;
-  text-transform: uppercase;
-}
-
-.service-panel-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: #059669;
-}
-
-.service-panel-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.service-card-item {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 11px 14px;
-  border-radius: 14px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  text-decoration: none;
-  color: inherit;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.02);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  cursor: pointer;
-}
-
-.service-card-item:hover,
-.service-card-item:focus-visible {
-  border-color: #D9381E;
-  background: #f8fafc;
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px -4px rgba(217, 56, 30, 0.14);
-}
-
-.service-card-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.service-card-icon svg {
-  width: 20px;
-  height: 20px;
-}
-
-.icon-blue {
-  background: rgba(217, 56, 30, 0.09);
-  color: #D9381E;
-  border: 1px solid rgba(217, 56, 30, 0.25);
-}
-
-.icon-violet {
-  background: #F4EFE6;
-  color: #111215;
-  border: 1px solid rgba(17, 18, 21, 0.16);
-}
-
-.icon-teal {
-  background: #f0fdfa;
-  color: #0d9488;
-  border: 1px solid #99f6e4;
-}
-
-.service-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-}
-
-.service-card-title {
-  font-size: 0.98rem;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.service-card-desc {
-  font-size: 0.82rem;
-  color: #64748b;
-  font-weight: 550;
-}
-
-.service-card-chevron {
-  font-size: 1.3rem;
-  font-weight: 600;
-  color: #94a3b8;
-  transition: transform 0.18s ease, color 0.18s ease;
-}
-
-.service-card-item:hover .service-card-chevron {
-  color: #D9381E;
-  transform: translateX(3px);
-}
-
-/* ==========================================================================
-   HERO TRUST BAR (BELOW HERO)
-   ========================================================================== */
-.hero-trust-bar {
-  margin-top: 4px;
-  padding: 12px 20px;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(8px);
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
-}
-
-.trust-bar-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.trust-bar-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.trust-blue { background: rgba(217, 56, 30, 0.1); color: #D9381E; }
-.trust-violet { background: #F4EFE6; color: #111215; }
-.trust-teal { background: #f0fdfa; color: #0d9488; }
-
-.trust-bar-text {
-  display: flex;
-  flex-direction: column;
-}
-
-.trust-bar-text strong {
-  font-size: 0.86rem;
-  font-weight: 800;
-  color: #0f172a;
-}
-
-.trust-bar-text span {
-  font-size: 0.74rem;
-  color: #64748b;
-  font-weight: 550;
 }
 
 /* ==========================================================================
@@ -1256,11 +1077,6 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
     max-width: 480px;
     margin: 0 auto;
   }
-  .hero-trust-bar {
-    grid-template-columns: 1fr;
-    gap: 12px;
-    margin-top: 8px;
-  }
 }
 
 @media (max-width: 640px) {
@@ -1298,14 +1114,6 @@ html[data-jk-intro="done"] .app-launch-splash.darkroom-splash {
   .hero-worker-cta {
     width: 100%;
     min-height: 48px;
-  }
-  .kashmir-service-panel {
-    padding: 16px 14px;
-  }
-  .hero-trust-bar {
-    margin-top: 8px;
-    padding: 12px 14px;
-    grid-template-columns: 1fr;
   }
   .categories-grid {
     grid-template-columns: 1fr;

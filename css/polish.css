@@ -5682,96 +5682,13 @@ body #webgl-background {
   display: none;
 }
 
-/* ==========================================
-   #UX_PHASE_1_SIMPLIFICATION
-   ==========================================
-*/
+/* ==========================================================================
+   COVERAGE BADGE & LEGACY SECTION CLEANUP
+   ========================================================================== */
 .hero-visual {
   width: 100%;
   max-width: 440px;
   justify-self: center;
-}
-
-.hero-card {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-md);
-  padding: 24px;
-}
-
-.hero-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.hero-card-tag {
-  font-size: 0.76rem;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-primary);
-}
-
-.live-dot-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.78rem;
-  color: var(--color-muted);
-  font-weight: 600;
-}
-
-.hero-card-body {
-  display: grid;
-  gap: 10px;
-  padding: 16px 0;
-}
-
-.hero-feature-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-}
-
-.hero-feature-icon {
-  font-size: 1.25rem;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-xs);
-  background: var(--color-primary-soft);
-  flex-shrink: 0;
-}
-
-.hero-feature-text {
-  display: grid;
-  gap: 2px;
-}
-
-.hero-feature-text strong {
-  font-size: 0.88rem;
-  color: var(--color-ink);
-  font-weight: 700;
-}
-
-.hero-feature-text span {
-  font-size: 0.76rem;
-  color: var(--color-muted);
-}
-
-.hero-card-footer {
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
-  text-align: center;
 }
 
 .coverage-badge {
@@ -7660,7 +7577,6 @@ button.is-loading {
 
 [data-theme="dark"] .auth-form label,
 [data-theme="dark"] .registration-grid label,
-[data-theme="dark"] .profile-edit-form label,
 [data-theme="dark"] .worker-profile-edit-form label,
 [data-theme="dark"] .worker-profile-edit-form .field label,
 [data-theme="dark"] .customer-profile-edit-form label,
@@ -7682,9 +7598,6 @@ button.is-loading {
 [data-theme="dark"] .registration-grid input,
 [data-theme="dark"] .registration-grid select,
 [data-theme="dark"] .registration-grid textarea,
-[data-theme="dark"] .profile-edit-form input,
-[data-theme="dark"] .profile-edit-form select,
-[data-theme="dark"] .profile-edit-form textarea,
 [data-theme="dark"] .worker-profile-edit-form input,
 [data-theme="dark"] .worker-profile-edit-form select,
 [data-theme="dark"] .worker-profile-edit-form textarea,
@@ -11032,4 +10945,18 @@ button.is-loading {
     padding: 7px 6px;
     font-size: 0.78rem;
   }
+}
+
+.category-emoji-icon {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.account-deletion-email-note {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+}
+
+.account-deletion-actions {
+  margin-top: 20px;
 }

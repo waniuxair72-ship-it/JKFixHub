@@ -81,25 +81,25 @@ import {
 
 const ALLOWED_DISTRICTS = Object.freeze([
   "Shopian",
-  "Srinagar",
   "Anantnag",
-  "Pulwama",
-  "Kulgam",
+  "Bandipora",
   "Baramulla",
   "Budgam",
-  "Kupwara",
+  "Doda",
   "Ganderbal",
-  "Bandipora",
   "Jammu",
   "Kathua",
-  "Udhampur",
-  "Rajouri",
-  "Poonch",
-  "Doda",
-  "Ramban",
   "Kishtwar",
+  "Kulgam",
+  "Kupwara",
+  "Poonch",
+  "Pulwama",
+  "Rajouri",
+  "Ramban",
   "Reasi",
-  "Samba"
+  "Samba",
+  "Srinagar",
+  "Udhampur"
 ]);
 
 let initialized = false;

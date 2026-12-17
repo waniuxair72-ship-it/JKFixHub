@@ -344,26 +344,4 @@ export function initializeBrandReveal() {
       });
     }
   }
-
-  // Interactive routing for the Coverage Across Kashmir service cards
-  const serviceCards = document.querySelectorAll(".service-card-item");
-  serviceCards.forEach((card) => {
-    card.addEventListener("click", () => {
-      const serviceTarget = card.getAttribute("data-service-select");
-      if (serviceTarget) {
-        const serviceSelect = document.getElementById("serviceFilter");
-        if (serviceSelect) {
-          // If the select contains an option matching or starting with this service
-          for (let i = 0; i < serviceSelect.options.length; i++) {
-            const opt = serviceSelect.options[i];
-            if (opt.value && (opt.value.includes(serviceTarget) || serviceTarget.includes(opt.value))) {
-              serviceSelect.selectedIndex = i;
-              serviceSelect.dispatchEvent(new Event("change", { bubbles: true }));
-              break;
-            }
-          }
-        }
-      }
-    });
-  });
 }

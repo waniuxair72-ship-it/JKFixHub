@@ -238,7 +238,7 @@ function buildRequestCard(request) {
     rejectBtn.dataset.requestId = request.id;
     setTextContent(rejectBtn, "Reject");
 
-    actions.append(acceptBtn, rejectBtn);
+    actions.append(rejectBtn, acceptBtn);
     aside.append(actions);
   } else if (isActiveJobStatus(request.status)) {
     const actions = document.createElement("div");
@@ -257,7 +257,7 @@ function buildRequestCard(request) {
     chatBtn.dataset.openWorkerChat = request.id;
     setTextContent(chatBtn, "Chat with Customer");
 
-    actions.append(completeBtn, chatBtn);
+    actions.append(chatBtn, completeBtn);
     aside.append(actions);
 
     const contactPanel = buildWorkerContactHandoffPanel(request);
@@ -676,9 +676,9 @@ function renderWorkerShareCard(worker) {
 }
 
 const ALL_DISTRICTS = Object.freeze([
-  "Shopian", "Srinagar", "Anantnag", "Pulwama", "Kulgam", "Baramulla", "Budgam",
-  "Kupwara", "Ganderbal", "Bandipora", "Jammu", "Kathua", "Udhampur", "Rajouri",
-  "Poonch", "Doda", "Ramban", "Kishtwar", "Reasi", "Samba"
+  "Shopian", "Anantnag", "Bandipora", "Baramulla", "Budgam", "Doda", "Ganderbal",
+  "Jammu", "Kathua", "Kishtwar", "Kulgam", "Kupwara", "Poonch", "Pulwama",
+  "Rajouri", "Ramban", "Reasi", "Samba", "Srinagar", "Udhampur"
 ]);
 
 function populateProfileOptions() {
