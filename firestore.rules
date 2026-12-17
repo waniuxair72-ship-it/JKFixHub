@@ -474,6 +474,17 @@ service cloud.firestore {
     // - Workers CANNOT self-approve (isVerified) or change moderation status.
     // - Admins have full inspection and moderation privileges.
     // ------------------------------------------------------------------------
+    function isValidWorkerStartingRate(data) {
+      let rateType = data.get('startingRateType', 'none');
+      let hasAmount = 'startingRateAmount' in data && data.startingRateAmount != null;
+      return rateType in ['none', 'free_estimate', 'visit_fee', 'starting_at'] &&
+        (
+          (rateType in ['none', 'free_estimate'] && !hasAmount) ||
+          (rateType == 'visit_fee' && hasAmount && data.startingRateAmount is int && data.startingRateAmount >= 1 && data.startingRateAmount <= 5000) ||
+          (rateType == 'starting_at' && hasAmount && data.startingRateAmount is int && data.startingRateAmount >= 1 && data.startingRateAmount <= 50000)
+        );
+    }
+
     match /workers/{workerId} {
       allow read: if (
                      resource.data.isVerified == true &&
@@ -494,6 +505,7 @@ service cloud.firestore {
         !('workerVerification' in request.resource.data) &&
         !('membership' in request.resource.data) &&
         !('promotionalPlacement' in request.resource.data) &&
+        isValidWorkerStartingRate(request.resource.data) &&
         request.resource.data.isVerified == false &&
         request.resource.data.status == "pending" &&
         (!('rating' in request.resource.data) || request.resource.data.rating == null) &&
@@ -508,6 +520,7 @@ service cloud.firestore {
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'workerVerification', 'membership', 'promotionalPlacement', 'lastModeratedBy'
         ]) &&
+        isValidWorkerStartingRate(request.resource.data) &&
         (request.resource.data.get('district', '') == resource.data.get('district', '') ||
           isDistrictEnabled(request.resource.data.get('district', ''))) &&
         (request.resource.data.get('service', '') == resource.data.get('service', '') ||

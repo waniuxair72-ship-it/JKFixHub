@@ -13,6 +13,7 @@ import {
 } from "./security.js";
 import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
+import { formatStartingRate } from "./worker-share.js";
 
 // ==========================================
 // #SEARCH_LOGIC
@@ -125,6 +126,14 @@ function buildWorkerCard(worker) {
   availability.prepend(availabilityIcon);
   setTextContent(experience, worker.experience || "Experienced");
   metadata.append(district, rating, availability, experience);
+
+  const startingRateLabel = formatStartingRate(worker);
+  if (startingRateLabel) {
+    const rateBadge = document.createElement("span");
+    rateBadge.className = "worker-rate-badge";
+    setTextContent(rateBadge, startingRateLabel);
+    metadata.append(rateBadge);
+  }
 
   actions.className = "worker-actions";
   profileButton.className = "button subtle";

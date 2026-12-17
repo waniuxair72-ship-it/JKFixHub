@@ -1,11 +1,13 @@
 // #APP_LOGIC
 // Normal JKFixHub UI and application interactions live here.
 // Three.js/WebGL rendering remains in scene.js.
-import { initializeModalHandlers } from "./modals.js";
+import { initializeModalHandlers, openWorkerProfile } from "./modals.js";
 import { initializeNavigation } from "./navigation.js";
 import { initializeSearch } from "./search.js";
 import { initializeRequestFlow } from "./request.js";
-import { initializeStore } from "./store.js";
+import { initializeStore, getWorkerById } from "./store.js";
+import { getPublicWorkerById } from "./firestore-service.js";
+import { clearWorkerDeepLinkParam, parseWorkerDeepLinkParam } from "./worker-share.js";
 import { initializeAuth } from "./auth.js";
 import { setTextContent } from "./security.js";
 import { initializeWorkerDashboard } from "./worker-dashboard.js";
@@ -72,11 +74,47 @@ function initializePointerMotion() {
   });
 }
 
+async function resolveInitialWorkerDeepLink(searchHandle) {
+  const param = parseWorkerDeepLinkParam();
+  if (!param.present) return;
+
+  if (!param.valid || !param.uid) {
+    showToast("Worker profile not found or unavailable.");
+    clearWorkerDeepLinkParam();
+    return;
+  }
+
+  try {
+    if (searchHandle?.discoveryPromise) {
+      await searchHandle.discoveryPromise;
+    }
+  } catch (_) {}
+
+  const memWorker = getWorkerById(param.uid);
+  if (memWorker) {
+    openWorkerProfile(memWorker);
+    return;
+  }
+
+  const lookup = await getPublicWorkerById(param.uid);
+  if (lookup.status === "found" && lookup.worker) {
+    openWorkerProfile(lookup.worker);
+    return;
+  }
+
+  if (lookup.status === "pending_verification") {
+    showToast("This worker profile is currently under verification.");
+  } else {
+    showToast("Worker profile not found or unavailable.");
+  }
+  clearWorkerDeepLinkParam();
+}
+
 function initializeApp() {
   initializeTheme();
   initializeStore();
   initializeNavigation();
-  initializeSearch({ showToast });
+  const searchHandle = initializeSearch({ showToast });
   initializeModalHandlers(showToast);
   initializeRequestFlow();
   initializeWorkerDashboard({ showToast });
@@ -90,6 +128,11 @@ function initializeApp() {
   initializeBrandReveal();
   initializeSmartHome();
   initializePwa({ showToast });
+
+  resolveInitialWorkerDeepLink(searchHandle).catch(() => {
+    showToast("Worker profile not found or unavailable.");
+    clearWorkerDeepLinkParam();
+  });
 
   subscribePlatformConfig((cfg) => {
     renderPlatformMaintenanceBanner(cfg);

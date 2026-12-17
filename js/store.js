@@ -1,4 +1,5 @@
 import { workers } from "./worker-data.js";
+import { normalizeStartingRateFields } from "./worker-share.js";
 import {
   hasCapability,
   recordSecurityEvent,
@@ -210,6 +211,23 @@ export function setDiscoveredWorkers(workerList) {
   state.discoveredWorkers = workerList.map((worker) => ({ ...worker }));
 }
 
+export function upsertDiscoveredWorker(worker) {
+  if (!worker || typeof worker !== "object") return;
+  const targetId = String(worker.id || worker.uid || "");
+  if (!targetId) return;
+  const copy = { ...worker };
+  if (!Array.isArray(state.discoveredWorkers)) {
+    state.discoveredWorkers = [copy];
+    return;
+  }
+  const idx = state.discoveredWorkers.findIndex((item) => String(item.id) === targetId || String(item.uid) === targetId);
+  if (idx >= 0) {
+    state.discoveredWorkers[idx] = copy;
+  } else {
+    state.discoveredWorkers.push(copy);
+  }
+}
+
 export function clearDiscoveredWorkers() {
   state.discoveredWorkers = null;
 }
@@ -328,7 +346,8 @@ export function setCurrentUser(user) {
           workerId: user.workerId !== undefined ? user.workerId : user.id,
           service: typeof user.service === "string" ? user.service : null,
           experience: typeof user.experience === "string" ? user.experience : null,
-          availability: typeof user.availability === "string" ? user.availability : "Available"
+          availability: typeof user.availability === "string" ? user.availability : "Available",
+          ...normalizeStartingRateFields(user)
         }
       : {})
   };

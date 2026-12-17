@@ -13,6 +13,7 @@
 
 import { closeModal, openModal } from "./modals.js";
 import { openWorkerDashboard, openProfileEditor, stopWorkerDashboardSubscription } from "./worker-dashboard.js";
+import { normalizeStartingRateFields, validateStartingRate } from "./worker-share.js";
 import { openCustomerRequests } from "./customer-requests.js";
 import { updateRoleBasedHome } from "./smart-home.js";
 import {
@@ -539,6 +540,11 @@ export function showWorkerRegister() {
         submitBtn.disabled = false;
       }
     }).catch(() => {});
+    const rateWrap = document.getElementById("authWorkerStartingRateAmountWrap");
+    const rateSelect = document.getElementById("authWorkerStartingRateType");
+    if (rateSelect && rateWrap) {
+      rateWrap.hidden = !["visit_fee", "starting_at"].includes(rateSelect.value);
+    }
     document.getElementById("authWorkerName")?.focus();
   }
   if (rolePanel) rolePanel.hidden = true;
@@ -906,7 +912,19 @@ export async function registerCustomer({ name, identifier, email, phone, distric
  * name, email, phone, district, service, experience, availability, password, confirmPassword.
  * Crucial: newly registered worker starts with isVerified: false (Pending Verification).
  */
-export async function registerWorker({ name, email, phone, district, service, experience, availability, password, confirmPassword }) {
+export async function registerWorker({
+  name,
+  email,
+  phone,
+  district,
+  service,
+  experience,
+  availability,
+  startingRateType = "none",
+  startingRateAmount = null,
+  password,
+  confirmPassword
+}) {
   clearAuthFieldErrors();
 
   const platformConfig = await loadPlatformConfig({ forceRefresh: true });
@@ -964,6 +982,15 @@ export async function registerWorker({ name, email, phone, district, service, ex
 
   const allowedAvailabilities = ["Available", "Busy", "Offline"];
   const safeAvailability = allowedAvailabilities.includes(availability) ? availability : "Available";
+
+  const rateCheck = validateStartingRate(startingRateType, startingRateAmount);
+  if (!rateCheck.valid) {
+    const rateTargetId = ["visit_fee", "starting_at"].includes(rateCheck.type)
+      ? "authWorkerStartingRateAmount"
+      : "authWorkerStartingRateType";
+    setFieldError(rateTargetId, "authWorkerStartingRateError", rateCheck.error);
+    return { success: false, error: rateCheck.error };
+  }
 
   const passCheck = validatePassword(password, confirmPassword);
   if (!passCheck.isValid) {
@@ -1065,7 +1092,7 @@ export async function registerWorker({ name, email, phone, district, service, ex
           emailVerified: Boolean(createdUser.emailVerified),
           createdAt
         });
-        batch.set(workerDocRef, {
+        const workerCreateDoc = {
           id: createdUser.uid,
           uid: createdUser.uid,
           name,
@@ -1073,12 +1100,17 @@ export async function registerWorker({ name, email, phone, district, service, ex
           service,
           experience: experience.trim(),
           availability: safeAvailability,
+          startingRateType: rateCheck.type,
           rating: null,
           reviewCount: 0,
           isVerified: false,
           status: "pending",
           createdAt
-        });
+        };
+        if (rateCheck.amount !== null) {
+          workerCreateDoc.startingRateAmount = rateCheck.amount;
+        }
+        batch.set(workerDocRef, workerCreateDoc);
         await batch.commit();
       } else {
         await firestoreMethods.setDoc(userDocRef, {
@@ -1091,7 +1123,7 @@ export async function registerWorker({ name, email, phone, district, service, ex
           emailVerified: Boolean(createdUser.emailVerified),
           createdAt
         });
-        await firestoreMethods.setDoc(workerDocRef, {
+        const workerCreateDoc = {
           id: createdUser.uid,
           uid: createdUser.uid,
           name,
@@ -1099,12 +1131,17 @@ export async function registerWorker({ name, email, phone, district, service, ex
           service,
           experience: experience.trim(),
           availability: safeAvailability,
+          startingRateType: rateCheck.type,
           rating: null,
           reviewCount: 0,
           isVerified: false,
           status: "pending",
           createdAt
-        });
+        };
+        if (rateCheck.amount !== null) {
+          workerCreateDoc.startingRateAmount = rateCheck.amount;
+        }
+        await firestoreMethods.setDoc(workerDocRef, workerCreateDoc);
       }
 
       saveApplicationProfile(createdUser.uid, {
@@ -1116,6 +1153,8 @@ export async function registerWorker({ name, email, phone, district, service, ex
         service,
         experience: experience.trim(),
         availability: safeAvailability,
+        startingRateType: rateCheck.type,
+        startingRateAmount: rateCheck.amount,
         emailVerified: Boolean(createdUser.emailVerified),
         isVerified: false,
         status: "pending",
@@ -1134,6 +1173,8 @@ export async function registerWorker({ name, email, phone, district, service, ex
         service,
         experience: experience.trim(),
         availability: safeAvailability,
+        startingRateType: rateCheck.type,
+        startingRateAmount: rateCheck.amount,
         workerId: null,
         emailVerified: Boolean(createdUser.emailVerified),
         isVerified: false,
@@ -1301,6 +1342,7 @@ export async function resolveUserProfile(firebaseUser, { attemptSelfHeal = true 
   let service = cachedProfile?.service || null;
   let experience = cachedProfile?.experience || null;
   let availability = cachedProfile?.availability || "Available";
+  let startingRate = normalizeStartingRateFields(cachedProfile);
   let workerId = cachedProfile?.workerId || null;
   let isVerified = Boolean(cachedProfile?.isVerified);
   let status = cachedProfile?.status || null;
@@ -1422,6 +1464,7 @@ export async function resolveUserProfile(firebaseUser, { attemptSelfHeal = true 
       service = wData.service || service;
       experience = wData.experience || experience;
       availability = wData.availability || availability;
+      startingRate = normalizeStartingRateFields(wData);
       isVerified = Boolean(wData.isVerified);
       status = wData.status || (isVerified ? "active" : "pending");
       createdAt = createdAt || wData.createdAt;
@@ -1572,6 +1615,8 @@ export async function resolveUserProfile(firebaseUser, { attemptSelfHeal = true 
     service,
     experience,
     availability,
+    startingRateType: startingRate.startingRateType,
+    startingRateAmount: startingRate.startingRateAmount,
     workerId: workerId || (role === "worker" ? uid : null),
     emailVerified: isEmailVerified,
     isVerified: Boolean(isVerified),
@@ -3342,6 +3387,20 @@ export function initializeAuth() {
       });
     }
 
+    const authRateSelect = document.getElementById("authWorkerStartingRateType");
+    const authRateWrap = document.getElementById("authWorkerStartingRateAmountWrap");
+    const authRateInput = document.getElementById("authWorkerStartingRateAmount");
+    if (authRateSelect && authRateWrap) {
+      authRateSelect.addEventListener("change", () => {
+        const needsAmount = ["visit_fee", "starting_at"].includes(authRateSelect.value);
+        authRateWrap.hidden = !needsAmount;
+        if (authRateInput) {
+          authRateInput.max = authRateSelect.value === "visit_fee" ? "5000" : "50000";
+          if (!needsAmount) authRateInput.value = "";
+        }
+      });
+    }
+
     workerRegisterForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const name = document.getElementById("authWorkerName")?.value || "";
@@ -3369,9 +3428,26 @@ export function initializeAuth() {
       }
 
       const availability = document.getElementById("authWorkerAvailability")?.value || "Available";
+      const startingRateType = document.getElementById("authWorkerStartingRateType")?.value || "none";
+      const startingRateAmountRaw = document.getElementById("authWorkerStartingRateAmount")?.value ?? "";
+      const startingRateAmount = ["visit_fee", "starting_at"].includes(startingRateType)
+        ? startingRateAmountRaw.trim()
+        : null;
       const password = document.getElementById("authWorkerPassword")?.value || "";
       const confirmPassword = document.getElementById("authWorkerConfirmPassword")?.value || "";
-      await registerWorker({ name, email, phone, district, service, experience, availability, password, confirmPassword });
+      await registerWorker({
+        name,
+        email,
+        phone,
+        district,
+        service,
+        experience,
+        availability,
+        startingRateType,
+        startingRateAmount,
+        password,
+        confirmPassword
+      });
     });
   }
 

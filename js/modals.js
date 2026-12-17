@@ -8,7 +8,7 @@
 // Modal behavior is kept separate from the main
 // application logic so the project remains easier
 // to understand and maintain.
-import { getWorkerById, getReviewsForWorker, calculateWorkerRating } from "./store.js";
+import { getWorkerById, getReviewsForWorker, calculateWorkerRating, upsertDiscoveredWorker } from "./store.js";
 import {
   getSafeErrorMessage,
   recordSecurityEvent,
@@ -19,6 +19,16 @@ import {
 import { renderWorkerReviews } from "./reviews.js";
 import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
+import {
+  buildWorkerShareWhatsAppUrl,
+  clearWorkerDeepLinkParam,
+  copyWorkerProfileLink,
+  formatStartingRate,
+  shareWorkerProfile
+} from "./worker-share.js";
+
+let activeProfileWorker = null;
+let modalToastFn = null;
 
 function setRegistrationError(field, errorElement, message) {
   setTextContent(errorElement, message);
@@ -65,10 +75,17 @@ export function openMaintenanceNotice(feature = "Service requests") {
   openModal("maintenanceModal");
 }
 
-export function openWorkerProfile(id) {
-  const worker = getWorkerById(id);
+export function openWorkerProfile(idOrWorker) {
+  let worker = null;
+  if (idOrWorker && typeof idOrWorker === "object") {
+    worker = { ...idOrWorker };
+    upsertDiscoveredWorker(worker);
+  } else {
+    worker = getWorkerById(idOrWorker);
+  }
   const profileContent = document.getElementById("profileContent");
-  if (!worker || !profileContent) return;
+  if (!worker || !profileContent) return false;
+  activeProfileWorker = worker;
 
   const profile = document.createElement("div");
   profile.className = "profile-grid";
@@ -156,6 +173,13 @@ export function openWorkerProfile(id) {
   newWorkerBadge.hidden = !isNewWorker;
 
   badgesRow.append(verificationBadge, availabilityBadge, newWorkerBadge);
+  const startingRateBadgeText = formatStartingRate(worker);
+  if (startingRateBadgeText) {
+    const rateBadge = document.createElement("span");
+    rateBadge.className = "worker-rate-badge";
+    setTextContent(rateBadge, startingRateBadgeText);
+    badgesRow.append(rateBadge);
+  }
   identity.append(name, primaryService, badgesRow);
   aside.append(avatar, identity);
 
@@ -166,6 +190,7 @@ export function openWorkerProfile(id) {
   const fields = [
     ["District", worker.district || "Jammu & Kashmir"],
     ["Experience", worker.experience || "Experienced"],
+    ["Starting Rate", startingRateBadgeText || "Quote on chat"],
     ["Rating", ratingText]
   ];
 
@@ -303,29 +328,92 @@ export function openWorkerProfile(id) {
 
   profile.append(aside, details);
 
-  // Modal actions
+  // Modal actions + Public Share Controls
   const actions = document.createElement("div");
-  actions.className = "modal-actions";
+  actions.className = "modal-actions profile-modal-actions";
   const backButton = document.createElement("button");
   backButton.className = "button subtle";
   backButton.type = "button";
   backButton.dataset.close = "profileModal";
   backButton.textContent = "Back to Results";
+
+  const shareBar = document.createElement("div");
+  shareBar.className = "profile-share-actions";
+
+  const copyLinkBtn = document.createElement("button");
+  copyLinkBtn.className = "button subtle profile-share-btn";
+  copyLinkBtn.type = "button";
+  copyLinkBtn.id = "profileCopyLinkBtn";
+  copyLinkBtn.dataset.profileCopyLink = String(workerUid);
+  setTextContent(copyLinkBtn, "Copy Link");
+
+  const waShareUrl = buildWorkerShareWhatsAppUrl({ ...worker, id: workerUid, uid: workerUid });
+  const shareBtn = document.createElement("button");
+  shareBtn.className = "button subtle profile-share-btn";
+  shareBtn.type = "button";
+  shareBtn.id = "profileNativeShareBtn";
+  shareBtn.dataset.profileNativeShare = String(workerUid);
+  setTextContent(shareBtn, "Share");
+
+  shareBar.append(copyLinkBtn);
+  if (waShareUrl) {
+    const waLink = document.createElement("a");
+    waLink.className = "button subtle profile-share-btn profile-share-wa-btn";
+    waLink.id = "profileWhatsAppShareLink";
+    waLink.href = waShareUrl;
+    waLink.target = "_blank";
+    waLink.rel = "noopener noreferrer";
+    setTextContent(waLink, "WhatsApp");
+    shareBar.append(waLink);
+  }
+  shareBar.append(shareBtn);
+
   const requestButton = document.createElement("button");
   requestButton.className = "button primary";
   requestButton.type = "button";
   requestButton.dataset.requestWorker = String(worker.id);
   requestButton.textContent = "Request Service";
-  actions.append(backButton, requestButton);
+  actions.append(backButton, shareBar, requestButton);
 
   profileContent.replaceChildren(profile, actions);
   openModal("profileModal");
+  return true;
 }
 
 function initializeModalHandlers(showToast) {
+  if (typeof showToast === "function") {
+    modalToastFn = showToast;
+  }
+
+  const profileModalEl = document.getElementById("profileModal");
+  if (profileModalEl) {
+    profileModalEl.addEventListener("modal:close", () => {
+      activeProfileWorker = null;
+      clearWorkerDeepLinkParam();
+    });
+  }
+
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    const copyProfileBtn = target.closest("[data-profile-copy-link]");
+    if (copyProfileBtn) {
+      copyWorkerProfileLink(copyProfileBtn.dataset.profileCopyLink, {
+        showToast: modalToastFn,
+        copiedMessage: "Profile link copied!"
+      });
+      return;
+    }
+
+    const nativeShareBtn = target.closest("[data-profile-native-share]");
+    if (nativeShareBtn) {
+      const targetWorker = activeProfileWorker || getWorkerById(nativeShareBtn.dataset.profileNativeShare);
+      if (targetWorker) {
+        shareWorkerProfile(targetWorker, { showToast: modalToastFn });
+      }
+      return;
+    }
 
     const profileButton = target.closest("[data-profile]");
     if (profileButton) {

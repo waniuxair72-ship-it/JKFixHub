@@ -14,16 +14,27 @@ import {
   isWorker,
   setWorkerDemoProfile,
   saveApplicationProfile,
-  setCurrentUser
+  setCurrentUser,
+  upsertDiscoveredWorker
 } from "./store.js";
 import {
   getWorkerFirestoreRequests,
+  invalidatePublicWorkersCache,
   updateFirestoreRequestStatus,
   updateFirestoreWorkerContactShare,
   subscribeToWorkerFirestoreRequests,
   unsubscribeWorkerFirestoreRequests
 } from "./firestore-service.js";
 import { buildWorkerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
+import {
+  buildWorkerProfileUrl,
+  buildWorkerShareWhatsAppUrl,
+  copyWorkerProfileLink,
+  formatStartingRate,
+  normalizeStartingRateFields,
+  shareWorkerProfile,
+  validateStartingRate
+} from "./worker-share.js";
 import { renderWorkerReviews } from "./reviews.js";
 import {
   fetchActiveAnnouncementsForAudience,
@@ -103,11 +114,15 @@ function getActiveWorker() {
   if (!user) return null;
   const effectiveUid = user.firebaseUid || user.uid || user.id;
   const workerLookup = (user.workerId && getWorkerById(user.workerId)) || (effectiveUid && getWorkerById(effectiveUid));
+  const rateFields = normalizeStartingRateFields(user.startingRateType ? user : workerLookup);
   if (workerLookup) {
     return {
       ...workerLookup,
+      ...rateFields,
       id: effectiveUid || workerLookup.id,
-      workerUid: effectiveUid || workerLookup.id
+      workerUid: effectiveUid || workerLookup.id,
+      isVerified: isWorkerOfficiallyVerified(user) || isWorkerOfficiallyVerified(workerLookup),
+      status: user.status || workerLookup.status || "active"
     };
   }
 
@@ -127,6 +142,9 @@ function getActiveWorker() {
     district: user.district || "Srinagar",
     rating: user.rating || null,
     availability: user.availability || "Available",
+    ...rateFields,
+    isVerified: isWorkerOfficiallyVerified(user),
+    status: user.status || (isWorkerOfficiallyVerified(user) ? "active" : "pending"),
     initials,
     experience: user.experience || "1 year",
     services: user.service || "Electrician",
@@ -564,6 +582,7 @@ function renderDashboard(worker) {
   document.getElementById("workerDashboardAvailability").value =
     ["Available", "Busy", "Offline"].includes(worker.availability) ? worker.availability : "Busy";
 
+  renderWorkerShareCard(worker);
   startWorkerDashboardSubscription(worker);
 
   const reviewsContainer = document.getElementById("workerDashboardReviews");
@@ -586,6 +605,74 @@ function renderDashboard(worker) {
   }
 
   view.dataset.workerId = String(worker.id);
+}
+
+function renderWorkerShareCard(worker) {
+  const card = document.getElementById("workerShareCard");
+  if (!card || !worker) return;
+
+  const user = getCurrentUser();
+  const workerUid = worker.workerUid || worker.uid || worker.id;
+  const profileUrl = buildWorkerProfileUrl(workerUid);
+  const waUrl = buildWorkerShareWhatsAppUrl({ ...worker, id: workerUid, uid: workerUid });
+  const isVerifiedPublic = Boolean(
+    (isWorkerOfficiallyVerified(user) || isWorkerOfficiallyVerified(worker)) &&
+    (worker.status === "active" || user?.status === "active")
+  );
+
+  const rateBadge = document.getElementById("workerShareRateBadge");
+  if (rateBadge) {
+    const rateLabel = formatStartingRate(worker, { includeNoneLabel: true });
+    setTextContent(rateBadge, rateLabel || "Quote on chat");
+    rateBadge.classList.toggle("is-configured", normalizeStartingRateFields(worker).startingRateType !== "none");
+  }
+
+  const statusNote = document.getElementById("workerShareStatusNote");
+  if (statusNote) {
+    setTextContent(
+      statusNote,
+      isVerifiedPublic
+        ? "Public profile link active — customers can view your trade details & starting rate."
+        : "Link reserved — becomes public after verification."
+    );
+    statusNote.classList.toggle("is-active", isVerifiedPublic);
+    statusNote.classList.toggle("is-pending", !isVerifiedPublic);
+  }
+
+  const urlEl = document.getElementById("workerShareUrlPreview");
+  if (urlEl) {
+    setTextContent(urlEl, profileUrl || "Sign in to view your share link");
+  }
+
+  const copyBtn = document.getElementById("workerShareCopyBtn");
+  if (copyBtn) {
+    copyBtn.disabled = !profileUrl;
+    copyBtn.dataset.workerShareCopy = workerUid ? String(workerUid) : "";
+    copyBtn.dataset.workerSharePending = isVerifiedPublic ? "false" : "true";
+  }
+
+  const waLink = document.getElementById("workerShareWhatsAppLink");
+  if (waLink) {
+    if (isVerifiedPublic && waUrl) {
+      waLink.href = waUrl;
+      waLink.removeAttribute("aria-disabled");
+      waLink.classList.remove("is-disabled");
+      waLink.title = "Share your public profile on WhatsApp";
+    } else {
+      waLink.removeAttribute("href");
+      waLink.setAttribute("aria-disabled", "true");
+      waLink.classList.add("is-disabled");
+      waLink.title = "Available after profile verification";
+    }
+  }
+
+  const shareBtn = document.getElementById("workerShareNativeBtn");
+  if (shareBtn) {
+    shareBtn.disabled = !isVerifiedPublic || !profileUrl;
+    shareBtn.title = isVerifiedPublic
+      ? "Share your public profile link"
+      : "Public share becomes active after verification";
+  }
 }
 
 const ALL_DISTRICTS = Object.freeze([
@@ -640,6 +727,9 @@ export function openProfileEditor(origin = "dashboard") {
   const districtInput = document.getElementById("editWorkerDistrict");
   const expInput = document.getElementById("editWorkerExperience");
   const availInput = document.getElementById("editWorkerAvailability");
+  const rateSelect = document.getElementById("editWorkerStartingRateType");
+  const rateWrap = document.getElementById("editWorkerStartingRateAmountWrap");
+  const rateAmountInput = document.getElementById("editWorkerStartingRateAmount");
   const feedback = document.getElementById("workerProfileEditFeedback");
   const successFeedback = document.getElementById("workerProfileEditSuccessFeedback");
 
@@ -696,6 +786,20 @@ export function openProfileEditor(origin = "dashboard") {
   if (availInput) {
     availInput.value = ["Available", "Busy", "Offline"].includes(worker.availability) ? worker.availability : "Busy";
   }
+  if (rateSelect) {
+    const rateFields = normalizeStartingRateFields(
+      user?.startingRateType ? user : worker
+    );
+    rateSelect.value = rateFields.startingRateType;
+    const needsAmount = ["visit_fee", "starting_at"].includes(rateFields.startingRateType);
+    if (rateWrap) rateWrap.hidden = !needsAmount;
+    if (rateAmountInput) {
+      rateAmountInput.max = rateFields.startingRateType === "visit_fee" ? "5000" : "50000";
+      rateAmountInput.value = needsAmount && rateFields.startingRateAmount !== null
+        ? String(rateFields.startingRateAmount)
+        : "";
+    }
+  }
 
   closeModal("authModal");
   openModal("workerProfileEditModal");
@@ -734,6 +838,9 @@ async function handleProfileSave(event) {
   const expSelect = document.getElementById("editWorkerExperience");
   const customExpInput = document.getElementById("editWorkerCustomExpInput");
   const availability = document.getElementById("editWorkerAvailability");
+  const rateSelect = document.getElementById("editWorkerStartingRateType");
+  const rateAmountInput = document.getElementById("editWorkerStartingRateAmount");
+  const rateError = document.getElementById("editWorkerStartingRateError");
 
   const nameValid = validatePersonName(name ? name.value : "");
   const emailValid = email ? validateEmail(email.value) : true;
@@ -755,6 +862,11 @@ async function handleProfileSave(event) {
   }
 
   const availabilityValid = availability && ["Available", "Busy", "Offline"].includes(availability.value);
+  const selectedRateType = rateSelect?.value || "none";
+  const rawRateAmount = ["visit_fee", "starting_at"].includes(selectedRateType)
+    ? (rateAmountInput?.value ?? "").trim()
+    : null;
+  const rateCheck = validateStartingRate(selectedRateType, rawRateAmount);
 
   setEditError(name, nameValid ? "" : getSafeErrorMessage("invalidName"), document.getElementById("editWorkerNameError"));
   if (email) setEditError(email, emailValid ? "" : getSafeErrorMessage("invalidEmail"), document.getElementById("editWorkerEmailError"));
@@ -763,8 +875,14 @@ async function handleProfileSave(event) {
   setEditError(district, districtValid ? "" : "Choose a valid district.", document.getElementById("editWorkerDistrictError"));
   setEditError(expSelect, experienceValid ? "" : "Choose your experience or enter custom years (1–70).", document.getElementById("editWorkerExperienceError"));
   setEditError(availability, availabilityValid ? "" : "Choose an availability option.", document.getElementById("editWorkerAvailabilityError"));
+  if (rateError && (rateSelect || rateAmountInput)) {
+    const rateFieldEl = ["visit_fee", "starting_at"].includes(selectedRateType) && rateAmountInput
+      ? rateAmountInput
+      : rateSelect;
+    setEditError(rateFieldEl, rateCheck.valid ? "" : rateCheck.error, rateError);
+  }
 
-  if (!nameValid || !emailValid || !phoneValid || !serviceValid || !districtValid || !experienceValid || !availabilityValid) {
+  if (!nameValid || !emailValid || !phoneValid || !serviceValid || !districtValid || !experienceValid || !availabilityValid || !rateCheck.valid) {
     recordSecurityEvent("VALIDATION_FAILURE", "worker");
     if (!nameValid && /[<>]/.test(name?.value || "")) recordSecurityEvent("SUSPICIOUS_INPUT", "worker");
     document.querySelector("#workerProfileEditForm [aria-invalid='true']")?.focus();
@@ -853,14 +971,20 @@ async function handleProfileSave(event) {
 
           // 2. workers/{uid}: public details ONLY (NO phone, NO email! Preserves isVerified and status)
           const workerDocRef = firestoreMethods.doc(db, "workers", user.id);
+          const clearRateVal = typeof firestoreMethods.deleteField === "function"
+            ? firestoreMethods.deleteField()
+            : null;
           await firestoreMethods.updateDoc(workerDocRef, {
             name: trimmedName,
             service: selectedService,
             district: selectedDistrict,
             experience: selectedExperience,
             availability: selectedAvailability,
+            startingRateType: rateCheck.type,
+            startingRateAmount: rateCheck.amount !== null ? rateCheck.amount : clearRateVal,
             updatedAt: new Date().toISOString()
           });
+          invalidatePublicWorkersCache();
         }
       } catch (firestoreErr) {
         console.warn("[JKFixHub Worker Dashboard] Firestore update error:", firestoreErr?.message || firestoreErr);
@@ -883,7 +1007,9 @@ async function handleProfileSave(event) {
     service: selectedService,
     district: selectedDistrict,
     experience: selectedExperience,
-    availability: selectedAvailability
+    availability: selectedAvailability,
+    startingRateType: rateCheck.type,
+    startingRateAmount: rateCheck.amount
   };
   setCurrentUser(updatedUser);
   saveApplicationProfile(user?.id || worker.id, {
@@ -897,7 +1023,9 @@ async function handleProfileSave(event) {
     service: selectedService,
     district: selectedDistrict,
     experience: selectedExperience,
-    availability: selectedAvailability
+    availability: selectedAvailability,
+    startingRateType: rateCheck.type,
+    startingRateAmount: rateCheck.amount
   };
 
   try {
@@ -908,8 +1036,18 @@ async function handleProfileSave(event) {
       experience: selectedExperience,
       availability: selectedAvailability
     });
-    if (res) updatedWorker = res;
+    if (res) {
+      updatedWorker = {
+        ...res,
+        startingRateType: rateCheck.type,
+        startingRateAmount: rateCheck.amount
+      };
+    }
   } catch (_) {}
+
+  if (isWorkerOfficiallyVerified(updatedUser) && updatedUser.status === "active") {
+    upsertDiscoveredWorker(updatedWorker);
+  }
 
   recordSecurityEvent("PROFILE_UPDATED", "worker");
   closeModal("workerProfileEditModal");
@@ -1015,6 +1153,27 @@ export function initializeWorkerDashboard({ showToast } = {}) {
         editCustomExpUnit.textContent = raw === 1 ? "year" : "years";
       }
       if (editExpError) setEditError(editExpSelect, "", editExpError);
+    });
+  }
+
+  const editRateSelect = document.getElementById("editWorkerStartingRateType");
+  const editRateWrap = document.getElementById("editWorkerStartingRateAmountWrap");
+  const editRateInput = document.getElementById("editWorkerStartingRateAmount");
+  const editRateErr = document.getElementById("editWorkerStartingRateError");
+  if (editRateSelect && editRateWrap) {
+    editRateSelect.addEventListener("change", () => {
+      const needsAmount = ["visit_fee", "starting_at"].includes(editRateSelect.value);
+      editRateWrap.hidden = !needsAmount;
+      if (editRateInput) {
+        editRateInput.max = editRateSelect.value === "visit_fee" ? "5000" : "50000";
+        if (!needsAmount) editRateInput.value = "";
+      }
+      if (editRateErr) setEditError(editRateSelect, "", editRateErr);
+    });
+  }
+  if (editRateInput && editRateErr) {
+    editRateInput.addEventListener("input", () => {
+      setEditError(editRateInput, "", editRateErr);
     });
   }
 
@@ -1137,6 +1296,34 @@ export function initializeWorkerDashboard({ showToast } = {}) {
 
     if (target.closest("#authLogoutFromDashboard, #backToAccount")) {
       stopWorkerDashboardSubscription();
+    }
+
+    const shareCopyBtn = target.closest("#workerShareCopyBtn");
+    if (shareCopyBtn) {
+      const worker = getActiveWorker();
+      const workerUid = worker?.workerUid || worker?.uid || worker?.id;
+      const isPending = shareCopyBtn.dataset.workerSharePending === "true";
+      const feedbackEl = document.getElementById("workerDashboardFeedback");
+      if (workerUid) {
+        copyWorkerProfileLink(workerUid, {
+          showToast: notifyToast,
+          feedbackEl,
+          copiedMessage: isPending
+            ? "Reserved link copied — becomes public after verification."
+            : "Profile link copied!"
+        });
+      }
+      return;
+    }
+
+    const shareNativeBtn = target.closest("#workerShareNativeBtn");
+    if (shareNativeBtn && !shareNativeBtn.disabled) {
+      const worker = getActiveWorker();
+      const feedbackEl = document.getElementById("workerDashboardFeedback");
+      if (worker) {
+        shareWorkerProfile(worker, { showToast: notifyToast, feedbackEl });
+      }
+      return;
     }
 
     const workerActionButton = target.closest("[data-worker-action]");

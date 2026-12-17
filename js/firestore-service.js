@@ -34,6 +34,7 @@ import {
 } from "./membership-schema.js";
 import { setCachedBadgeStatus, clearCachedBadgeStatus } from "./badges.js";
 import { isActiveJobStatus, normalizeIndianPhone } from "./contact-handoff.js";
+import { isValidWorkerShareUid, normalizeStartingRateFields } from "./worker-share.js";
 
 function resolveFirestoreReviewType(r) {
   if (!r || typeof r !== "object") return "verified_work";
@@ -2507,6 +2508,68 @@ export function invalidatePublicWorkersCache() {
   publicWorkersInFlight = null;
 }
 
+function sanitizePublicWorkerRecord(docId, data) {
+  if (!docId || !data || typeof data !== "object" || Array.isArray(data)) return null;
+
+  // Approval gating: strictly active AND officially verified (blocks stale isVerified:true if workerVerification is Revoked/Rejected)
+  if (!isWorkerOfficiallyVerified(data) || data.status !== "active") return null;
+
+  // Malformed profile checks: must have valid string name, service, and district
+  if (typeof data.name !== "string" || !data.name.trim()) return null;
+  if (typeof data.service !== "string" || !data.service.trim()) return null;
+  if (typeof data.district !== "string" || !data.district.trim()) return null;
+
+  const name = data.name.trim();
+  const service = data.service.trim();
+  const district = data.district.trim();
+  const initials = typeof data.initials === "string" && data.initials.trim()
+    ? data.initials.trim()
+    : name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "SP";
+  const experience = typeof data.experience === "string" && data.experience.trim() ? data.experience.trim() : "Experienced";
+  const availability = typeof data.availability === "string" && data.availability.trim() ? data.availability.trim() : "Available";
+  const storedVwCount = typeof data.verifiedWorkCount === "number"
+    ? data.verifiedWorkCount
+    : (typeof data.reviewCount === "number" && data.reviewCount > 0 ? data.reviewCount : 0);
+  const storedUvCount = typeof data.unverifiedCount === "number" && data.unverifiedCount > 0 ? data.unverifiedCount : 0;
+  const parsedStoredRating = Number(data.verifiedWorkAverage ?? data.rating);
+  const hasValidStoredRating = storedVwCount > 0 && !Number.isNaN(parsedStoredRating) && parsedStoredRating >= 1 && parsedStoredRating <= 5;
+  const rating = hasValidStoredRating ? Math.round(parsedStoredRating * 10) / 10 : null;
+  const reviewCount = hasValidStoredRating ? storedVwCount : 0;
+  const isVerified = isWorkerOfficiallyVerified(data);
+  const status = "active";
+  const services = Array.isArray(data.services) && data.services.length
+    ? data.services.join(", ")
+    : service;
+  const about = typeof data.about === "string" && data.about.trim()
+    ? data.about.trim()
+    : `${experience} specialist providing reliable ${service.toLowerCase()} services in ${district}.`;
+  const { startingRateType, startingRateAmount } = normalizeStartingRateFields(data);
+
+  return {
+    id: docId,
+    uid: docId,
+    name,
+    initials,
+    service,
+    services,
+    district,
+    experience,
+    availability,
+    startingRateType,
+    startingRateAmount,
+    rating,
+    reviewCount,
+    verifiedWorkCount: reviewCount,
+    verifiedWorkAverage: rating,
+    unverifiedCount: storedUvCount,
+    ratingDistribution: data.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+    isVerified,
+    status,
+    about,
+    isDemo: false
+  };
+}
+
 async function fetchPublicWorkersUncached() {
   const { db } = await initializeFirestoreClient();
   const methods = await getFirestoreMethods();
@@ -2529,64 +2592,9 @@ async function fetchPublicWorkersUncached() {
   const workers = [];
   snap.forEach((doc) => {
     if (!doc || typeof doc.id !== "string" || !doc.id.trim()) return;
-
     const data = typeof doc.data === "function" ? doc.data() : doc.data;
-    if (!data || typeof data !== "object" || Array.isArray(data)) return;
-
-    // Approval gating: strictly active AND officially verified (blocks stale isVerified:true if workerVerification is Revoked/Rejected)
-    if (!isWorkerOfficiallyVerified(data) || data.status !== "active") return;
-
-    // Malformed profile checks: must have valid string name, service, and district
-    if (typeof data.name !== "string" || !data.name.trim()) return;
-    if (typeof data.service !== "string" || !data.service.trim()) return;
-    if (typeof data.district !== "string" || !data.district.trim()) return;
-
-    const name = data.name.trim();
-    const service = data.service.trim();
-    const district = data.district.trim();
-    const initials = typeof data.initials === "string" && data.initials.trim()
-      ? data.initials.trim()
-      : name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "SP";
-    const experience = typeof data.experience === "string" && data.experience.trim() ? data.experience.trim() : "Experienced";
-    const availability = typeof data.availability === "string" && data.availability.trim() ? data.availability.trim() : "Available";
-    const storedVwCount = typeof data.verifiedWorkCount === "number"
-      ? data.verifiedWorkCount
-      : (typeof data.reviewCount === "number" && data.reviewCount > 0 ? data.reviewCount : 0);
-    const storedUvCount = typeof data.unverifiedCount === "number" && data.unverifiedCount > 0 ? data.unverifiedCount : 0;
-    const parsedStoredRating = Number(data.verifiedWorkAverage ?? data.rating);
-    const hasValidStoredRating = storedVwCount > 0 && !Number.isNaN(parsedStoredRating) && parsedStoredRating >= 1 && parsedStoredRating <= 5;
-    const rating = hasValidStoredRating ? Math.round(parsedStoredRating * 10) / 10 : null;
-    const reviewCount = hasValidStoredRating ? storedVwCount : 0;
-    const isVerified = isWorkerOfficiallyVerified(data);
-    const status = "active";
-    const services = Array.isArray(data.services) && data.services.length
-      ? data.services.join(", ")
-      : service;
-    const about = typeof data.about === "string" && data.about.trim()
-      ? data.about.trim()
-      : `${experience} specialist providing reliable ${service.toLowerCase()} services in ${district}.`;
-
-    workers.push({
-      id: doc.id,
-      uid: doc.id,
-      name,
-      initials,
-      service,
-      services,
-      district,
-      experience,
-      availability,
-      rating,
-      reviewCount,
-      verifiedWorkCount: reviewCount,
-      verifiedWorkAverage: rating,
-      unverifiedCount: storedUvCount,
-      ratingDistribution: data.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
-      isVerified,
-      status,
-      about,
-      isDemo: false
-    });
+    const sanitized = sanitizePublicWorkerRecord(doc.id, data);
+    if (sanitized) workers.push(sanitized);
   });
 
   // Hydrate authoritative genuine ratings directly from published /reviews documents
@@ -2676,6 +2684,72 @@ export async function getPublicWorkers({ throwOnError = false, forceRefresh = fa
     console.warn("[JKFixHub Discovery] Real workers fetch notice:", err?.message || err);
     if (throwOnError) throw err;
     return [];
+  }
+}
+
+/**
+ * Resolves a single public worker profile for ?worker=<uid> deep-linking.
+ * Checks warm in-memory discovery cache first (0 reads), falling back to a single getDoc read.
+ * Returns { status: "found" | "pending_verification" | "not_found" | "invalid" | "error", worker: object|null }.
+ *
+ * @param {string} workerId
+ * @returns {Promise<{ status: string, worker: object|null }>}
+ */
+export async function getPublicWorkerById(workerId) {
+  if (!isValidWorkerShareUid(workerId)) {
+    return { status: "invalid", worker: null };
+  }
+  const cleanId = String(workerId).trim();
+
+  if (cachedPublicWorkers && Date.now() - publicWorkersCachedAt < PUBLIC_WORKERS_CACHE_TTL_MS) {
+    const cachedHit = cachedPublicWorkers.find((w) => String(w.id) === cleanId || String(w.uid) === cleanId);
+    if (cachedHit) {
+      return { status: "found", worker: { ...cachedHit } };
+    }
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.getDoc !== "function") {
+      return { status: "error", worker: null };
+    }
+
+    const docSnap = await methods.getDoc(methods.doc(db, "workers", cleanId));
+    const exists = docSnap && (typeof docSnap.exists === "function" ? docSnap.exists() : docSnap.exists);
+    if (!exists) {
+      return { status: "not_found", worker: null };
+    }
+
+    const data = docSnap.data() || {};
+    if (!isWorkerOfficiallyVerified(data) || data.status !== "active") {
+      return { status: "pending_verification", worker: null };
+    }
+
+    const sanitized = sanitizePublicWorkerRecord(cleanId, data);
+    if (!sanitized) {
+      return { status: "not_found", worker: null };
+    }
+
+    try {
+      const reviewMeta = await getWorkerFirestoreReviewsWithMeta(cleanId);
+      if (reviewMeta?.summary) {
+        sanitized.rating = reviewMeta.summary.rating ?? sanitized.rating;
+        sanitized.reviewCount = reviewMeta.summary.reviewCount ?? sanitized.reviewCount;
+        sanitized.verifiedWorkCount = reviewMeta.summary.verifiedWorkCount ?? sanitized.verifiedWorkCount;
+        sanitized.verifiedWorkAverage = reviewMeta.summary.verifiedWorkAverage ?? sanitized.verifiedWorkAverage;
+        sanitized.unverifiedCount = reviewMeta.summary.unverifiedCount ?? sanitized.unverifiedCount;
+        sanitized.ratingDistribution = reviewMeta.summary.distribution || sanitized.ratingDistribution;
+      }
+    } catch (_) {}
+
+    return { status: "found", worker: sanitized };
+  } catch (err) {
+    if (err?.code === "permission-denied") {
+      return { status: "pending_verification", worker: null };
+    }
+    console.warn("[JKFixHub DeepLink] Worker profile lookup error:", err?.message || err);
+    return { status: "error", worker: null };
   }
 }
 
