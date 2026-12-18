@@ -22,7 +22,12 @@ import { initializePwa } from "./pwa.js";
 import {
   loadPlatformConfig,
   renderPlatformMaintenanceBanner,
+  renderPublicNoticeBanner,
+  fetchPublicAnnouncements,
+  renderPublicAnnouncementsBanner,
+  applyDefaultThemeFromConfig,
   syncPlatformDropdowns,
+  syncSiteContentFromConfig,
   subscribePlatformConfig
 } from "./platform-config.js";
 
@@ -135,12 +140,21 @@ function initializeApp() {
   });
 
   subscribePlatformConfig((cfg) => {
+    renderPublicNoticeBanner(cfg);
     renderPlatformMaintenanceBanner(cfg);
     syncPlatformDropdowns(cfg);
+    syncSiteContentFromConfig(cfg);
   });
   loadPlatformConfig().then((cfg) => {
+    applyDefaultThemeFromConfig(cfg);
+    renderPublicNoticeBanner(cfg);
     renderPlatformMaintenanceBanner(cfg);
     syncPlatformDropdowns(cfg);
+    syncSiteContentFromConfig(cfg);
+  }).catch(() => {});
+
+  fetchPublicAnnouncements().then((items) => {
+    renderPublicAnnouncementsBanner(items);
   }).catch(() => {});
 
   const heroSignInBtn = document.getElementById("heroSignInBtn");

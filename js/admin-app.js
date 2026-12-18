@@ -26,19 +26,29 @@ import {
   getAdminOverviewStats,
   getAdminWorkers,
   updateAdminWorkerStatus,
+  updateAdminWorkerProfile,
+  deleteAdminWorker,
   getAdminCustomers,
   updateAdminCustomerStatus,
+  updateAdminCustomerProfile,
   getAdminRequests,
   updateAdminRequestStatus,
   getAdminReports,
   updateAdminReportStatus,
   getAdminReviews,
   updateAdminReviewStatus,
+  deleteAdminReview,
   getAdminSecurityEvents,
   getAdminAuditLogs,
   getAdminPlatformConfig,
+  getAdminDeletionJobs,
+  updateAdminDeletionJobStatus,
+  getAdminChats,
+  updateAdminChatFreezeStatus,
   invalidateAdminStatsCache
 } from "./firestore-service.js";
+import { validateStartingRate, normalizeStartingRateFields } from "./worker-share.js";
+import { validatePersonName } from "./security.js";
 
 import {
   renderPlatformControlsView,
@@ -97,7 +107,9 @@ const NAV_GROUPS = [
     items: [
       { id: "customer-verification", label: "Customer Verification", icon: "🪪" },
       { id: "verification-badges", label: "Verification & Badges", icon: "🏅" },
-      { id: "reports-moderation", label: "Reports and Moderation", icon: "🛡️" }
+      { id: "reports-moderation", label: "Reports and Moderation", icon: "🛡️" },
+      { id: "chat-moderation", label: "Chat Moderation", icon: "💬" },
+      { id: "deletion-queue", label: "Deletion Requests", icon: "🗑️" }
     ]
   },
   {
@@ -137,7 +149,9 @@ const tabFilterState = {
   reports: { query: "", status: "all" },
   reviews: { query: "", status: "all", rating: "all" },
   security: { query: "", severity: "all" },
-  audit: { query: "", result: "all" }
+  audit: { query: "", result: "all" },
+  deletionQueue: { query: "", status: "all" },
+  chatModeration: { query: "", status: "all" }
 };
 
 // ----------------------------------------------------------------------------
@@ -304,6 +318,108 @@ function showDetailModal({ title, contentNode, isWide = true }) {
   };
 
   confirmBtn.onclick = cleanup;
+  if (closeBtn) closeBtn.onclick = cleanup;
+}
+
+/**
+ * Neutralizes spreadsheet formula injection (=, +, -, @, \t, \r) and escapes CSV cells.
+ */
+export function sanitizeCsvCell(rawValue) {
+  let str = rawValue === null || rawValue === undefined ? "" : String(rawValue);
+  str = str.replace(/\r?\n/g, " ");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Builds a complete CSV payload with UTF-8 BOM + CRLF rows using formula-safe escaping.
+ */
+export function buildCsvString(headers, rows) {
+  const headerLine = headers.map((h) => sanitizeCsvCell(h)).join(",");
+  const dataLines = rows.map((r) => r.map((cell) => sanitizeCsvCell(cell)).join(","));
+  return `\uFEFF${[headerLine, ...dataLines].join("\r\n")}`;
+}
+
+function downloadCsvFile(filename, headers, rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    showToast("No rows available to export.");
+    return;
+  }
+  const csv = buildCsvString(headers, rows);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.hidden = true;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Exported ${rows.length} row(s) to ${filename}`);
+}
+
+/**
+ * Displays a clean form modal reusing #adminActionModal for editing worker or customer details.
+ */
+function showAdminEditModal({ title, fieldsBuilder, onSave }) {
+  const modalBackdrop = document.getElementById("adminActionModal");
+  const modalTitle = document.getElementById("adminModalTitle");
+  const modalBody = document.getElementById("adminModalBody");
+  const confirmBtn = document.getElementById("adminModalConfirm");
+  const cancelBtn = document.getElementById("adminModalCancel");
+  const closeBtn = document.getElementById("adminModalClose");
+  const modalCard = modalBackdrop ? modalBackdrop.querySelector(".admin-modal") : null;
+  if (!modalBackdrop || !modalTitle || !modalBody || !confirmBtn) return;
+
+  if (modalCard) modalCard.classList.add("wide");
+  modalTitle.textContent = title;
+  modalBody.replaceChildren();
+
+  const errEl = document.createElement("div");
+  errEl.className = "admin-edit-form-error";
+  errEl.hidden = true;
+
+  const formContent = fieldsBuilder();
+  modalBody.append(formContent, errEl);
+
+  confirmBtn.textContent = "Save Changes";
+  confirmBtn.disabled = false;
+  if (cancelBtn) cancelBtn.hidden = false;
+  modalBackdrop.hidden = false;
+
+  const cleanup = () => {
+    modalBackdrop.hidden = true;
+    confirmBtn.disabled = false;
+    confirmBtn.onclick = null;
+    if (cancelBtn) cancelBtn.onclick = null;
+    if (closeBtn) closeBtn.onclick = null;
+    if (modalCard) modalCard.classList.remove("wide");
+  };
+
+  confirmBtn.onclick = async () => {
+    errEl.hidden = true;
+    errEl.textContent = "";
+    confirmBtn.disabled = true;
+    try {
+      const result = await onSave();
+      if (result && result.error) {
+        errEl.textContent = result.error;
+        errEl.hidden = false;
+        confirmBtn.disabled = false;
+        return;
+      }
+      cleanup();
+    } catch (err) {
+      errEl.textContent = err?.message || "Failed to save changes.";
+      errEl.hidden = false;
+      confirmBtn.disabled = false;
+    }
+  };
+
+  if (cancelBtn) cancelBtn.onclick = cleanup;
   if (closeBtn) closeBtn.onclick = cleanup;
 }
 
@@ -681,6 +797,12 @@ async function renderActiveView(options = {}) {
       case "security":
       case "audit":
         await renderSecurityAuditView(container, fetchOpts);
+        break;
+      case "chat-moderation":
+        await renderChatModerationView(container, fetchOpts);
+        break;
+      case "deletion-queue":
+        await renderDeletionQueueView(container, fetchOpts);
         break;
       case "settings":
         await renderSettingsView(container);
@@ -1185,10 +1307,17 @@ async function renderWorkersView(container, options = {}) {
   resetBtn.className = "admin-btn-subtle";
   resetBtn.textContent = "Reset";
 
+  const exportWorkersBtn = document.createElement("button");
+  exportWorkersBtn.type = "button";
+  exportWorkersBtn.id = "adminExportWorkersCsvBtn";
+  exportWorkersBtn.className = "admin-btn-subtle";
+  exportWorkersBtn.textContent = "Export CSV";
+
   filtersBox.appendChild(verSelect);
   filtersBox.appendChild(stSelect);
   filtersBox.appendChild(distSelect);
   filtersBox.appendChild(resetBtn);
+  filtersBox.appendChild(exportWorkersBtn);
 
   toolbar.appendChild(searchBox);
   toolbar.appendChild(filtersBox);
@@ -1199,16 +1328,13 @@ async function renderWorkersView(container, options = {}) {
   tableWrap.className = "admin-table-container";
   container.appendChild(tableWrap);
 
-  const renderTable = () => {
-    tableWrap.replaceChildren();
-
+  const getFilteredWorkers = () => {
     const q = (tabFilterState.workers.query || "").toLowerCase().trim();
     const vFilter = tabFilterState.workers.verification;
     const sFilter = tabFilterState.workers.status;
     const dFilter = tabFilterState.workers.district;
 
-    const filtered = workers.filter((w) => {
-      // Query filter
+    return workers.filter((w) => {
       if (q) {
         const idMatch = String(w.id || "").toLowerCase().includes(q);
         const nameMatch = String(w.name || "").toLowerCase().includes(q);
@@ -1216,17 +1342,39 @@ async function renderWorkersView(container, options = {}) {
         const distMatch = String(w.district || "").toLowerCase().includes(q);
         if (!idMatch && !nameMatch && !serviceMatch && !distMatch) return false;
       }
-      // Verification (canonical fail-closed check against stale isVerified)
       const wVer = isWorkerOfficiallyVerified(w);
       if (vFilter === "verified" && !wVer) return false;
       if (vFilter === "pending" && wVer) return false;
-      // Status
       if (sFilter !== "all" && String(w.status || "").toLowerCase() !== sFilter.toLowerCase()) return false;
-      // District
       if (dFilter !== "all" && String(w.district || "").toLowerCase() !== dFilter.toLowerCase()) return false;
-
       return true;
     });
+  };
+
+  exportWorkersBtn.addEventListener("click", () => {
+    const list = getFilteredWorkers();
+    downloadCsvFile(
+      `jkfixhub-workers-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Worker ID", "Name", "Service", "District", "Experience", "Account Status", "Verified", "Starting Rate Type", "Starting Rate Amount", "Joined Date"],
+      list.map((w) => [
+        w.id || "",
+        w.name || "",
+        w.service || "",
+        w.district || "",
+        w.experience || "",
+        w.status || "",
+        isWorkerOfficiallyVerified(w) ? "Verified" : "Unverified",
+        w.startingRateType || "none",
+        w.startingRateAmount ?? "",
+        w.createdAt || ""
+      ])
+    );
+  });
+
+  const renderTable = () => {
+    tableWrap.replaceChildren();
+
+    const filtered = getFilteredWorkers();
 
     if (filtered.length === 0) {
       const empty = document.createElement("div");
@@ -1628,6 +1776,159 @@ async function renderWorkersView(container, options = {}) {
         actionsBox.appendChild(reopenBtn);
       }
 
+      const editWorkerBtn = document.createElement("button");
+      editWorkerBtn.type = "button";
+      editWorkerBtn.className = "admin-table-btn";
+      editWorkerBtn.textContent = "Edit";
+      editWorkerBtn.onclick = async () => {
+        const cfg = await getAdminPlatformConfig().catch(() => null);
+        const svcList = (cfg?.services || CORE_CATEGORIES.map((name) => ({ name, enabled: true }))).filter((s) => s.enabled !== false);
+        const distList = (cfg?.districts || JK_DISTRICTS.map((name) => ({ name, enabled: true }))).filter((d) => d.enabled !== false);
+        const rateNorm = normalizeStartingRateFields(w);
+
+        let nameEl; let svcEl; let distEl; let expEl; let rateTypeEl; let rateAmtEl;
+        showAdminEditModal({
+          title: `Edit Worker: ${w.name || w.id}`,
+          fieldsBuilder: () => {
+            const gridEl = document.createElement("div");
+            gridEl.className = "admin-edit-form-grid";
+
+            const mkField = (id, labelTxt, el, fullSpan = false) => {
+              const grp = document.createElement("div");
+              grp.className = fullSpan ? "admin-form-group full-span" : "admin-form-group";
+              const lbl = document.createElement("label");
+              lbl.htmlFor = id;
+              lbl.textContent = labelTxt;
+              el.id = id;
+              grp.append(lbl, el);
+              gridEl.appendChild(grp);
+            };
+
+            nameEl = document.createElement("input");
+            nameEl.type = "text";
+            nameEl.maxLength = 80;
+            nameEl.value = w.name || "";
+            mkField("adminEditWorkerName", "Full Name", nameEl, true);
+
+            svcEl = document.createElement("select");
+            svcEl.className = "admin-select-input";
+            const svcNames = new Set(svcList.map((s) => s.name));
+            if (w.service && !svcNames.has(w.service)) svcList.unshift({ name: w.service, enabled: true });
+            svcList.forEach((s) => {
+              const o = document.createElement("option");
+              o.value = s.name;
+              o.textContent = s.name;
+              o.selected = s.name === w.service;
+              svcEl.appendChild(o);
+            });
+            mkField("adminEditWorkerService", "Primary Service", svcEl);
+
+            distEl = document.createElement("select");
+            distEl.className = "admin-select-input";
+            const distNames = new Set(distList.map((d) => d.name));
+            if (w.district && !distNames.has(w.district)) distList.unshift({ name: w.district, enabled: true });
+            distList.forEach((d) => {
+              const o = document.createElement("option");
+              o.value = d.name;
+              o.textContent = d.name;
+              o.selected = d.name === w.district;
+              distEl.appendChild(o);
+            });
+            mkField("adminEditWorkerDistrict", "District", distEl);
+
+            expEl = document.createElement("input");
+            expEl.type = "text";
+            expEl.maxLength = 60;
+            expEl.value = w.experience || "1 year";
+            mkField("adminEditWorkerExperience", "Experience", expEl);
+
+            rateTypeEl = document.createElement("select");
+            rateTypeEl.className = "admin-select-input";
+            [
+              { val: "none", label: "Quote on chat (None)" },
+              { val: "free_estimate", label: "Free estimate" },
+              { val: "visit_fee", label: "Visit fee (₹1–5,000)" },
+              { val: "starting_at", label: "Starts at (₹1–50,000)" }
+            ].forEach((r) => {
+              const o = document.createElement("option");
+              o.value = r.val;
+              o.textContent = r.label;
+              o.selected = r.val === rateNorm.startingRateType;
+              rateTypeEl.appendChild(o);
+            });
+            mkField("adminEditWorkerRateType", "Starting Rate Mode", rateTypeEl);
+
+            rateAmtEl = document.createElement("input");
+            rateAmtEl.type = "number";
+            rateAmtEl.min = "1";
+            rateAmtEl.step = "1";
+            rateAmtEl.value = rateNorm.startingRateAmount !== null ? String(rateNorm.startingRateAmount) : "";
+            const syncRateAmtState = () => {
+              const needsAmt = rateTypeEl.value === "visit_fee" || rateTypeEl.value === "starting_at";
+              rateAmtEl.disabled = !needsAmt;
+              if (!needsAmt) rateAmtEl.value = "";
+            };
+            syncRateAmtState();
+            rateTypeEl.addEventListener("change", syncRateAmtState);
+            mkField("adminEditWorkerRateAmount", "Amount (₹)", rateAmtEl);
+
+            return gridEl;
+          },
+          onSave: async () => {
+            const trimmedName = nameEl.value.trim();
+            if (!validatePersonName(trimmedName)) {
+              return { error: "Enter a valid worker name (2–80 characters)." };
+            }
+            const rateCheck = validateStartingRate(rateTypeEl.value, rateAmtEl.value);
+            if (!rateCheck.valid) {
+              return { error: rateCheck.error };
+            }
+            const res = await updateAdminWorkerProfile(
+              w.id,
+              {
+                name: trimmedName,
+                service: svcEl.value,
+                district: distEl.value,
+                experience: expEl.value.trim() || "1 year",
+                startingRateType: rateCheck.type,
+                startingRateAmount: rateCheck.amount
+              },
+              currentAdmin.uid
+            );
+            if (!res.success) return { error: res.error || "Failed to update worker profile." };
+            Object.assign(w, res.profile);
+            showToast(`Updated worker profile for ${w.name}.`);
+            renderTable();
+            return { success: true };
+          }
+        });
+      };
+      actionsBox.appendChild(editWorkerBtn);
+
+      const deleteWorkerBtn = document.createElement("button");
+      deleteWorkerBtn.type = "button";
+      deleteWorkerBtn.className = "admin-table-btn suspend";
+      deleteWorkerBtn.textContent = "Delete";
+      deleteWorkerBtn.onclick = () => {
+        showConfirmModal({
+          title: "Permanently Delete Worker",
+          body: `Permanently delete worker "${w.name || "Unnamed"}" (ID: ${w.id}) and remove their badge/user profile? This cannot be undone.`,
+          confirmText: "Delete Permanently",
+          onConfirm: async () => {
+            const res = await deleteAdminWorker(w.id, currentAdmin.uid, "Deleted by administrator");
+            if (res.success) {
+              const idx = workers.findIndex((item) => item.id === w.id);
+              if (idx >= 0) workers.splice(idx, 1);
+              showToast(`Deleted worker ${w.name || w.id}.`);
+              renderTable();
+            } else {
+              showToast(res.error || "Failed to delete worker.");
+            }
+          }
+        });
+      };
+      actionsBox.appendChild(deleteWorkerBtn);
+
       tdActions.appendChild(actionsBox);
       row.appendChild(tdActions);
       tbody.appendChild(row);
@@ -1757,10 +2058,17 @@ async function renderCustomersView(container, options = {}) {
   resetBtn.className = "admin-btn-subtle";
   resetBtn.textContent = "Reset";
 
+  const exportCustBtn = document.createElement("button");
+  exportCustBtn.type = "button";
+  exportCustBtn.id = "adminExportCustomersCsvBtn";
+  exportCustBtn.className = "admin-btn-subtle";
+  exportCustBtn.textContent = "Export CSV";
+
   filtersBox.appendChild(statusSelect);
   filtersBox.appendChild(verSelect);
   filtersBox.appendChild(distSelect);
   filtersBox.appendChild(resetBtn);
+  filtersBox.appendChild(exportCustBtn);
 
   toolbar.appendChild(searchBox);
   toolbar.appendChild(filtersBox);
@@ -1770,15 +2078,13 @@ async function renderCustomersView(container, options = {}) {
   tableWrap.className = "admin-table-container";
   container.appendChild(tableWrap);
 
-  const renderTable = () => {
-    tableWrap.replaceChildren();
-
+  const getFilteredCustomers = () => {
     const q = (tabFilterState.customers.query || "").toLowerCase().trim();
     const sFilter = tabFilterState.customers.status || "all";
     const vFilter = tabFilterState.customers.verification;
     const dFilter = tabFilterState.customers.district;
 
-    const filtered = customers.filter((c) => {
+    return customers.filter((c) => {
       const accStatus = c.status || "active";
       if (q) {
         const uidMatch = String(c.uid || c.id || "").toLowerCase().includes(q);
@@ -1794,6 +2100,31 @@ async function renderCustomersView(container, options = {}) {
       if (dFilter !== "all" && String(c.district || "").toLowerCase() !== dFilter.toLowerCase()) return false;
       return true;
     });
+  };
+
+  exportCustBtn.addEventListener("click", () => {
+    const list = getFilteredCustomers();
+    downloadCsvFile(
+      `jkfixhub-customers-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Customer UID", "Name", "Email", "Phone", "District", "Locality", "Status", "Email Verified", "Joined Date"],
+      list.map((c) => [
+        c.uid || c.id || "",
+        c.name || "",
+        c.email || "",
+        c.phone || "",
+        c.district || "",
+        c.locality || c.location || "",
+        c.status || "active",
+        c.emailVerified ? "Yes" : "No",
+        c.createdAt || ""
+      ])
+    );
+  });
+
+  const renderTable = () => {
+    tableWrap.replaceChildren();
+
+    const filtered = getFilteredCustomers();
 
     if (filtered.length === 0) {
       const empty = document.createElement("div");
@@ -1990,6 +2321,82 @@ async function renderCustomersView(container, options = {}) {
         actionsBox.appendChild(reactivateBtn);
       }
 
+      const editCustBtn = document.createElement("button");
+      editCustBtn.type = "button";
+      editCustBtn.className = "admin-table-btn";
+      editCustBtn.textContent = "Edit";
+      editCustBtn.onclick = async () => {
+        const cfg = await getAdminPlatformConfig().catch(() => null);
+        const distList = (cfg?.districts || JK_DISTRICTS.map((name) => ({ name, enabled: true }))).filter((d) => d.enabled !== false);
+        let nameEl; let distEl; let locEl;
+        showAdminEditModal({
+          title: `Edit Customer: ${c.name || c.uid || c.id}`,
+          fieldsBuilder: () => {
+            const gridEl = document.createElement("div");
+            gridEl.className = "admin-edit-form-grid";
+            const mkField = (id, labelTxt, el, fullSpan = false) => {
+              const grp = document.createElement("div");
+              grp.className = fullSpan ? "admin-form-group full-span" : "admin-form-group";
+              const lbl = document.createElement("label");
+              lbl.htmlFor = id;
+              lbl.textContent = labelTxt;
+              el.id = id;
+              grp.append(lbl, el);
+              gridEl.appendChild(grp);
+            };
+            nameEl = document.createElement("input");
+            nameEl.type = "text";
+            nameEl.maxLength = 80;
+            nameEl.value = c.name || "";
+            mkField("adminEditCustomerName", "Full Name", nameEl, true);
+
+            distEl = document.createElement("select");
+            distEl.className = "admin-select-input";
+            const emptyOpt = document.createElement("option");
+            emptyOpt.value = "";
+            emptyOpt.textContent = "Select district";
+            distEl.appendChild(emptyOpt);
+            const distNames = new Set(distList.map((d) => d.name));
+            if (c.district && !distNames.has(c.district)) distList.unshift({ name: c.district, enabled: true });
+            distList.forEach((d) => {
+              const o = document.createElement("option");
+              o.value = d.name;
+              o.textContent = d.name;
+              o.selected = d.name === c.district;
+              distEl.appendChild(o);
+            });
+            mkField("adminEditCustomerDistrict", "District", distEl);
+
+            locEl = document.createElement("input");
+            locEl.type = "text";
+            locEl.maxLength = 120;
+            locEl.value = c.locality || c.location || "";
+            locEl.placeholder = "Town / village / locality";
+            mkField("adminEditCustomerLocality", "Locality / Area", locEl);
+
+            return gridEl;
+          },
+          onSave: async () => {
+            const trimmedName = nameEl.value.trim();
+            if (!validatePersonName(trimmedName)) {
+              return { error: "Enter a valid customer name (2–80 characters)." };
+            }
+            const targetUid = c.uid || c.id;
+            const res = await updateAdminCustomerProfile(
+              targetUid,
+              { name: trimmedName, district: distEl.value, locality: locEl.value.trim() },
+              currentAdmin.uid
+            );
+            if (!res.success) return { error: res.error || "Failed to update customer profile." };
+            Object.assign(c, res.profile);
+            showToast(`Updated customer ${c.name}.`);
+            renderTable();
+            return { success: true };
+          }
+        });
+      };
+      actionsBox.appendChild(editCustBtn);
+
       tdActions.appendChild(actionsBox);
       row.appendChild(tdActions);
 
@@ -2095,8 +2502,15 @@ async function renderRequestsView(container, options = {}) {
   resetBtn.className = "admin-btn-subtle";
   resetBtn.textContent = "Reset";
 
+  const exportReqBtn = document.createElement("button");
+  exportReqBtn.type = "button";
+  exportReqBtn.id = "adminExportRequestsCsvBtn";
+  exportReqBtn.className = "admin-btn-subtle";
+  exportReqBtn.textContent = "Export CSV";
+
   filtersBox.appendChild(stSelect);
   filtersBox.appendChild(resetBtn);
+  filtersBox.appendChild(exportReqBtn);
 
   toolbar.appendChild(searchBox);
   toolbar.appendChild(filtersBox);
@@ -2106,13 +2520,11 @@ async function renderRequestsView(container, options = {}) {
   tableWrap.className = "admin-table-container";
   container.appendChild(tableWrap);
 
-  const renderTable = () => {
-    tableWrap.replaceChildren();
-
+  const getFilteredRequests = () => {
     const q = (tabFilterState.requests.query || "").toLowerCase().trim();
     const sFilter = tabFilterState.requests.status;
 
-    const filtered = requests.filter((r) => {
+    return requests.filter((r) => {
       if (q) {
         const idMatch = String(r.id || "").toLowerCase().includes(q);
         const custMatch = String(r.customerName || r.customerId || "").toLowerCase().includes(q);
@@ -2124,6 +2536,30 @@ async function renderRequestsView(container, options = {}) {
       if (sFilter !== "all" && String(r.status || "").toLowerCase() !== sFilter.toLowerCase()) return false;
       return true;
     });
+  };
+
+  exportReqBtn.addEventListener("click", () => {
+    const list = getFilteredRequests();
+    downloadCsvFile(
+      `jkfixhub-requests-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Request ID", "Customer", "Worker", "Service", "District", "Status", "Preferred Time", "Created At"],
+      list.map((r) => [
+        r.id || "",
+        r.customerName || r.customerId || "",
+        r.workerName || r.workerId || "",
+        r.service || "",
+        r.district || "",
+        r.status || "",
+        r.preferredTime || "",
+        r.createdAt || ""
+      ])
+    );
+  });
+
+  const renderTable = () => {
+    tableWrap.replaceChildren();
+
+    const filtered = getFilteredRequests();
 
     if (filtered.length === 0) {
       const empty = document.createElement("div");
@@ -2473,6 +2909,159 @@ async function renderRequestsView(container, options = {}) {
         };
         actionsBox.appendChild(reopenBtn);
       }
+
+      const editWorkerBtn = document.createElement("button");
+      editWorkerBtn.type = "button";
+      editWorkerBtn.className = "admin-table-btn";
+      editWorkerBtn.textContent = "Edit";
+      editWorkerBtn.onclick = async () => {
+        const cfg = await getAdminPlatformConfig().catch(() => null);
+        const svcList = (cfg?.services || CORE_CATEGORIES.map((name) => ({ name, enabled: true }))).filter((s) => s.enabled !== false);
+        const distList = (cfg?.districts || JK_DISTRICTS.map((name) => ({ name, enabled: true }))).filter((d) => d.enabled !== false);
+        const rateNorm = normalizeStartingRateFields(w);
+
+        let nameEl; let svcEl; let distEl; let expEl; let rateTypeEl; let rateAmtEl;
+        showAdminEditModal({
+          title: `Edit Worker: ${w.name || w.id}`,
+          fieldsBuilder: () => {
+            const gridEl = document.createElement("div");
+            gridEl.className = "admin-edit-form-grid";
+
+            const mkField = (id, labelTxt, el, fullSpan = false) => {
+              const grp = document.createElement("div");
+              grp.className = fullSpan ? "admin-form-group full-span" : "admin-form-group";
+              const lbl = document.createElement("label");
+              lbl.htmlFor = id;
+              lbl.textContent = labelTxt;
+              el.id = id;
+              grp.append(lbl, el);
+              gridEl.appendChild(grp);
+            };
+
+            nameEl = document.createElement("input");
+            nameEl.type = "text";
+            nameEl.maxLength = 80;
+            nameEl.value = w.name || "";
+            mkField("adminEditWorkerName", "Full Name", nameEl, true);
+
+            svcEl = document.createElement("select");
+            svcEl.className = "admin-select-input";
+            const svcNames = new Set(svcList.map((s) => s.name));
+            if (w.service && !svcNames.has(w.service)) svcList.unshift({ name: w.service, enabled: true });
+            svcList.forEach((s) => {
+              const o = document.createElement("option");
+              o.value = s.name;
+              o.textContent = s.name;
+              o.selected = s.name === w.service;
+              svcEl.appendChild(o);
+            });
+            mkField("adminEditWorkerService", "Primary Service", svcEl);
+
+            distEl = document.createElement("select");
+            distEl.className = "admin-select-input";
+            const distNames = new Set(distList.map((d) => d.name));
+            if (w.district && !distNames.has(w.district)) distList.unshift({ name: w.district, enabled: true });
+            distList.forEach((d) => {
+              const o = document.createElement("option");
+              o.value = d.name;
+              o.textContent = d.name;
+              o.selected = d.name === w.district;
+              distEl.appendChild(o);
+            });
+            mkField("adminEditWorkerDistrict", "District", distEl);
+
+            expEl = document.createElement("input");
+            expEl.type = "text";
+            expEl.maxLength = 60;
+            expEl.value = w.experience || "1 year";
+            mkField("adminEditWorkerExperience", "Experience", expEl);
+
+            rateTypeEl = document.createElement("select");
+            rateTypeEl.className = "admin-select-input";
+            [
+              { val: "none", label: "Quote on chat (None)" },
+              { val: "free_estimate", label: "Free estimate" },
+              { val: "visit_fee", label: "Visit fee (₹1–5,000)" },
+              { val: "starting_at", label: "Starts at (₹1–50,000)" }
+            ].forEach((r) => {
+              const o = document.createElement("option");
+              o.value = r.val;
+              o.textContent = r.label;
+              o.selected = r.val === rateNorm.startingRateType;
+              rateTypeEl.appendChild(o);
+            });
+            mkField("adminEditWorkerRateType", "Starting Rate Mode", rateTypeEl);
+
+            rateAmtEl = document.createElement("input");
+            rateAmtEl.type = "number";
+            rateAmtEl.min = "1";
+            rateAmtEl.step = "1";
+            rateAmtEl.value = rateNorm.startingRateAmount !== null ? String(rateNorm.startingRateAmount) : "";
+            const syncRateAmtState = () => {
+              const needsAmt = rateTypeEl.value === "visit_fee" || rateTypeEl.value === "starting_at";
+              rateAmtEl.disabled = !needsAmt;
+              if (!needsAmt) rateAmtEl.value = "";
+            };
+            syncRateAmtState();
+            rateTypeEl.addEventListener("change", syncRateAmtState);
+            mkField("adminEditWorkerRateAmount", "Amount (₹)", rateAmtEl);
+
+            return gridEl;
+          },
+          onSave: async () => {
+            const trimmedName = nameEl.value.trim();
+            if (!validatePersonName(trimmedName)) {
+              return { error: "Enter a valid worker name (2–80 characters)." };
+            }
+            const rateCheck = validateStartingRate(rateTypeEl.value, rateAmtEl.value);
+            if (!rateCheck.valid) {
+              return { error: rateCheck.error };
+            }
+            const res = await updateAdminWorkerProfile(
+              w.id,
+              {
+                name: trimmedName,
+                service: svcEl.value,
+                district: distEl.value,
+                experience: expEl.value.trim() || "1 year",
+                startingRateType: rateCheck.type,
+                startingRateAmount: rateCheck.amount
+              },
+              currentAdmin.uid
+            );
+            if (!res.success) return { error: res.error || "Failed to update worker profile." };
+            Object.assign(w, res.profile);
+            showToast(`Updated worker profile for ${w.name}.`);
+            renderTable();
+            return { success: true };
+          }
+        });
+      };
+      actionsBox.appendChild(editWorkerBtn);
+
+      const deleteWorkerBtn = document.createElement("button");
+      deleteWorkerBtn.type = "button";
+      deleteWorkerBtn.className = "admin-table-btn suspend";
+      deleteWorkerBtn.textContent = "Delete";
+      deleteWorkerBtn.onclick = () => {
+        showConfirmModal({
+          title: "Permanently Delete Worker",
+          body: `Permanently delete worker "${w.name || "Unnamed"}" (ID: ${w.id}) and remove their badge/user profile? This cannot be undone.`,
+          confirmText: "Delete Permanently",
+          onConfirm: async () => {
+            const res = await deleteAdminWorker(w.id, currentAdmin.uid, "Deleted by administrator");
+            if (res.success) {
+              const idx = workers.findIndex((item) => item.id === w.id);
+              if (idx >= 0) workers.splice(idx, 1);
+              showToast(`Deleted worker ${w.name || w.id}.`);
+              renderTable();
+            } else {
+              showToast(res.error || "Failed to delete worker.");
+            }
+          }
+        });
+      };
+      actionsBox.appendChild(deleteWorkerBtn);
 
       tdActions.appendChild(actionsBox);
       row.appendChild(tdActions);
@@ -3079,6 +3668,30 @@ async function renderReviewsView(container, options = {}) {
         };
         actionsBox.appendChild(hideBtn);
       }
+
+      const delRevBtn = document.createElement("button");
+      delRevBtn.type = "button";
+      delRevBtn.className = "admin-table-btn suspend";
+      delRevBtn.textContent = "Delete";
+      delRevBtn.onclick = () => {
+        showConfirmModal({
+          title: "Permanently Delete Review",
+          body: `Permanently delete review #${rev.id} by "${rev.customerName || "Customer"}"? Worker rating will be recalculated automatically.`,
+          confirmText: "Delete Permanently",
+          onConfirm: async () => {
+            const res = await deleteAdminReview(rev.id, currentAdmin.uid, "Fake/spam review deleted by administrator");
+            if (res.success) {
+              const idx = reviews.findIndex((item) => item.id === rev.id);
+              if (idx >= 0) reviews.splice(idx, 1);
+              showToast(`Deleted review #${rev.id} & recalculated worker rating.`);
+              renderTable();
+            } else {
+              showToast(res.error || "Failed to delete review.");
+            }
+          }
+        });
+      };
+      actionsBox.appendChild(delRevBtn);
 
       tdActions.appendChild(actionsBox);
       row.appendChild(tdActions);
@@ -3836,6 +4449,433 @@ async function renderAuditLogView(container, options = {}) {
     tabFilterState.audit = { query: "", result: "all" };
     searchInput.value = "";
     resSelect.value = "all";
+    renderTable();
+  });
+
+  renderTable();
+}
+
+// ----------------------------------------------------------------------------
+// 9B. TRUST & SAFETY: Account Deletion Queue (/deletionJobs)
+// ----------------------------------------------------------------------------
+async function renderDeletionQueueView(container, options = {}) {
+  const jobs = await getAdminDeletionJobs({ forceRefresh: Boolean(options?.forceRefresh) });
+  container.replaceChildren();
+
+  const header = document.createElement("div");
+  header.className = "admin-view-header";
+  const titleBox = document.createElement("div");
+  titleBox.className = "admin-view-title";
+  const h2 = document.createElement("h2");
+  h2.textContent = "Account Deletion Requests";
+  const p = document.createElement("p");
+  p.textContent = "Review user account deletion requests, export queue records, and track completion.";
+  titleBox.append(h2, p);
+  header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderDeletionQueueView(container, { forceRefresh: true }));
+  container.appendChild(header);
+
+  const sparkNote = document.createElement("div");
+  sparkNote.className = "admin-spark-note-banner";
+  sparkNote.textContent = "Note: After marking completed, manually remove the Firebase Auth login in Firebase Console (Spark plan limit).";
+  container.appendChild(sparkNote);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "admin-toolbar";
+
+  const searchBox = document.createElement("div");
+  searchBox.className = "admin-toolbar-search";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "admin-search-input";
+  searchInput.placeholder = "Search by UID, email, role, or reason...";
+  searchInput.value = tabFilterState.deletionQueue.query || "";
+  searchBox.appendChild(searchInput);
+
+  const filtersBox = document.createElement("div");
+  filtersBox.className = "admin-toolbar-filters";
+
+  const statusSel = document.createElement("select");
+  statusSel.className = "admin-select-input";
+  [
+    { val: "all", label: "All Statuses" },
+    { val: "pending", label: "Pending" },
+    { val: "in_progress", label: "In Progress" },
+    { val: "completed", label: "Completed" },
+    { val: "rejected", label: "Rejected" }
+  ].forEach((opt) => {
+    const o = document.createElement("option");
+    o.value = opt.val;
+    o.textContent = opt.label;
+    o.selected = tabFilterState.deletionQueue.status === opt.val;
+    statusSel.appendChild(o);
+  });
+
+  const exportBtn = document.createElement("button");
+  exportBtn.type = "button";
+  exportBtn.id = "adminExportDeletionQueueCsvBtn";
+  exportBtn.className = "admin-btn-subtle";
+  exportBtn.textContent = "Export CSV";
+
+  const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.className = "admin-btn-subtle";
+  resetBtn.textContent = "Reset";
+
+  filtersBox.append(statusSel, exportBtn, resetBtn);
+  toolbar.append(searchBox, filtersBox);
+  container.appendChild(toolbar);
+
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "admin-table-container";
+  container.appendChild(tableWrap);
+
+  const getFiltered = () => {
+    const q = (tabFilterState.deletionQueue.query || "").trim().toLowerCase();
+    const st = tabFilterState.deletionQueue.status || "all";
+    return jobs.filter((job) => {
+      const status = String(job.status || job.state || "pending").toLowerCase();
+      if (st !== "all" && status !== st) return false;
+      if (!q) return true;
+      return (
+        String(job.id || "").toLowerCase().includes(q) ||
+        String(job.uid || "").toLowerCase().includes(q) ||
+        String(job.email || "").toLowerCase().includes(q) ||
+        String(job.role || "").toLowerCase().includes(q) ||
+        String(job.reason || "").toLowerCase().includes(q) ||
+        String(job.adminNote || "").toLowerCase().includes(q)
+      );
+    });
+  };
+
+  exportBtn.addEventListener("click", () => {
+    const rows = getFiltered().map((job) => [
+      job.id || job.uid || "",
+      job.email || "",
+      job.role || "",
+      job.status || job.state || "pending",
+      formatDateTime(job.requestedAt || job.createdAt),
+      formatDateTime(job.resolvedAt, ""),
+      job.adminNote || ""
+    ]);
+    downloadCsvFile(
+      `jkfixhub-deletion-queue-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Job / UID", "Email", "Role", "Status", "Requested At", "Resolved At", "Admin Note"],
+      rows
+    );
+  });
+
+  const renderTable = () => {
+    tableWrap.replaceChildren();
+    const filtered = getFiltered();
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "admin-empty-state";
+      const ep = document.createElement("p");
+      ep.textContent = "No account deletion requests match the current filter.";
+      empty.appendChild(ep);
+      tableWrap.appendChild(empty);
+      return;
+    }
+
+    const table = document.createElement("table");
+    table.className = "admin-table";
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    ["Job / UID", "User", "Status", "Requested", "Staff Note", "Actions"].forEach((txt) => {
+      const th = document.createElement("th");
+      th.textContent = txt;
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const job of filtered) {
+      const row = document.createElement("tr");
+      const status = String(job.status || job.state || "pending").toLowerCase();
+
+      const tdId = document.createElement("td");
+      tdId.textContent = job.id || job.uid || "—";
+      row.appendChild(tdId);
+
+      const tdUser = document.createElement("td");
+      tdUser.textContent = [job.email || "No email", job.role ? `(${job.role})` : ""].filter(Boolean).join(" ");
+      row.appendChild(tdUser);
+
+      const tdStat = document.createElement("td");
+      const tone = status === "completed" ? "active" : status === "rejected" ? "suspended" : "pending";
+      const pill = document.createElement("span");
+      pill.className = `admin-status-pill ${tone}`;
+      pill.textContent = status.replace("_", " ");
+      tdStat.appendChild(pill);
+      row.appendChild(tdStat);
+
+      const tdReq = document.createElement("td");
+      tdReq.textContent = formatDateTime(job.requestedAt || job.createdAt);
+      row.appendChild(tdReq);
+
+      const tdNote = document.createElement("td");
+      tdNote.textContent = job.adminNote || "—";
+      row.appendChild(tdNote);
+
+      const tdAct = document.createElement("td");
+      const btnBar = document.createElement("div");
+      btnBar.className = "admin-table-actions";
+
+      const transitionAction = (nextStatus, label, cls) => {
+        if (status === nextStatus) return;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `admin-table-btn ${cls}`;
+        btn.textContent = label;
+        btn.onclick = () => {
+          showReasonConfirmModal({
+            title: `${label}: ${job.id}`,
+            description: nextStatus === "completed"
+              ? "Mark this deletion request completed after scrubbing data. Remember to remove the Firebase Auth account manually in Firebase Console."
+              : `Update deletion request status to "${nextStatus.replace("_", " ")}".`,
+            reasonLabel: "Staff Note (optional)",
+            placeholder: "e.g., Auth UID removed in Firebase Console",
+            required: false,
+            confirmText: label,
+            onConfirm: async (note) => {
+              const res = await updateAdminDeletionJobStatus(job.id, nextStatus, currentAdmin.uid, note);
+              if (res.success) {
+                job.status = nextStatus;
+                job.adminNote = note || job.adminNote || "";
+                showToast(`Deletion request marked ${nextStatus.replace("_", " ")}.`);
+                renderTable();
+              } else {
+                showToast(res.error || "Failed to update deletion request.");
+              }
+            }
+          });
+        };
+        btnBar.appendChild(btn);
+      };
+
+      transitionAction("in_progress", "In Progress", "");
+      transitionAction("completed", "Mark Completed", "approve");
+      transitionAction("rejected", "Reject", "suspend");
+
+      tdAct.appendChild(btnBar);
+      row.appendChild(tdAct);
+      tbody.appendChild(row);
+    }
+
+    table.appendChild(tbody);
+    applyResponsiveTableLabels(table);
+    tableWrap.appendChild(table);
+  };
+
+  searchInput.addEventListener("input", (e) => {
+    tabFilterState.deletionQueue.query = e.target.value;
+    renderTable();
+  });
+  statusSel.addEventListener("change", (e) => {
+    tabFilterState.deletionQueue.status = e.target.value;
+    renderTable();
+  });
+  resetBtn.addEventListener("click", () => {
+    tabFilterState.deletionQueue = { query: "", status: "all" };
+    searchInput.value = "";
+    statusSel.value = "all";
+    renderTable();
+  });
+
+  renderTable();
+}
+
+// ----------------------------------------------------------------------------
+// 9C. TRUST & SAFETY: Chat Moderation (/chats)
+// ----------------------------------------------------------------------------
+async function renderChatModerationView(container, options = {}) {
+  const chats = await getAdminChats({ forceRefresh: Boolean(options?.forceRefresh) });
+  container.replaceChildren();
+
+  const header = document.createElement("div");
+  header.className = "admin-view-header";
+  const titleBox = document.createElement("div");
+  titleBox.className = "admin-view-title";
+  const h2 = document.createElement("h2");
+  h2.textContent = "Chat Room Moderation";
+  const p = document.createElement("p");
+  p.textContent = "Inspect latest 50 chat rooms and freeze/unfreeze abusive threads without deleting history.";
+  titleBox.append(h2, p);
+  header.appendChild(titleBox);
+  appendAdminRefreshAction(header, () => renderChatModerationView(container, { forceRefresh: true }));
+  container.appendChild(header);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "admin-toolbar";
+
+  const searchBox = document.createElement("div");
+  searchBox.className = "admin-toolbar-search";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "admin-search-input";
+  searchInput.placeholder = "Search by Chat ID, participant UID, or last message...";
+  searchInput.value = tabFilterState.chatModeration.query || "";
+  searchBox.appendChild(searchInput);
+
+  const filtersBox = document.createElement("div");
+  filtersBox.className = "admin-toolbar-filters";
+
+  const statusSel = document.createElement("select");
+  statusSel.className = "admin-select-input";
+  [
+    { val: "all", label: "All Chat Rooms" },
+    { val: "active", label: "Active Only" },
+    { val: "frozen", label: "Frozen Only" }
+  ].forEach((opt) => {
+    const o = document.createElement("option");
+    o.value = opt.val;
+    o.textContent = opt.label;
+    o.selected = tabFilterState.chatModeration.status === opt.val;
+    statusSel.appendChild(o);
+  });
+
+  const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.className = "admin-btn-subtle";
+  resetBtn.textContent = "Reset";
+
+  filtersBox.append(statusSel, resetBtn);
+  toolbar.append(searchBox, filtersBox);
+  container.appendChild(toolbar);
+
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "admin-table-container";
+  container.appendChild(tableWrap);
+
+  const getFiltered = () => {
+    const q = (tabFilterState.chatModeration.query || "").trim().toLowerCase();
+    const st = tabFilterState.chatModeration.status || "all";
+    return chats.filter((c) => {
+      const frozen = c.isFrozen === true;
+      if (st === "frozen" && !frozen) return false;
+      if (st === "active" && frozen) return false;
+      if (!q) return true;
+      const participants = Array.isArray(c.participants) ? c.participants.join(" ") : "";
+      return (
+        String(c.id || "").toLowerCase().includes(q) ||
+        participants.toLowerCase().includes(q) ||
+        String(c.lastMessage || "").toLowerCase().includes(q) ||
+        String(c.frozenReason || "").toLowerCase().includes(q)
+      );
+    });
+  };
+
+  const renderTable = () => {
+    tableWrap.replaceChildren();
+    const filtered = getFiltered();
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "admin-empty-state";
+      const ep = document.createElement("p");
+      ep.textContent = "No chat rooms match the current filter.";
+      empty.appendChild(ep);
+      tableWrap.appendChild(empty);
+      return;
+    }
+
+    const table = document.createElement("table");
+    table.className = "admin-table";
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    ["Chat / Request ID", "Participants", "Status", "Last Activity", "Moderation Reason", "Actions"].forEach((txt) => {
+      const th = document.createElement("th");
+      th.textContent = txt;
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const chat of filtered) {
+      const row = document.createElement("tr");
+      const frozen = chat.isFrozen === true;
+
+      const tdId = document.createElement("td");
+      tdId.textContent = chat.id || "—";
+      row.appendChild(tdId);
+
+      const tdPart = document.createElement("td");
+      const parts = Array.isArray(chat.participants) ? chat.participants : [];
+      tdPart.textContent = parts.length > 0 ? parts.map((u) => String(u).slice(0, 10)).join(" · ") : "—";
+      row.appendChild(tdPart);
+
+      const tdStat = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = `admin-status-pill ${frozen ? "suspended" : "active"}`;
+      pill.textContent = frozen ? "Frozen" : "Active";
+      tdStat.appendChild(pill);
+      row.appendChild(tdStat);
+
+      const tdActAt = document.createElement("td");
+      tdActAt.textContent = formatDateTime(chat.lastMessageAt || chat.updatedAt || chat.createdAt);
+      row.appendChild(tdActAt);
+
+      const tdReason = document.createElement("td");
+      tdReason.textContent = frozen ? (chat.frozenReason || "Paused by moderator") : "—";
+      row.appendChild(tdReason);
+
+      const tdAct = document.createElement("td");
+      const btnBar = document.createElement("div");
+      btnBar.className = "admin-table-actions";
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = `admin-table-btn ${frozen ? "approve" : "suspend"}`;
+      toggleBtn.textContent = frozen ? "Unfreeze Chat" : "Freeze Chat";
+      toggleBtn.onclick = () => {
+        const shouldFreeze = !frozen;
+        showReasonConfirmModal({
+          title: shouldFreeze ? `Freeze Chat: ${chat.id}` : `Unfreeze Chat: ${chat.id}`,
+          description: shouldFreeze
+            ? "Participants will see a moderation notice and cannot send new messages while frozen."
+            : "Restore messaging permissions for participants in this chat room.",
+          reasonLabel: shouldFreeze ? "Freeze Reason (shown to users)" : "Unfreeze Note (audit log)",
+          placeholder: shouldFreeze ? "e.g., Abusive language under review" : "e.g., Issue resolved after warning",
+          required: shouldFreeze,
+          confirmText: shouldFreeze ? "Freeze Chat" : "Unfreeze Chat",
+          onConfirm: async (reason) => {
+            const res = await updateAdminChatFreezeStatus(chat.id, shouldFreeze, currentAdmin.uid, reason);
+            if (res.success) {
+              chat.isFrozen = shouldFreeze;
+              chat.frozenReason = shouldFreeze ? (reason || "Paused by moderator for safety review.") : "";
+              showToast(shouldFreeze ? `Chat ${chat.id} frozen.` : `Chat ${chat.id} unfrozen.`);
+              renderTable();
+            } else {
+              showToast(res.error || "Failed to update chat moderation status.");
+            }
+          }
+        });
+      };
+      btnBar.appendChild(toggleBtn);
+      tdAct.appendChild(btnBar);
+      row.appendChild(tdAct);
+      tbody.appendChild(row);
+    }
+
+    table.appendChild(tbody);
+    applyResponsiveTableLabels(table);
+    tableWrap.appendChild(table);
+  };
+
+  searchInput.addEventListener("input", (e) => {
+    tabFilterState.chatModeration.query = e.target.value;
+    renderTable();
+  });
+  statusSel.addEventListener("change", (e) => {
+    tabFilterState.chatModeration.status = e.target.value;
+    renderTable();
+  });
+  resetBtn.addEventListener("click", () => {
+    tabFilterState.chatModeration = { query: "", status: "all" };
+    searchInput.value = "";
+    statusSel.value = "all";
     renderTable();
   });
 

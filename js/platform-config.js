@@ -16,8 +16,93 @@ import {
   getFirestoreMethods
 } from "./firebase-config.js";
 import { setTextContent, normalizeService, SERVICE_SYNONYMS } from "./security.js";
+import { THEME_STORAGE_KEY, setTheme } from "./theme.js";
 
 export const NO_EXPIRY_MS = 8640000000000000;
+
+export const DEFAULT_HERO_HEADLINE = "The right help. Right around you.";
+export const DEFAULT_HERO_SUBTITLE = "Find trusted local repair services.";
+export const DEFAULT_HERO_COVERAGE = "📍 Shopian · Srinagar · Anantnag · Pulwama · Baramulla · Jammu & more";
+export const DEFAULT_HERO_CTA_LABEL = "Find a Worker";
+export const DEFAULT_SUPPORT_EMAIL = "jkfixhub@gmail.com";
+export const DEFAULT_SUPPORT_INSTAGRAM_URL = "https://www.instagram.com/jkfixhub/";
+export const DEFAULT_SUPPORT_HELP_NOTE =
+  "Have questions, feedback, or need help with a repair request? Reach out to our Jammu & Kashmir support team.";
+export const DEFAULT_QUICK_SERVICES = Object.freeze([
+  "Electrician",
+  "Washing Machine Repair",
+  "Refrigerator Repair",
+  "Heater Repair",
+  "TV / Electronics Repair",
+  "Plumbing"
+]);
+
+/**
+ * Validates and sanitizes a URL for public notices or support links.
+ * Allows ONLY https:, http:, mailto:, or relative ./ and / paths.
+ */
+export function sanitizeConfigUrl(rawUrl, { allowMailto = false, allowRelative = true } = {}) {
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return "";
+  if (allowRelative && (/^\.\//.test(trimmed) || /^\/[^/]/.test(trimmed) || trimmed.startsWith("#"))) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const proto = parsed.protocol.toLowerCase();
+    if (proto === "https:" || proto === "http:") return parsed.href;
+    if (allowMailto && proto === "mailto:") return trimmed;
+  } catch (_) {}
+  return "";
+}
+
+/**
+ * Normalizes a support email or returns empty string if invalid.
+ */
+export function sanitizeSupportEmail(rawEmail) {
+  if (typeof rawEmail !== "string") return "";
+  const trimmed = rawEmail.trim();
+  if (!trimmed || trimmed.length > 160) return "";
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(trimmed) ? trimmed : "";
+}
+
+/**
+ * Normalizes a support WhatsApp input (10-digit Indian phone or wa.me URL).
+ */
+export function normalizeSupportWhatsapp(rawValue) {
+  if (typeof rawValue !== "string") return { display: "", url: "" };
+  const trimmed = rawValue.trim();
+  if (!trimmed) return { display: "", url: "" };
+
+  const digits = trimmed.replace(/[\s\-().]/g, "");
+  const match = digits.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+  if (match) {
+    const localTen = match[1];
+    return {
+      display: `+91 ${localTen.slice(0, 5)} ${localTen.slice(5)}`,
+      url: `https://wa.me/91${localTen}`
+    };
+  }
+
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === "https:" && (u.hostname === "wa.me" || u.hostname === "api.whatsapp.com")) {
+      const pathDigits = u.pathname.replace(/\D/g, "");
+      const m = pathDigits.match(/^(?:91)?([6-9]\d{9})$/);
+      if (m) {
+        const localTen = m[1];
+        return {
+          display: `+91 ${localTen.slice(0, 5)} ${localTen.slice(5)}`,
+          url: `https://wa.me/91${localTen}`
+        };
+      }
+      return { display: "WhatsApp Helpline", url: u.href };
+    }
+  } catch (_) {}
+
+  return { display: "", url: "" };
+}
 
 /**
  * Expands disabled service names to include all lowercase canonical synonyms
@@ -92,6 +177,28 @@ export function buildDefaultPlatformConfig() {
     workerRegistrationEnabled: true,
     newRequestsEnabled: true,
     newRequestsPauseMessage: "New service requests are temporarily paused while we update operations. Your existing requests remain accessible.",
+    publicBannerEnabled: false,
+    publicBannerMessage: "",
+    publicBannerLinkUrl: "",
+    publicBannerLinkLabel: "Learn more",
+    heroHeadline: DEFAULT_HERO_HEADLINE,
+    heroSubtitle: DEFAULT_HERO_SUBTITLE,
+    heroCoverageText: DEFAULT_HERO_COVERAGE,
+    heroCtaLabel: DEFAULT_HERO_CTA_LABEL,
+    supportEmail: DEFAULT_SUPPORT_EMAIL,
+    supportInstagramUrl: DEFAULT_SUPPORT_INSTAGRAM_URL,
+    supportWhatsapp: "",
+    supportHelpNote: DEFAULT_SUPPORT_HELP_NOTE,
+    bookingCustomerPhoneOptInEnabled: true,
+    workerContactHandoffEnabled: true,
+    reviewsEnabled: true,
+    reportsEnabled: true,
+    defaultTheme: "system",
+    privacyUrl: "",
+    termsUrl: "",
+    deleteAccountUrl: "",
+    defaultLaunchDistrict: "Shopian",
+    quickServices: [...DEFAULT_QUICK_SERVICES],
     services: DEFAULT_SERVICES.map((s) => ({ ...s })),
     disabledServices: [],
     districts: DEFAULT_JK_DISTRICTS.map((name) => ({
@@ -146,6 +253,24 @@ export function normalizePlatformConfig(raw) {
     .filter((d) => d.enabled === false)
     .map((d) => d.name.toLowerCase());
 
+  const validDistrictNames = new Set(districts.filter((d) => d.enabled !== false).map((d) => d.name));
+  const rawLaunchDist = typeof raw.defaultLaunchDistrict === "string" ? raw.defaultLaunchDistrict.trim() : "";
+  const defaultLaunchDistrict = rawLaunchDist && validDistrictNames.has(rawLaunchDist)
+    ? rawLaunchDist
+    : (validDistrictNames.has("Shopian") ? "Shopian" : ([...validDistrictNames][0] || ""));
+
+  const enabledServiceNames = new Set(services.filter((s) => s.enabled !== false).map((s) => s.name));
+  const quickServices = Array.isArray(raw.quickServices)
+    ? raw.quickServices
+        .filter((name) => typeof name === "string" && name.trim() && enabledServiceNames.has(name.trim()))
+        .map((name) => name.trim())
+        .slice(0, 6)
+    : defaults.quickServices.filter((name) => enabledServiceNames.has(name));
+
+  const cleanEmail = sanitizeSupportEmail(raw.supportEmail) || defaults.supportEmail;
+  const cleanInsta = sanitizeConfigUrl(raw.supportInstagramUrl, { allowMailto: false, allowRelative: false }) || defaults.supportInstagramUrl;
+  const cleanWa = normalizeSupportWhatsapp(raw.supportWhatsapp || "");
+
   return {
     maintenanceMode: Boolean(raw.maintenanceMode),
     maintenanceMessage:
@@ -161,6 +286,49 @@ export function normalizePlatformConfig(raw) {
       typeof raw.newRequestsPauseMessage === "string" && raw.newRequestsPauseMessage.trim()
         ? raw.newRequestsPauseMessage.trim()
         : defaults.newRequestsPauseMessage,
+    publicBannerEnabled: Boolean(raw.publicBannerEnabled),
+    publicBannerMessage:
+      typeof raw.publicBannerMessage === "string"
+        ? raw.publicBannerMessage.trim().slice(0, 240)
+        : "",
+    publicBannerLinkUrl: sanitizeConfigUrl(raw.publicBannerLinkUrl || "", { allowMailto: true, allowRelative: true }),
+    publicBannerLinkLabel:
+      typeof raw.publicBannerLinkLabel === "string" && raw.publicBannerLinkLabel.trim()
+        ? raw.publicBannerLinkLabel.trim().slice(0, 40)
+        : defaults.publicBannerLinkLabel,
+    heroHeadline:
+      typeof raw.heroHeadline === "string" && raw.heroHeadline.trim()
+        ? raw.heroHeadline.trim().slice(0, 120)
+        : defaults.heroHeadline,
+    heroSubtitle:
+      typeof raw.heroSubtitle === "string" && raw.heroSubtitle.trim()
+        ? raw.heroSubtitle.trim().slice(0, 180)
+        : defaults.heroSubtitle,
+    heroCoverageText:
+      typeof raw.heroCoverageText === "string" && raw.heroCoverageText.trim()
+        ? raw.heroCoverageText.trim().slice(0, 160)
+        : defaults.heroCoverageText,
+    heroCtaLabel:
+      typeof raw.heroCtaLabel === "string" && raw.heroCtaLabel.trim()
+        ? raw.heroCtaLabel.trim().slice(0, 40)
+        : defaults.heroCtaLabel,
+    supportEmail: cleanEmail,
+    supportInstagramUrl: cleanInsta,
+    supportWhatsapp: cleanWa.display || (cleanWa.url ? raw.supportWhatsapp.trim() : ""),
+    supportHelpNote:
+      typeof raw.supportHelpNote === "string" && raw.supportHelpNote.trim()
+        ? raw.supportHelpNote.trim().slice(0, 320)
+        : defaults.supportHelpNote,
+    bookingCustomerPhoneOptInEnabled: raw.bookingCustomerPhoneOptInEnabled !== false,
+    workerContactHandoffEnabled: raw.workerContactHandoffEnabled !== false,
+    reviewsEnabled: raw.reviewsEnabled !== false,
+    reportsEnabled: raw.reportsEnabled !== false,
+    defaultTheme: ["system", "light", "dark"].includes(raw.defaultTheme) ? raw.defaultTheme : "system",
+    privacyUrl: sanitizeConfigUrl(raw.privacyUrl || "", { allowMailto: false, allowRelative: true }),
+    termsUrl: sanitizeConfigUrl(raw.termsUrl || "", { allowMailto: false, allowRelative: true }),
+    deleteAccountUrl: sanitizeConfigUrl(raw.deleteAccountUrl || "", { allowMailto: false, allowRelative: true }),
+    defaultLaunchDistrict,
+    quickServices,
     services,
     disabledServices,
     districts,
@@ -350,6 +518,112 @@ export function isAnnouncementVisibleToAudience(announcement, audience, nowMs = 
   }
 
   return true;
+}
+
+/**
+ * Pure filter for guest-visible public announcements (visibility == "public" and published/active within window).
+ */
+export function isPublicAnnouncementVisibleToGuest(announcement, nowMs = Date.now()) {
+  if (!announcement || typeof announcement !== "object") return false;
+  if (announcement.visibility !== "public") return false;
+  if (!["published", "active"].includes(announcement.status)) return false;
+
+  if (announcement.publishAtMs && typeof announcement.publishAtMs === "number") {
+    if (nowMs < announcement.publishAtMs) return false;
+  } else if (announcement.publishAt) {
+    const pMs = Date.parse(announcement.publishAt);
+    if (!Number.isNaN(pMs) && nowMs < pMs) return false;
+  }
+
+  if (announcement.expiresAtMs && typeof announcement.expiresAtMs === "number") {
+    if (nowMs >= announcement.expiresAtMs) return false;
+  } else if (announcement.expiresAt) {
+    const eMs = Date.parse(announcement.expiresAt);
+    if (!Number.isNaN(eMs) && nowMs >= eMs) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Loads up to 5 public announcements visible to both guests and signed-in users.
+ */
+export async function fetchPublicAnnouncements() {
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+      return [];
+    }
+
+    const colRef = methods.collection(db, "announcements");
+    let queryRef = colRef;
+    if (typeof methods.query === "function" && typeof methods.where === "function") {
+      const constraints = [
+        methods.where("visibility", "==", "public"),
+        methods.where("status", "in", ["published", "active"])
+      ];
+      if (typeof methods.limit === "function") {
+        constraints.push(methods.limit(5));
+      }
+      queryRef = methods.query(colRef, ...constraints);
+    }
+
+    const snap = await methods.getDocs(queryRef);
+    const items = [];
+    const nowMs = Date.now();
+    if (snap && typeof snap.forEach === "function") {
+      snap.forEach((doc) => {
+        const data = typeof doc.data === "function" ? doc.data() : doc;
+        const entry = { id: doc.id, ...data };
+        if (isPublicAnnouncementVisibleToGuest(entry, nowMs)) {
+          items.push(entry);
+        }
+      });
+    }
+
+    const priorityRank = { urgent: 0, important: 1, normal: 2 };
+    items.sort((a, b) => {
+      const rankDiff = (priorityRank[a.priority] ?? 2) - (priorityRank[b.priority] ?? 2);
+      if (rankDiff !== 0) return rankDiff;
+      const aTime = Date.parse(a.publishAt || a.createdAt || 0) || 0;
+      const bTime = Date.parse(b.publishAt || b.createdAt || 0) || 0;
+      return bTime - aTime;
+    });
+
+    return items.slice(0, 5);
+  } catch (err) {
+    console.warn("[JKFixHub Public Announcements] Notice:", err?.message || err);
+    return [];
+  }
+}
+
+/**
+ * Renders guest-visible public announcements cleanly inside #publicAnnouncementsSection.
+ */
+export function renderPublicAnnouncementsBanner(announcements) {
+  if (typeof document === "undefined") return;
+  const container = document.getElementById("publicAnnouncementsSection");
+  if (!container) return;
+  const nowMs = Date.now();
+  const visible = Array.isArray(announcements)
+    ? announcements.filter((a) => isPublicAnnouncementVisibleToGuest(a, nowMs)).slice(0, 5)
+    : [];
+  renderAnnouncementsIntoContainer(container, visible);
+}
+
+/**
+ * Applies admin defaultTheme ONLY when the visitor has not saved an explicit theme choice.
+ */
+export function applyDefaultThemeFromConfig(config = cachedPlatformConfig) {
+  if (typeof window === "undefined") return;
+  const def = config?.defaultTheme;
+  if (def !== "light" && def !== "dark") return;
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return;
+  } catch (_) {}
+  setTheme(def, false);
 }
 
 /**
@@ -590,6 +864,13 @@ export function syncPlatformDropdowns(config = cachedPlatformConfig) {
 
     if (prevVal && enabledDistricts.some((d) => d.name === prevVal)) {
       sel.value = prevVal;
+    } else if (
+      cfg.id === "districtFilter" &&
+      sel.dataset.userTouched !== "true" &&
+      config?.defaultLaunchDistrict &&
+      enabledDistricts.some((d) => d.name === config.defaultLaunchDistrict)
+    ) {
+      sel.value = config.defaultLaunchDistrict;
     }
   }
 
@@ -649,4 +930,246 @@ export function syncPlatformDropdowns(config = cachedPlatformConfig) {
       badge.remove();
     }
   });
+}
+
+/**
+ * Renders or hides the non-maintenance public top notice banner on index.html.
+ */
+export function renderPublicNoticeBanner(config = cachedPlatformConfig) {
+  if (typeof document === "undefined") return;
+  let banner = document.getElementById("publicNoticeBanner");
+  const enabled = Boolean(config?.publicBannerEnabled && config?.publicBannerMessage);
+
+  if (!enabled) {
+    if (banner) banner.hidden = true;
+    return;
+  }
+
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "publicNoticeBanner";
+    banner.className = "public-notice-banner";
+    banner.setAttribute("role", "region");
+    banner.setAttribute("aria-label", "Platform announcement notice");
+    const header = document.querySelector("header.site-header, header.topbar") || document.body.firstChild;
+    if (header && header.parentNode) {
+      header.parentNode.insertBefore(banner, header.nextSibling);
+    } else {
+      document.body.prepend(banner);
+    }
+  }
+
+  banner.hidden = false;
+  banner.replaceChildren();
+
+  const inner = document.createElement("div");
+  inner.className = "public-notice-inner";
+
+  const pill = document.createElement("span");
+  pill.className = "public-notice-badge";
+  setTextContent(pill, "Notice");
+
+  const textEl = document.createElement("span");
+  textEl.className = "public-notice-text";
+  setTextContent(textEl, config.publicBannerMessage);
+
+  inner.append(pill, textEl);
+
+  const safeHref = sanitizeConfigUrl(config.publicBannerLinkUrl || "", { allowMailto: true, allowRelative: true });
+  if (safeHref) {
+    const link = document.createElement("a");
+    link.className = "public-notice-link";
+    link.href = safeHref;
+    if (/^https?:/i.test(safeHref)) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+    setTextContent(link, config.publicBannerLinkLabel || "Learn more");
+    inner.appendChild(link);
+  }
+
+  banner.appendChild(inner);
+}
+
+function deriveInstagramHandle(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    const seg = u.pathname.replace(/^\/+|\/+$/g, "").split("/")[0];
+    return seg ? `@${seg}` : "@jkfixhub";
+  } catch {
+    return "@jkfixhub";
+  }
+}
+
+/**
+ * Syncs Hero text, Support/Footer links, Feature Switches, and Quick Services from platformConfig/public.
+ */
+export function syncSiteContentFromConfig(config = cachedPlatformConfig) {
+  if (typeof document === "undefined" || !config) return;
+
+  // 1. Hero copy
+  const headlineEl = document.querySelector(".hero-headline");
+  if (headlineEl) {
+    const fullHeadline = config.heroHeadline || DEFAULT_HERO_HEADLINE;
+    const dotSplitIdx = fullHeadline.indexOf(". ");
+    if (dotSplitIdx > 0 && dotSplitIdx < fullHeadline.length - 2) {
+      const firstPart = fullHeadline.slice(0, dotSplitIdx + 1);
+      const restPart = fullHeadline.slice(dotSplitIdx + 2);
+      const accentSpan = document.createElement("span");
+      accentSpan.className = "hero-headline-accent";
+      setTextContent(accentSpan, restPart);
+      headlineEl.replaceChildren(document.createTextNode(`${firstPart} `), accentSpan);
+    } else {
+      setTextContent(headlineEl, fullHeadline);
+    }
+  }
+
+  const subtitleEl = document.querySelector(".brand-hero-tagline");
+  if (subtitleEl) {
+    setTextContent(subtitleEl, config.heroSubtitle || DEFAULT_HERO_SUBTITLE);
+  }
+
+  const coverageEl = document.querySelector(".hero-location-coverage .coverage-badge");
+  if (coverageEl) {
+    setTextContent(coverageEl, config.heroCoverageText || DEFAULT_HERO_COVERAGE);
+  }
+
+  const ctaSpan = document.querySelector(".hero-primary-cta span:first-of-type");
+  if (ctaSpan) {
+    setTextContent(ctaSpan, config.heroCtaLabel || DEFAULT_HERO_CTA_LABEL);
+  }
+
+  // 2. Support modal & Footer links
+  const supportIntro = document.querySelector("#supportModal .modal-intro");
+  if (supportIntro) {
+    setTextContent(supportIntro, config.supportHelpNote || DEFAULT_SUPPORT_HELP_NOTE);
+  }
+
+  const cleanEmail = sanitizeSupportEmail(config.supportEmail) || DEFAULT_SUPPORT_EMAIL;
+  const emailHref = `mailto:${cleanEmail}`;
+  const supportEmailLink = document.querySelector('#supportModal a[href^="mailto:"]');
+  if (supportEmailLink) {
+    supportEmailLink.href = emailHref;
+    const valEl = supportEmailLink.querySelector(".channel-value");
+    if (valEl) setTextContent(valEl, cleanEmail);
+  }
+  const footerEmailLink = document.querySelector(".footer-email-link");
+  if (footerEmailLink) {
+    footerEmailLink.href = emailHref;
+    const spanEl = footerEmailLink.querySelector("span");
+    if (spanEl) setTextContent(spanEl, cleanEmail);
+  }
+
+  const cleanInstaUrl = sanitizeConfigUrl(config.supportInstagramUrl, { allowRelative: false }) || DEFAULT_SUPPORT_INSTAGRAM_URL;
+  const instaHandle = deriveInstagramHandle(cleanInstaUrl);
+  const supportInstaLink = document.querySelector('#supportModal a.support-channel-card[href*="instagram.com"]');
+  if (supportInstaLink) {
+    supportInstaLink.href = cleanInstaUrl;
+    const valEl = supportInstaLink.querySelector(".channel-value");
+    if (valEl) setTextContent(valEl, instaHandle);
+  }
+  const footerInstaLink = document.querySelector(".footer-contact-links .instagram-link");
+  if (footerInstaLink) {
+    footerInstaLink.href = cleanInstaUrl;
+    const spanEl = footerInstaLink.querySelector("span");
+    if (spanEl) setTextContent(spanEl, instaHandle);
+  }
+
+  const waInfo = normalizeSupportWhatsapp(config.supportWhatsapp || "");
+  const supportWaLink = document.getElementById("supportWhatsappCard");
+  if (supportWaLink) {
+    if (waInfo.url) {
+      supportWaLink.hidden = false;
+      supportWaLink.href = waInfo.url;
+      const valEl = document.getElementById("supportWhatsappValue");
+      if (valEl) setTextContent(valEl, waInfo.display || "WhatsApp Helpline");
+    } else {
+      supportWaLink.hidden = true;
+    }
+  }
+  const footerWaLink = document.getElementById("footerWhatsappLink");
+  if (footerWaLink) {
+    if (waInfo.url) {
+      footerWaLink.hidden = false;
+      footerWaLink.href = waInfo.url;
+      const valEl = document.getElementById("footerWhatsappText");
+      if (valEl) setTextContent(valEl, waInfo.display || "WhatsApp Helpline");
+    } else {
+      footerWaLink.hidden = true;
+    }
+  }
+
+  // 3. Live feature switches (booking opt-in & worker contact handoff)
+  const shareGroup = document.querySelector(".request-share-contact-group");
+  if (shareGroup) {
+    const optInEnabled = config.bookingCustomerPhoneOptInEnabled !== false;
+    shareGroup.hidden = !optInEnabled;
+    if (!optInEnabled) {
+      const shareChk = document.getElementById("requestShareContact");
+      const shareWrap = document.getElementById("requestSharedPhoneWrap");
+      if (shareChk) shareChk.checked = false;
+      if (shareWrap) shareWrap.hidden = true;
+    }
+  }
+
+  // 4. Quick Services chips in Search view & Customer Smart Home category visibility
+  const quickServices = Array.isArray(config.quickServices) ? config.quickServices : [];
+  const quickSetLower = new Set(quickServices.map((s) => normalizeService(s).toLowerCase()));
+
+  document.querySelectorAll(".smart-categories-grid .smart-category-card[data-service]").forEach((card) => {
+    const rawSvc = card.getAttribute("data-service") || "";
+    const normSvc = normalizeService(rawSvc).toLowerCase();
+    card.hidden = quickSetLower.size > 0 && !quickSetLower.has(normSvc);
+  });
+
+  const chipsWrap = document.getElementById("searchQuickChips");
+  if (chipsWrap) {
+    chipsWrap.replaceChildren();
+    if (quickServices.length === 0) {
+      chipsWrap.hidden = true;
+    } else {
+      chipsWrap.hidden = false;
+      const label = document.createElement("span");
+      label.className = "search-quick-chips-label";
+      setTextContent(label, "Quick services:");
+      chipsWrap.appendChild(label);
+
+      for (const svcName of quickServices) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "button subtle search-quick-chip";
+        chip.dataset.service = svcName;
+        setTextContent(chip, svcName);
+        chipsWrap.appendChild(chip);
+      }
+    }
+  }
+
+  // 5. Optional Footer Legal Links (only show non-empty sanitized URLs)
+  const legalWrap = document.getElementById("footerLegalLinks");
+  if (legalWrap) {
+    legalWrap.replaceChildren();
+    const legalEntries = [
+      { label: "Privacy Policy", url: sanitizeConfigUrl(config.privacyUrl || "", { allowMailto: false, allowRelative: true }) },
+      { label: "Terms of Service", url: sanitizeConfigUrl(config.termsUrl || "", { allowMailto: false, allowRelative: true }) },
+      { label: "Account Deletion", url: sanitizeConfigUrl(config.deleteAccountUrl || "", { allowMailto: false, allowRelative: true }) }
+    ].filter((e) => Boolean(e.url));
+
+    if (legalEntries.length === 0) {
+      legalWrap.hidden = true;
+    } else {
+      legalWrap.hidden = false;
+      legalEntries.forEach((entry) => {
+        const a = document.createElement("a");
+        a.className = "footer-legal-link";
+        a.href = entry.url;
+        if (/^https?:/i.test(entry.url)) {
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+        }
+        setTextContent(a, entry.label);
+        legalWrap.appendChild(a);
+      });
+    }
+  }
 }

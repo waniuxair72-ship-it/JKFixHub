@@ -26,7 +26,17 @@ import {
 } from "./firestore-service.js";
 import {
   slugifyId,
-  isMaintenanceCurrentlyActive
+  isMaintenanceCurrentlyActive,
+  sanitizeConfigUrl,
+  sanitizeSupportEmail,
+  normalizeSupportWhatsapp,
+  DEFAULT_HERO_HEADLINE,
+  DEFAULT_HERO_SUBTITLE,
+  DEFAULT_HERO_COVERAGE,
+  DEFAULT_HERO_CTA_LABEL,
+  DEFAULT_SUPPORT_EMAIL,
+  DEFAULT_SUPPORT_INSTAGRAM_URL,
+  DEFAULT_SUPPORT_HELP_NOTE
 } from "./platform-config.js";
 
 function toDatetimeLocalValue(isoStr) {
@@ -495,6 +505,651 @@ export async function renderPlatformControlsView(container, ctx) {
   }
   grid.appendChild(availCard);
 
+  // Helper for compact labelled control fields
+  const createInputGroup = (id, labelText, initialValue, { maxLength = 240, placeholder = "", type = "text", textarea = false, rows = 2 } = {}) => {
+    const group = document.createElement("div");
+    group.className = "admin-form-group";
+    const lbl = document.createElement("label");
+    lbl.htmlFor = id;
+    lbl.textContent = labelText;
+    const control = document.createElement(textarea ? "textarea" : "input");
+    control.id = id;
+    if (!textarea) control.type = type;
+    else control.rows = rows;
+    control.maxLength = maxLength;
+    if (placeholder) control.placeholder = placeholder;
+    control.value = initialValue ?? "";
+    group.append(lbl, control);
+    return { group, control };
+  };
+
+  // ------------------------------------------------------------------
+  // E. PUBLIC TOP NOTICE BANNER (NON-MAINTENANCE) CARD
+  // ------------------------------------------------------------------
+  const bannerCard = document.createElement("section");
+  bannerCard.className = "admin-control-card";
+  bannerCard.id = "adminPublicBannerCard";
+  bannerCard.setAttribute("aria-label", "Public Notice Banner Controls");
+
+  const bannerHead = document.createElement("div");
+  bannerHead.className = "admin-control-card-head";
+  const bannerTitleWrap = document.createElement("div");
+  const bannerH3 = document.createElement("h3");
+  bannerH3.textContent = "Public Top Notice Banner";
+  const bannerP = document.createElement("p");
+  bannerP.textContent = "Show a compact non-maintenance announcement bar at the top of the storefront.";
+  bannerTitleWrap.append(bannerH3, bannerP);
+  bannerHead.append(
+    bannerTitleWrap,
+    createStatusPill(config.publicBannerEnabled ? "Visible" : "Hidden", config.publicBannerEnabled ? "enabled" : "disabled")
+  );
+  bannerCard.appendChild(bannerHead);
+
+  const bannerToggleLbl = document.createElement("label");
+  bannerToggleLbl.className = "admin-switch-row";
+  bannerToggleLbl.htmlFor = "ctrlPublicBannerEnabled";
+  const bannerToggleText = document.createElement("span");
+  bannerToggleText.className = "admin-switch-label";
+  const btStrong = document.createElement("strong");
+  btStrong.textContent = "Show Top Notice Banner";
+  const btSub = document.createElement("span");
+  btSub.textContent = "Displays above hero & dashboards without triggering Maintenance Mode.";
+  bannerToggleText.append(btStrong, btSub);
+  const bannerChk = document.createElement("input");
+  bannerChk.type = "checkbox";
+  bannerChk.id = "ctrlPublicBannerEnabled";
+  bannerChk.checked = Boolean(config.publicBannerEnabled);
+  bannerToggleLbl.append(bannerToggleText, bannerChk);
+  bannerCard.appendChild(bannerToggleLbl);
+
+  const { group: bannerMsgGrp, control: bannerMsgInput } = createInputGroup(
+    "ctrlPublicBannerMsg",
+    "Banner Message",
+    config.publicBannerMessage || "",
+    { maxLength: 240, placeholder: "e.g. Shopian pilot now live! Verified technicians responding daily." }
+  );
+  const { group: bannerUrlGrp, control: bannerUrlInput } = createInputGroup(
+    "ctrlPublicBannerLinkUrl",
+    "Optional Link URL (https://, mailto:, or ./relative)",
+    config.publicBannerLinkUrl || "",
+    { maxLength: 260, placeholder: "https://... or #find-worker" }
+  );
+  const { group: bannerLblGrp, control: bannerLblInput } = createInputGroup(
+    "ctrlPublicBannerLinkLabel",
+    "Optional Link Label",
+    config.publicBannerLinkLabel || "Learn more",
+    { maxLength: 40, placeholder: "Learn more" }
+  );
+
+  const bannerActions = document.createElement("div");
+  bannerActions.className = "admin-table-actions";
+  const saveBannerBtn = document.createElement("button");
+  saveBannerBtn.type = "button";
+  saveBannerBtn.id = "ctrlSaveBannerBtn";
+  saveBannerBtn.className = "admin-btn-primary";
+  saveBannerBtn.textContent = "Save Notice Banner";
+  saveBannerBtn.onclick = () => {
+    const enabled = bannerChk.checked;
+    const message = bannerMsgInput.value.trim();
+    const rawUrl = bannerUrlInput.value.trim();
+    const cleanUrl = rawUrl ? sanitizeConfigUrl(rawUrl, { allowMailto: true, allowRelative: true }) : "";
+    if (enabled && !message) {
+      showToast("Enter a banner message before enabling.");
+      return;
+    }
+    if (rawUrl && !cleanUrl) {
+      showToast("Enter a valid https://, mailto:, or relative ./ URL.");
+      return;
+    }
+    const label = bannerLblInput.value.trim() || "Learn more";
+    showConfirmModal({
+      title: "Save Public Notice Banner",
+      body: enabled
+        ? `Display public notice banner: "${message}"?`
+        : "Hide the public notice banner on the storefront?",
+      confirmText: "Save Banner",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          {
+            publicBannerEnabled: enabled,
+            publicBannerMessage: message,
+            publicBannerLinkUrl: cleanUrl,
+            publicBannerLinkLabel: label
+          },
+          currentAdmin.uid,
+          { actionType: "PUBLIC_BANNER_UPDATED", summary: enabled ? "Enabled public top notice banner" : "Updated/hidden public top notice banner" }
+        );
+        if (res.success) {
+          showToast("Public notice banner saved.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to save banner.");
+        }
+      }
+    });
+  };
+  bannerActions.appendChild(saveBannerBtn);
+  bannerCard.append(bannerMsgGrp, bannerUrlGrp, bannerLblGrp, bannerActions);
+  grid.appendChild(bannerCard);
+
+  // ------------------------------------------------------------------
+  // F. HOMEPAGE HERO COPY EDITOR CARD
+  // ------------------------------------------------------------------
+  const heroCard = document.createElement("section");
+  heroCard.className = "admin-control-card";
+  heroCard.id = "adminHeroEditorCard";
+  heroCard.setAttribute("aria-label", "Homepage Hero Text Editor");
+
+  const heroHead = document.createElement("div");
+  heroHead.className = "admin-control-card-head";
+  const heroTitleWrap = document.createElement("div");
+  const heroH3 = document.createElement("h3");
+  heroH3.textContent = "Homepage Hero Text";
+  const heroP = document.createElement("p");
+  heroP.textContent = "Customize storefront headline, subtitle, coverage text, and CTA label.";
+  heroTitleWrap.append(heroH3, heroP);
+  heroHead.appendChild(heroTitleWrap);
+  heroCard.appendChild(heroHead);
+
+  const { group: heroHeadGrp, control: heroHeadInput } = createInputGroup(
+    "ctrlHeroHeadline",
+    "Hero Headline",
+    config.heroHeadline || DEFAULT_HERO_HEADLINE,
+    { maxLength: 120, placeholder: DEFAULT_HERO_HEADLINE }
+  );
+  const { group: heroSubGrp, control: heroSubInput } = createInputGroup(
+    "ctrlHeroSubtitle",
+    "Hero Subtitle",
+    config.heroSubtitle || DEFAULT_HERO_SUBTITLE,
+    { maxLength: 180, placeholder: DEFAULT_HERO_SUBTITLE }
+  );
+  const { group: heroCovGrp, control: heroCovInput } = createInputGroup(
+    "ctrlHeroCoverage",
+    "Coverage Pill Text",
+    config.heroCoverageText || DEFAULT_HERO_COVERAGE,
+    { maxLength: 160, placeholder: DEFAULT_HERO_COVERAGE }
+  );
+  const { group: heroCtaGrp, control: heroCtaInput } = createInputGroup(
+    "ctrlHeroCta",
+    "Primary CTA Button Label",
+    config.heroCtaLabel || DEFAULT_HERO_CTA_LABEL,
+    { maxLength: 40, placeholder: DEFAULT_HERO_CTA_LABEL }
+  );
+
+  const heroActions = document.createElement("div");
+  heroActions.className = "admin-table-actions";
+  const saveHeroBtn = document.createElement("button");
+  saveHeroBtn.type = "button";
+  saveHeroBtn.id = "ctrlSaveHeroBtn";
+  saveHeroBtn.className = "admin-btn-primary";
+  saveHeroBtn.textContent = "Save Hero Copy";
+  saveHeroBtn.onclick = () => {
+    const heroHeadline = heroHeadInput.value.trim() || DEFAULT_HERO_HEADLINE;
+    const heroSubtitle = heroSubInput.value.trim() || DEFAULT_HERO_SUBTITLE;
+    const heroCoverageText = heroCovInput.value.trim() || DEFAULT_HERO_COVERAGE;
+    const heroCtaLabel = heroCtaInput.value.trim() || DEFAULT_HERO_CTA_LABEL;
+    showConfirmModal({
+      title: "Update Homepage Hero Copy",
+      body: "Publish the updated headline, subtitle, coverage text, and CTA label to index.html?",
+      confirmText: "Save Hero Copy",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          { heroHeadline, heroSubtitle, heroCoverageText, heroCtaLabel },
+          currentAdmin.uid,
+          { actionType: "HERO_COPY_UPDATED", summary: "Updated homepage hero copy" }
+        );
+        if (res.success) {
+          showToast("Homepage hero text updated.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to update hero copy.");
+        }
+      }
+    });
+  };
+  heroActions.appendChild(saveHeroBtn);
+  heroCard.append(heroHeadGrp, heroSubGrp, heroCovGrp, heroCtaGrp, heroActions);
+  grid.appendChild(heroCard);
+
+  // ------------------------------------------------------------------
+  // G. SUPPORT & HELPLINE LINKS CARD
+  // ------------------------------------------------------------------
+  const supportCard = document.createElement("section");
+  supportCard.className = "admin-control-card";
+  supportCard.id = "adminSupportEditorCard";
+  supportCard.setAttribute("aria-label", "Support and Helpline Links Editor");
+
+  const supHead = document.createElement("div");
+  supHead.className = "admin-control-card-head";
+  const supTitleWrap = document.createElement("div");
+  const supH3 = document.createElement("h3");
+  supH3.textContent = "Support & Helpline Links";
+  const supP = document.createElement("p");
+  supP.textContent = "Manage support email, Instagram link, optional WhatsApp helpline, and help note.";
+  supTitleWrap.append(supH3, supP);
+  supHead.appendChild(supTitleWrap);
+  supportCard.appendChild(supHead);
+
+  const { group: supEmailGrp, control: supEmailInput } = createInputGroup(
+    "ctrlSupportEmail",
+    "Support Email",
+    config.supportEmail || DEFAULT_SUPPORT_EMAIL,
+    { maxLength: 160, type: "email", placeholder: DEFAULT_SUPPORT_EMAIL }
+  );
+  const { group: supInstaGrp, control: supInstaInput } = createInputGroup(
+    "ctrlSupportInstagram",
+    "Instagram URL",
+    config.supportInstagramUrl || DEFAULT_SUPPORT_INSTAGRAM_URL,
+    { maxLength: 200, placeholder: DEFAULT_SUPPORT_INSTAGRAM_URL }
+  );
+  const { group: supWaGrp, control: supWaInput } = createInputGroup(
+    "ctrlSupportWhatsapp",
+    "WhatsApp Helpline (10-digit mobile or https://wa.me/... — leave blank to hide)",
+    config.supportWhatsapp || "",
+    { maxLength: 160, placeholder: "e.g. 9876543210 or https://wa.me/919876543210" }
+  );
+  const { group: supNoteGrp, control: supNoteInput } = createInputGroup(
+    "ctrlSupportNote",
+    "Support Help Note",
+    config.supportHelpNote || DEFAULT_SUPPORT_HELP_NOTE,
+    { maxLength: 320, textarea: true, rows: 2 }
+  );
+
+  const supActions = document.createElement("div");
+  supActions.className = "admin-table-actions";
+  const saveSupBtn = document.createElement("button");
+  saveSupBtn.type = "button";
+  saveSupBtn.id = "ctrlSaveSupportBtn";
+  saveSupBtn.className = "admin-btn-primary";
+  saveSupBtn.textContent = "Save Support Links";
+  saveSupBtn.onclick = () => {
+    const cleanEmail = sanitizeSupportEmail(supEmailInput.value);
+    if (!cleanEmail) {
+      showToast("Enter a valid support email address.");
+      return;
+    }
+    const cleanInsta = sanitizeConfigUrl(supInstaInput.value, { allowRelative: false });
+    if (!cleanInsta) {
+      showToast("Enter a valid https:// Instagram URL.");
+      return;
+    }
+    const rawWa = supWaInput.value.trim();
+    const waParsed = normalizeSupportWhatsapp(rawWa);
+    if (rawWa && !waParsed.url) {
+      showToast("Enter a valid 10-digit WhatsApp number or https://wa.me/ link.");
+      return;
+    }
+    const helpNote = supNoteInput.value.trim() || DEFAULT_SUPPORT_HELP_NOTE;
+
+    showConfirmModal({
+      title: "Update Support & Helpline Info",
+      body: `Update footer & support modal links (${cleanEmail}${waParsed.url ? ", WhatsApp active" : ""})?`,
+      confirmText: "Save Support Info",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          {
+            supportEmail: cleanEmail,
+            supportInstagramUrl: cleanInsta,
+            supportWhatsapp: waParsed.display || rawWa,
+            supportHelpNote: helpNote
+          },
+          currentAdmin.uid,
+          { actionType: "SUPPORT_LINKS_UPDATED", summary: "Updated support email, social, and helpline details" }
+        );
+        if (res.success) {
+          showToast("Support & helpline links saved.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to save support links.");
+        }
+      }
+    });
+  };
+  supActions.appendChild(saveSupBtn);
+  supportCard.append(supEmailGrp, supInstaGrp, supWaGrp, supNoteGrp, supActions);
+  grid.appendChild(supportCard);
+
+  // ------------------------------------------------------------------
+  // H. LIVE FEATURE SWITCHES CARD (BOOKING OPT-IN & WORKER HANDOFF)
+  // ------------------------------------------------------------------
+  const switchesCard = document.createElement("section");
+  switchesCard.className = "admin-control-card";
+  switchesCard.id = "adminFeatureSwitchesCard";
+  switchesCard.setAttribute("aria-label", "Live Feature Switches");
+
+  const swHead = document.createElement("div");
+  swHead.className = "admin-control-card-head";
+  const swTitleWrap = document.createElement("div");
+  const swH3 = document.createElement("h3");
+  swH3.textContent = "Live Feature Switches";
+  const swP = document.createElement("p");
+  swP.textContent = "Turn optional customer booking phone opt-in or worker direct WhatsApp/call handoff ON/OFF.";
+  swTitleWrap.append(swH3, swP);
+  swHead.appendChild(swTitleWrap);
+  switchesCard.appendChild(swHead);
+
+  const buildSwitchRow = (id, title, subtitle, initialChecked) => {
+    const lbl = document.createElement("label");
+    lbl.className = "admin-switch-row";
+    lbl.htmlFor = id;
+    const textWrap = document.createElement("span");
+    textWrap.className = "admin-switch-label";
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    const subSpan = document.createElement("span");
+    subSpan.textContent = subtitle;
+    textWrap.append(strong, subSpan);
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.id = id;
+    input.checked = Boolean(initialChecked);
+    lbl.append(textWrap, input);
+    return { lbl, input };
+  };
+
+  const { lbl: optInLbl, input: optInChk } = buildSwitchRow(
+    "ctrlFeatureBookingOptIn",
+    "Booking Customer Phone Opt-In",
+    "Show the optional checkbox on new bookings to share phone with accepted worker.",
+    config.bookingCustomerPhoneOptInEnabled !== false
+  );
+  const { lbl: handoffLbl, input: handoffChk } = buildSwitchRow(
+    "ctrlFeatureWorkerHandoff",
+    "Worker WhatsApp & Call Handoff",
+    "Show the in-chat switch & direct WhatsApp/Call handoff buttons on active jobs.",
+    config.workerContactHandoffEnabled !== false
+  );
+  const { lbl: reviewsLbl, input: reviewsChk } = buildSwitchRow(
+    "ctrlFeatureReviewsEnabled",
+    "Customer Reviews (Server Enforced)",
+    "Allow customers to submit and edit service reviews.",
+    config.reviewsEnabled !== false
+  );
+  const { lbl: reportsLbl, input: reportsChk } = buildSwitchRow(
+    "ctrlFeatureReportsEnabled",
+    "Safety Reports (Server Enforced)",
+    "Allow users to submit trust & safety reports on requests or profiles.",
+    config.reportsEnabled !== false
+  );
+
+  const swActions = document.createElement("div");
+  swActions.className = "admin-table-actions";
+  const saveSwitchesBtn = document.createElement("button");
+  saveSwitchesBtn.type = "button";
+  saveSwitchesBtn.id = "ctrlSaveFeatureSwitchesBtn";
+  saveSwitchesBtn.className = "admin-btn-primary";
+  saveSwitchesBtn.textContent = "Save Feature Switches";
+  saveSwitchesBtn.onclick = () => {
+    const bookingCustomerPhoneOptInEnabled = optInChk.checked;
+    const workerContactHandoffEnabled = handoffChk.checked;
+    const reviewsEnabled = reviewsChk.checked;
+    const reportsEnabled = reportsChk.checked;
+    showConfirmModal({
+      title: "Update Live Feature Switches",
+      body: `Apply Booking Phone Opt-In (${bookingCustomerPhoneOptInEnabled ? "ON" : "OFF"}), Worker Handoff (${workerContactHandoffEnabled ? "ON" : "OFF"}), Reviews (${reviewsEnabled ? "ON" : "OFF"}), and Reports (${reportsEnabled ? "ON" : "OFF"})?`,
+      confirmText: "Save Switches",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          {
+            bookingCustomerPhoneOptInEnabled,
+            workerContactHandoffEnabled,
+            reviewsEnabled,
+            reportsEnabled
+          },
+          currentAdmin.uid,
+          {
+            actionType: "FEATURE_SWITCHES_UPDATED",
+            summary: `Booking Opt-In=${bookingCustomerPhoneOptInEnabled}, Worker Handoff=${workerContactHandoffEnabled}, Reviews=${reviewsEnabled}, Reports=${reportsEnabled}`
+          }
+        );
+        if (res.success) {
+          showToast("Live feature switches updated.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to update feature switches.");
+        }
+      }
+    });
+  };
+  swActions.appendChild(saveSwitchesBtn);
+  switchesCard.append(optInLbl, handoffLbl, reviewsLbl, reportsLbl, swActions);
+  grid.appendChild(switchesCard);
+
+  // ------------------------------------------------------------------
+  // I. DEFAULT LAUNCH DISTRICT & QUICK SERVICES CARD
+  // ------------------------------------------------------------------
+  const launchCard = document.createElement("section");
+  launchCard.className = "admin-control-card full-span";
+  launchCard.id = "adminLaunchDistrictCard";
+  launchCard.setAttribute("aria-label", "Default Launch District and Quick Services");
+
+  const lHead = document.createElement("div");
+  lHead.className = "admin-control-card-head";
+  const lTitleWrap = document.createElement("div");
+  const lH3 = document.createElement("h3");
+  lH3.textContent = "Default Launch District & Quick Services";
+  const lP = document.createElement("p");
+  lP.textContent = "Choose the pre-selected search district and up to 6 quick-service chips on the storefront.";
+  lTitleWrap.append(lH3, lP);
+  lHead.appendChild(lTitleWrap);
+  launchCard.appendChild(lHead);
+
+  const distGrp = document.createElement("div");
+  distGrp.className = "admin-form-group";
+  const distLbl = document.createElement("label");
+  distLbl.htmlFor = "ctrlDefaultLaunchDistrict";
+  distLbl.textContent = "Default Pre-Selected District";
+  const distSel = document.createElement("select");
+  distSel.id = "ctrlDefaultLaunchDistrict";
+  distSel.className = "admin-select-input";
+  const enabledDist = config.districts.filter((d) => d.enabled !== false);
+  for (const d of enabledDist) {
+    const opt = document.createElement("option");
+    opt.value = d.name;
+    opt.textContent = d.name;
+    opt.selected = d.name === config.defaultLaunchDistrict;
+    distSel.appendChild(opt);
+  }
+  distGrp.append(distLbl, distSel);
+  launchCard.appendChild(distGrp);
+
+  const qsLabel = document.createElement("div");
+  qsLabel.className = "admin-detail-label";
+  qsLabel.textContent = "Storefront Quick Services (select up to 6)";
+  const qsGrid = document.createElement("div");
+  qsGrid.className = "admin-quick-service-grid";
+  const selectedQuickSet = new Set(Array.isArray(config.quickServices) ? config.quickServices : []);
+  const quickCheckboxes = [];
+  for (const svc of config.services.filter((s) => s.enabled !== false)) {
+    const chipLbl = document.createElement("label");
+    chipLbl.className = "admin-quick-service-chip";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.value = svc.name;
+    chk.checked = selectedQuickSet.has(svc.name);
+    quickCheckboxes.push(chk);
+    const txt = document.createElement("span");
+    txt.textContent = svc.name;
+    chipLbl.append(chk, txt);
+    qsGrid.appendChild(chipLbl);
+  }
+  launchCard.append(qsLabel, qsGrid);
+
+  const launchActions = document.createElement("div");
+  launchActions.className = "admin-table-actions";
+  const saveLaunchBtn = document.createElement("button");
+  saveLaunchBtn.type = "button";
+  saveLaunchBtn.id = "ctrlSaveLaunchBtn";
+  saveLaunchBtn.className = "admin-btn-primary";
+  saveLaunchBtn.textContent = "Save Launch District & Quick Services";
+  saveLaunchBtn.onclick = () => {
+    const defaultLaunchDistrict = distSel.value || "Shopian";
+    const chosenServices = quickCheckboxes.filter((c) => c.checked).map((c) => c.value);
+    if (chosenServices.length > 6) {
+      showToast("Select at most 6 quick services.");
+      return;
+    }
+    showConfirmModal({
+      title: "Update Launch District & Quick Services",
+      body: `Set default district to ${defaultLaunchDistrict} with ${chosenServices.length} quick service chip(s)?`,
+      confirmText: "Save Changes",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          { defaultLaunchDistrict, quickServices: chosenServices },
+          currentAdmin.uid,
+          { actionType: "LAUNCH_DEFAULTS_UPDATED", summary: `Default district=${defaultLaunchDistrict}, quickServices=${chosenServices.length}` }
+        );
+        if (res.success) {
+          showToast("Launch district and quick services saved.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to update launch settings.");
+        }
+      }
+    });
+  };
+  launchActions.appendChild(saveLaunchBtn);
+  launchCard.appendChild(launchActions);
+  grid.appendChild(launchCard);
+
+  // ------------------------------------------------------------------
+  // J. DEFAULT THEME & LEGAL LINKS CARD
+  // ------------------------------------------------------------------
+  const themeLegalCard = document.createElement("section");
+  themeLegalCard.className = "admin-control-card full-span";
+  themeLegalCard.id = "adminThemeLegalCard";
+  themeLegalCard.setAttribute("aria-label", "Default Theme and Legal Links");
+
+  const tlHead = document.createElement("div");
+  tlHead.className = "admin-control-card-head";
+  const tlTitle = document.createElement("h3");
+  tlTitle.textContent = "Default Theme & Legal Footer Links";
+  const tlBadge = createStatusPill(
+    config.defaultTheme && config.defaultTheme !== "system" ? config.defaultTheme.toUpperCase() : "SYSTEM",
+    "info"
+  );
+  tlHead.append(tlTitle, tlBadge);
+  const tlDesc = document.createElement("p");
+  tlDesc.className = "admin-control-card-desc";
+  tlDesc.textContent = "Set first-visit theme (saved user preference always wins) and optional footer legal links.";
+
+  const tlRow1 = document.createElement("div");
+  tlRow1.className = "admin-form-row";
+
+  const themeGrp = document.createElement("div");
+  themeGrp.className = "admin-form-group";
+  const themeLbl = document.createElement("label");
+  themeLbl.htmlFor = "ctrlDefaultThemeSelect";
+  themeLbl.textContent = "Default Storefront Theme";
+  const themeSel = document.createElement("select");
+  themeSel.id = "ctrlDefaultThemeSelect";
+  [
+    { val: "system", label: "System / Default" },
+    { val: "light", label: "Light Mode" },
+    { val: "dark", label: "Dark Mode" }
+  ].forEach((opt) => {
+    const o = document.createElement("option");
+    o.value = opt.val;
+    o.textContent = opt.label;
+    o.selected = (config.defaultTheme || "system") === opt.val;
+    themeSel.appendChild(o);
+  });
+  themeGrp.append(themeLbl, themeSel);
+
+  const privacyGrp = document.createElement("div");
+  privacyGrp.className = "admin-form-group";
+  const privacyLbl = document.createElement("label");
+  privacyLbl.htmlFor = "ctrlPrivacyUrlInput";
+  privacyLbl.textContent = "Privacy Policy URL (Optional)";
+  const privacyIn = document.createElement("input");
+  privacyIn.id = "ctrlPrivacyUrlInput";
+  privacyIn.type = "text";
+  privacyIn.maxLength = 300;
+  privacyIn.placeholder = "https://... or ./privacy.html";
+  privacyIn.value = config.privacyUrl || "";
+  privacyGrp.append(privacyLbl, privacyIn);
+
+  tlRow1.append(themeGrp, privacyGrp);
+
+  const tlRow2 = document.createElement("div");
+  tlRow2.className = "admin-form-row";
+
+  const termsGrp = document.createElement("div");
+  termsGrp.className = "admin-form-group";
+  const termsLbl = document.createElement("label");
+  termsLbl.htmlFor = "ctrlTermsUrlInput";
+  termsLbl.textContent = "Terms of Service URL (Optional)";
+  const termsIn = document.createElement("input");
+  termsIn.id = "ctrlTermsUrlInput";
+  termsIn.type = "text";
+  termsIn.maxLength = 300;
+  termsIn.placeholder = "https://... or ./terms.html";
+  termsIn.value = config.termsUrl || "";
+  termsGrp.append(termsLbl, termsIn);
+
+  const delGrp = document.createElement("div");
+  delGrp.className = "admin-form-group";
+  const delLbl = document.createElement("label");
+  delLbl.htmlFor = "ctrlDeleteAccountUrlInput";
+  delLbl.textContent = "Account Deletion Info URL (Optional)";
+  const delIn = document.createElement("input");
+  delIn.id = "ctrlDeleteAccountUrlInput";
+  delIn.type = "text";
+  delIn.maxLength = 300;
+  delIn.placeholder = "https://... or ./delete-account.html";
+  delIn.value = config.deleteAccountUrl || "";
+  delGrp.append(delLbl, delIn);
+
+  tlRow2.append(termsGrp, delGrp);
+
+  const tlActions = document.createElement("div");
+  tlActions.className = "admin-table-actions";
+  const saveThemeLegalBtn = document.createElement("button");
+  saveThemeLegalBtn.type = "button";
+  saveThemeLegalBtn.id = "ctrlSaveThemeLegalBtn";
+  saveThemeLegalBtn.className = "admin-btn-primary";
+  saveThemeLegalBtn.textContent = "Save Theme & Legal Links";
+  saveThemeLegalBtn.onclick = () => {
+    const rawPrivacy = privacyIn.value.trim();
+    const rawTerms = termsIn.value.trim();
+    const rawDel = delIn.value.trim();
+
+    const privacyUrl = rawPrivacy ? sanitizeConfigUrl(rawPrivacy, { allowMailto: false, allowRelative: true }) : "";
+    const termsUrl = rawTerms ? sanitizeConfigUrl(rawTerms, { allowMailto: false, allowRelative: true }) : "";
+    const deleteAccountUrl = rawDel ? sanitizeConfigUrl(rawDel, { allowMailto: false, allowRelative: true }) : "";
+
+    if ((rawPrivacy && !privacyUrl) || (rawTerms && !termsUrl) || (rawDel && !deleteAccountUrl)) {
+      showToast("Legal links must start with https:// or ./ (no javascript: URLs).");
+      return;
+    }
+
+    const defaultTheme = ["system", "light", "dark"].includes(themeSel.value) ? themeSel.value : "system";
+    showConfirmModal({
+      title: "Update Theme & Legal Links",
+      body: `Set default first-visit theme to "${defaultTheme}" and update footer legal links?`,
+      confirmText: "Save Settings",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          { defaultTheme, privacyUrl, termsUrl, deleteAccountUrl },
+          currentAdmin.uid,
+          {
+            actionType: "THEME_LEGAL_UPDATED",
+            summary: `defaultTheme=${defaultTheme}, legalLinks=${[privacyUrl, termsUrl, deleteAccountUrl].filter(Boolean).length}`
+          }
+        );
+        if (res.success) {
+          showToast("Default theme and legal links saved.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to update theme & legal links.");
+        }
+      }
+    });
+  };
+  tlActions.appendChild(saveThemeLegalBtn);
+  themeLegalCard.append(tlHead, tlDesc, tlRow1, tlRow2, tlActions);
+  grid.appendChild(themeLegalCard);
+
   container.appendChild(grid);
 }
 
@@ -642,7 +1297,10 @@ export async function renderAnnouncementsView(container, ctx) {
     gExp.append(lExp, iExp);
     row2.append(gPub, gExp);
 
-    // Status
+    // Status & Visibility row
+    const row3 = document.createElement("div");
+    row3.className = "admin-form-row";
+
     const gStat = document.createElement("div");
     gStat.className = "admin-form-group";
     const lStat = document.createElement("label");
@@ -664,11 +1322,32 @@ export async function renderAnnouncementsView(container, ctx) {
     });
     gStat.append(lStat, sStat);
 
+    const gVis = document.createElement("div");
+    gVis.className = "admin-form-group";
+    const lVis = document.createElement("label");
+    lVis.htmlFor = "annVisibilitySelect";
+    lVis.textContent = "Visibility";
+    const sVis = document.createElement("select");
+    sVis.id = "annVisibilitySelect";
+    [
+      { val: "signed_in", label: "Signed-in users only" },
+      { val: "public", label: "Public (guests + logged-in)" }
+    ].forEach((o) => {
+      const opt = document.createElement("option");
+      opt.value = o.val;
+      opt.textContent = o.label;
+      opt.selected = (existing?.visibility || "signed_in") === o.val;
+      sVis.appendChild(opt);
+    });
+    gVis.append(lVis, sVis);
+
+    row3.append(gStat, gVis);
+
     const errBanner = document.createElement("div");
     errBanner.className = "admin-alert-banner";
     errBanner.hidden = true;
 
-    form.append(errBanner, gTitle, gMsg, row1, row2, gStat);
+    form.append(errBanner, gTitle, gMsg, row1, row2, row3);
     modalBody.replaceChildren(form);
     confirmBtn.textContent = isEdit ? "Save Announcement" : "Create Announcement";
     if (cancelBtn) cancelBtn.hidden = false;
@@ -689,6 +1368,7 @@ export async function renderAnnouncementsView(container, ctx) {
         title: iTitle.value.trim(),
         message: iMsg.value.trim(),
         audience: sAud.value,
+        visibility: sVis.value,
         priority: sPri.value,
         status: sStat.value,
         publishAt: fromDatetimeLocalValue(iPub.value) || new Date().toISOString(),
@@ -837,6 +1517,7 @@ export async function renderAnnouncementsView(container, ctx) {
       badges.className = "admin-announcement-badges";
       badges.appendChild(createStatusPill(effStatus, effStatus));
       badges.appendChild(createStatusPill(priority, priority));
+      badges.appendChild(createStatusPill(item.visibility === "public" ? "Public" : "Signed-in", item.visibility === "public" ? "active" : "info"));
       badges.appendChild(createStatusPill(item.audience || "everyone", "info"));
 
       head.append(title, badges);

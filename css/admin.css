@@ -2403,3 +2403,104 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Admin Phase 1 Storefront & Table Controls */
+.admin-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--admin-bg-surface-raised);
+  cursor: pointer;
+}
+
+.admin-switch-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #D9381E;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.admin-switch-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85rem;
+  color: var(--admin-ink-primary);
+}
+
+.admin-switch-label span {
+  font-size: 0.76rem;
+  color: var(--admin-ink-secondary);
+}
+
+.admin-quick-service-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.admin-quick-service-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--admin-border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--admin-bg-surface-raised);
+  font-size: 0.82rem;
+  color: var(--admin-ink-primary);
+  cursor: pointer;
+}
+
+.admin-quick-service-chip input[type="checkbox"] {
+  accent-color: #D9381E;
+}
+
+.admin-edit-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-edit-form-grid .admin-form-group.full-span {
+  grid-column: 1 / -1;
+}
+
+.admin-edit-form-error {
+  color: #dc2626;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+[data-theme="dark"] .admin-edit-form-error {
+  color: #ff9c8a;
+}
+
+@media (max-width: 600px) {
+  .admin-edit-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.admin-spark-note-banner {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm, 10px);
+  border: 1px solid rgba(217, 56, 30, 0.32);
+  background: rgba(217, 56, 30, 0.08);
+  color: var(--admin-ink-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+[data-theme="dark"] .admin-spark-note-banner {
+  background: rgba(217, 56, 30, 0.16);
+  border-color: rgba(217, 56, 30, 0.45);
+  color: #F4EFE6;
+}

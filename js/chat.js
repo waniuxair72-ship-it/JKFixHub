@@ -18,6 +18,7 @@ import {
   getOrCreateFirestoreConversation,
   sendFirestoreChatMessage,
   subscribeToFirestoreChatMessages,
+  subscribeToFirestoreChatDoc,
   subscribeToFirestoreRequest,
   updateFirestoreWorkerContactShare
 } from "./firestore-service.js";
@@ -28,6 +29,7 @@ import {
   isActiveJobStatus,
   normalizeIndianPhone
 } from "./contact-handoff.js";
+import { getCachedPlatformConfig } from "./platform-config.js";
 
 const MAX_MESSAGE_LENGTH = 1000;
 let initialized = false;
@@ -35,6 +37,7 @@ let returnTo = null;
 let currentChatConversation = null;
 let currentChatRequest = null;
 let chatMessagesUnsubscribe = null;
+let chatDocUnsubscribe = null;
 let chatRequestUnsubscribe = null;
 let notifyChatToast = null;
 
@@ -394,6 +397,54 @@ export function getCurrentChatConversation() {
   return currentChatConversation;
 }
 
+function stopChatDocSubscription() {
+  if (typeof chatDocUnsubscribe === "function") {
+    try {
+      chatDocUnsubscribe();
+    } catch (_) {}
+    chatDocUnsubscribe = null;
+  }
+}
+
+export function applyChatFreezeState(conversation, isClosed = false) {
+  const banner = document.getElementById("chatModerationBanner");
+  const input = document.getElementById("chatMessageInput");
+  const sendBtn = document.getElementById("chatSendButton");
+  const quickEl = document.getElementById("chatQuickMessages");
+  const frozen = Boolean(conversation?.isFrozen === true);
+
+  if (banner) {
+    if (frozen) {
+      banner.hidden = false;
+      const reasonText = conversation?.frozenReason ? ` Reason: ${conversation.frozenReason}` : "";
+      setTextContent(banner, `This conversation has been frozen by moderation.${reasonText}`);
+    } else {
+      banner.hidden = true;
+      setTextContent(banner, "");
+    }
+  }
+
+  if (frozen) {
+    if (input) {
+      input.disabled = true;
+      input.placeholder = "Conversation frozen by moderation.";
+    }
+    if (sendBtn) sendBtn.disabled = true;
+    if (quickEl) quickEl.replaceChildren();
+    setChatFeedback("Messaging disabled while conversation is frozen.", "error");
+    return true;
+  }
+
+  if (!isClosed && input && input.disabled && input.placeholder === "Conversation frozen by moderation.") {
+    input.disabled = false;
+    input.placeholder = "Write a message...";
+    if (sendBtn) sendBtn.disabled = false;
+    renderQuickMessages(getUserRole());
+    setChatFeedback("Direct communication channel is open.");
+  }
+  return false;
+}
+
 function stopChatRequestSubscription() {
   if (typeof chatRequestUnsubscribe === "function") {
     try {
@@ -426,7 +477,9 @@ function syncChatWorkerContactSwitch(request, role = getUserRole(), currentUser 
   const switchBtn = document.getElementById("chatWorkerContactSwitch");
   if (!switchBtn) return;
 
+  const handoffEnabled = getCachedPlatformConfig()?.workerContactHandoffEnabled !== false;
   const canShow = Boolean(
+    handoffEnabled &&
     request &&
     isActiveJobStatus(request.status) &&
     isAssignedWorkerForRequest(request, currentUser, role)
@@ -507,9 +560,11 @@ export function closeChat(returnToList = true) {
       } catch (_) {}
       chatMessagesUnsubscribe = null;
     }
+    stopChatDocSubscription();
     stopChatRequestSubscription();
     currentChatConversation = null;
     currentChatRequest = null;
+    applyChatFreezeState(null, false);
     renderChatContactHandoffSlot(null, "", null);
     const chatBadgeSlot = document.getElementById("chatParticipantVerifiedBadge");
     if (chatBadgeSlot) chatBadgeSlot.replaceChildren();
@@ -590,8 +645,10 @@ export async function openChatForRequest(requestId) {
     } catch (_) {}
     chatMessagesUnsubscribe = null;
   }
+  stopChatDocSubscription();
   stopChatRequestSubscription();
   currentChatRequest = null;
+  applyChatFreezeState(null, false);
   renderChatContactHandoffSlot(null, "", null);
   currentChatConversation = null;
   returnTo = role;
@@ -794,6 +851,18 @@ export async function openChatForRequest(requestId) {
       }
       chatRequestUnsubscribe = unsub;
     }).catch(() => {});
+
+    subscribeToFirestoreChatDoc(currentChatConversation.id, (updatedConv) => {
+      if (currentToken !== activeChatOpToken || !updatedConv) return;
+      currentChatConversation = { ...currentChatConversation, ...updatedConv };
+      applyChatFreezeState(currentChatConversation, isClosed);
+    }).then((unsub) => {
+      if (currentToken !== activeChatOpToken || !document.getElementById("chatModal")?.classList.contains("open")) {
+        if (typeof unsub === "function") unsub();
+        return;
+      }
+      chatDocUnsubscribe = unsub;
+    }).catch(() => {});
   }
 
   // Configure composer
@@ -806,6 +875,8 @@ export async function openChatForRequest(requestId) {
     if (sendBtn) sendBtn.disabled = true;
     if (quickResponses) quickResponses.replaceChildren();
     setChatFeedback(`Conversation archived. New messages are disabled because this request is ${request.status}.`);
+  } else if (currentChatConversation?.isFrozen === true) {
+    applyChatFreezeState(currentChatConversation, false);
   } else {
     if (input) {
       input.disabled = false;

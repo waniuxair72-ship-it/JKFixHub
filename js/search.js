@@ -340,7 +340,10 @@ export function initializeSearch({ showToast } = {}) {
 
   function clearFilters() {
     if (serviceFilter) serviceFilter.value = "";
-    if (districtFilter) districtFilter.value = "";
+    if (districtFilter) {
+      districtFilter.dataset.userTouched = "true";
+      districtFilter.value = "";
+    }
     if (keywordInput) keywordInput.value = "";
     renderPrompt();
   }
@@ -356,7 +359,10 @@ export function initializeSearch({ showToast } = {}) {
   });
 
   serviceFilter?.addEventListener("change", updateResults);
-  districtFilter?.addEventListener("change", updateResults);
+  districtFilter?.addEventListener("change", () => {
+    if (districtFilter) districtFilter.dataset.userTouched = "true";
+    updateResults();
+  });
   keywordInput?.addEventListener("input", updateResults);
 
   searchPanel?.addEventListener("click", (event) => {

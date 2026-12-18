@@ -9,6 +9,7 @@
 // ============================================================================
 
 import { setTextContent } from "./security.js";
+import { getCachedPlatformConfig } from "./platform-config.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ACTIVE_STATUS_SET = new Set(["accepted", "in_progress", "in progress"]);
@@ -170,6 +171,7 @@ export function buildDirectContactLinksRow({
  */
 export function buildCustomerContactHandoffPanel(request, { collapsible = false } = {}) {
   if (!request || !isActiveJobStatus(request.status)) return null;
+  if (getCachedPlatformConfig()?.workerContactHandoffEnabled === false) return null;
 
   const isShared = request.workerContactShared === true;
   const normalizedPhone = isShared ? normalizeIndianPhone(request.workerSharedPhone) : null;
@@ -235,6 +237,7 @@ export function buildCustomerContactHandoffPanel(request, { collapsible = false 
  */
 export function buildWorkerContactHandoffPanel(request, { showToggle = true } = {}) {
   if (!request || !isActiveJobStatus(request.status)) return null;
+  if (getCachedPlatformConfig()?.workerContactHandoffEnabled === false) return null;
 
   const isShared = request.workerContactShared === true && Boolean(normalizeIndianPhone(request.workerSharedPhone));
   const customerRawPhone = request.customerSharedPhone || request.customerPhone || null;

@@ -390,6 +390,17 @@ export function initializeRequestFlow() {
 
     // Surface platform availability notices immediately when opening modal
     const cachedCfg = getCachedPlatformConfig();
+    const shareGroup = document.querySelector(".request-share-contact-group");
+    if (shareGroup) {
+      const optInEnabled = cachedCfg?.bookingCustomerPhoneOptInEnabled !== false;
+      shareGroup.hidden = !optInEnabled;
+      if (!optInEnabled) {
+        const chk = document.getElementById("requestShareContact");
+        const wrap = document.getElementById("requestSharedPhoneWrap");
+        if (chk) chk.checked = false;
+        if (wrap) wrap.hidden = true;
+      }
+    }
     if (currentUser?.status === "suspended") {
       const reasonPart = currentUser.suspensionReason ? ` Reason: ${currentUser.suspensionReason}` : "";
       setRequestFeedback(
@@ -559,7 +570,8 @@ export function initializeRequestFlow() {
     const descriptionValue = requestDescription.value.trim();
     const locationValue = requestLocation.value.trim();
     const preferredTimeValue = preferredTime.value;
-    const shareContact = Boolean(shareContactEl?.checked);
+    const optInFeatureEnabled = getCachedPlatformConfig()?.bookingCustomerPhoneOptInEnabled !== false;
+    const shareContact = optInFeatureEnabled && Boolean(shareContactEl?.checked);
     const sharedPhoneRaw = sharedPhoneEl ? sharedPhoneEl.value.trim() : "";
     const sharedPhoneNorm = shareContact ? normalizeIndianPhone(sharedPhoneRaw) : null;
     const worker = getSelectedWorker();

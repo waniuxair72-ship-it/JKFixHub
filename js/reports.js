@@ -6,6 +6,7 @@
 // Stores reports in memory in store.js.
 // Authenticated customers and workers can report workers, customers, reviews, and messages.
 import { closeModal, openModal } from "./modals.js";
+import { getCachedPlatformConfig } from "./platform-config.js";
 import {
   createReport,
   getActiveConversation,
@@ -48,6 +49,12 @@ function setReportError(message) {
 }
 
 export function openReportModal({ targetType, targetId, targetLabel = "" }) {
+  if (getCachedPlatformConfig()?.reportsEnabled === false) {
+    if (toastHandler) {
+      toastHandler("Safety report submissions are temporarily paused by platform administration.");
+    }
+    return false;
+  }
   const user = getCurrentUser();
   if (!isAuthenticated() || !user || !hasCapability(user.role, "reportUser")) {
     recordSecurityEvent("UNAUTHORIZED_UI_ACTION", user?.role || null);
@@ -102,6 +109,10 @@ export function openReportModal({ targetType, targetId, targetLabel = "" }) {
 async function handleReportSubmit(event) {
   event.preventDefault();
   if (!activeTarget) return;
+  if (getCachedPlatformConfig()?.reportsEnabled === false) {
+    setReportError("Safety report submissions are temporarily paused by platform administration.");
+    return;
+  }
 
   const reasonSelect = document.getElementById("reportReasonSelect");
   const descriptionInput = document.getElementById("reportDescriptionInput");

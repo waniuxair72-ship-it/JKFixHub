@@ -23,7 +23,8 @@ import {
 } from "./platform-config.js";
 import {
   sanitizeReviewTags,
-  REVIEW_EDIT_WINDOW_MS
+  REVIEW_EDIT_WINDOW_MS,
+  validatePersonName
 } from "./security.js";
 import {
   VERIFICATION_STATUSES,
@@ -34,7 +35,7 @@ import {
 } from "./membership-schema.js";
 import { setCachedBadgeStatus, clearCachedBadgeStatus } from "./badges.js";
 import { isActiveJobStatus, normalizeIndianPhone } from "./contact-handoff.js";
-import { isValidWorkerShareUid, normalizeStartingRateFields } from "./worker-share.js";
+import { isValidWorkerShareUid, normalizeStartingRateFields, validateStartingRate } from "./worker-share.js";
 
 function resolveFirestoreReviewType(r) {
   if (!r || typeof r !== "object") return "verified_work";
@@ -2034,6 +2035,28 @@ export async function updateAdminPlatformConfig(patch, adminUid, { actionType = 
       workerRegistrationEnabled: merged.workerRegistrationEnabled,
       newRequestsEnabled: merged.newRequestsEnabled,
       newRequestsPauseMessage: merged.newRequestsPauseMessage,
+      publicBannerEnabled: merged.publicBannerEnabled,
+      publicBannerMessage: merged.publicBannerMessage,
+      publicBannerLinkUrl: merged.publicBannerLinkUrl,
+      publicBannerLinkLabel: merged.publicBannerLinkLabel,
+      heroHeadline: merged.heroHeadline,
+      heroSubtitle: merged.heroSubtitle,
+      heroCoverageText: merged.heroCoverageText,
+      heroCtaLabel: merged.heroCtaLabel,
+      supportEmail: merged.supportEmail,
+      supportInstagramUrl: merged.supportInstagramUrl,
+      supportWhatsapp: merged.supportWhatsapp,
+      supportHelpNote: merged.supportHelpNote,
+      bookingCustomerPhoneOptInEnabled: merged.bookingCustomerPhoneOptInEnabled,
+      workerContactHandoffEnabled: merged.workerContactHandoffEnabled,
+      reviewsEnabled: merged.reviewsEnabled,
+      reportsEnabled: merged.reportsEnabled,
+      defaultTheme: merged.defaultTheme,
+      privacyUrl: merged.privacyUrl,
+      termsUrl: merged.termsUrl,
+      deleteAccountUrl: merged.deleteAccountUrl,
+      defaultLaunchDistrict: merged.defaultLaunchDistrict,
+      quickServices: merged.quickServices,
       services: merged.services,
       disabledServices: merged.disabledServices,
       districts: merged.districts,
@@ -2084,6 +2107,306 @@ export async function updateAdminPlatformConfig(patch, adminUid, { actionType = 
 }
 
 /**
+ * Updates safe non-credential public profile details for a worker from the Admin Panel.
+ */
+export async function updateAdminWorkerProfile(workerId, updates, adminUid) {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(workerId || "").trim();
+  if (!targetId) {
+    return { success: false, error: "Worker ID is required." };
+  }
+
+  const trimmedName = String(updates?.name || "").trim();
+  if (!validatePersonName(trimmedName)) {
+    return { success: false, error: "Enter a valid worker name (2–80 characters)." };
+  }
+  const selectedService = String(updates?.service || "").trim();
+  const selectedDistrict = String(updates?.district || "").trim();
+  const selectedExperience = String(updates?.experience || "").trim().slice(0, 60);
+  if (!selectedService || !selectedDistrict) {
+    return { success: false, error: "Service and district are required." };
+  }
+
+  const rateCheck = validateStartingRate(updates?.startingRateType || "none", updates?.startingRateAmount);
+  if (!rateCheck.valid) {
+    return { success: false, error: rateCheck.error || "Invalid starting rate settings." };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function") {
+      return { success: false, error: "Firestore unavailable." };
+    }
+
+    const nowIso = new Date().toISOString();
+    const clearVal = typeof methods.deleteField === "function" ? methods.deleteField() : null;
+    const workerPayload = {
+      name: trimmedName,
+      service: selectedService,
+      district: selectedDistrict,
+      experience: selectedExperience || "1 year",
+      startingRateType: rateCheck.type,
+      startingRateAmount: rateCheck.amount !== null ? rateCheck.amount : clearVal,
+      updatedAt: nowIso,
+      lastModeratedBy: adminUid
+    };
+
+    const workerRef = methods.doc(db, "workers", targetId);
+    if (typeof methods.updateDoc === "function") {
+      await methods.updateDoc(workerRef, workerPayload);
+    } else if (typeof methods.setDoc === "function") {
+      await methods.setDoc(workerRef, workerPayload, { merge: true });
+    }
+
+    try {
+      const userRef = methods.doc(db, "users", targetId);
+      if (typeof methods.getDoc === "function") {
+        const uSnap = await methods.getDoc(userRef);
+        const exists = uSnap && (typeof uSnap.exists === "function" ? uSnap.exists() : Boolean(uSnap.exists));
+        if (exists && typeof methods.updateDoc === "function") {
+          await methods.updateDoc(userRef, {
+            name: trimmedName,
+            service: selectedService,
+            district: selectedDistrict,
+            updatedAt: nowIso
+          });
+        }
+      }
+    } catch (_) {}
+
+    invalidatePublicWorkersCache();
+    invalidateAdminStatsCache();
+
+    await recordAdminAuditLog({
+      adminUid,
+      action: "WORKER_PROFILE_EDITED",
+      targetType: "worker",
+      targetId,
+      result: "success",
+      details: {
+        name: trimmedName,
+        service: selectedService,
+        district: selectedDistrict,
+        startingRateType: rateCheck.type,
+        startingRateAmount: rateCheck.amount
+      }
+    });
+
+    return {
+      success: true,
+      error: null,
+      profile: {
+        name: trimmedName,
+        service: selectedService,
+        district: selectedDistrict,
+        experience: selectedExperience || "1 year",
+        startingRateType: rateCheck.type,
+        startingRateAmount: rateCheck.amount
+      }
+    };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Update worker profile failed:", err?.message || err);
+    return { success: false, error: "Failed to update worker profile." };
+  }
+}
+
+/**
+ * Updates safe non-credential profile details for a customer from the Admin Panel.
+ */
+export async function updateAdminCustomerProfile(customerId, updates, adminUid) {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(customerId || "").trim();
+  if (!targetId) {
+    return { success: false, error: "Customer ID is required." };
+  }
+
+  const trimmedName = String(updates?.name || "").trim();
+  if (!validatePersonName(trimmedName)) {
+    return { success: false, error: "Enter a valid customer name (2–80 characters)." };
+  }
+  const selectedDistrict = String(updates?.district || "").trim();
+  const cleanLocality = String(updates?.locality || "").trim().slice(0, 120);
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function") {
+      return { success: false, error: "Firestore unavailable." };
+    }
+
+    const nowIso = new Date().toISOString();
+    const userRef = methods.doc(db, "users", targetId);
+    const payload = {
+      name: trimmedName,
+      district: selectedDistrict,
+      locality: cleanLocality,
+      updatedAt: nowIso,
+      lastModeratedBy: adminUid
+    };
+
+    if (typeof methods.updateDoc === "function") {
+      await methods.updateDoc(userRef, payload);
+    } else if (typeof methods.setDoc === "function") {
+      await methods.setDoc(userRef, payload, { merge: true });
+    }
+
+    invalidateAdminStatsCache();
+
+    await recordAdminAuditLog({
+      adminUid,
+      action: "CUSTOMER_PROFILE_EDITED",
+      targetType: "customer",
+      targetId,
+      result: "success",
+      details: {
+        name: trimmedName,
+        district: selectedDistrict,
+        locality: cleanLocality
+      }
+    });
+
+    return {
+      success: true,
+      error: null,
+      profile: { name: trimmedName, district: selectedDistrict, locality: cleanLocality }
+    };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Update customer profile failed:", err?.message || err);
+    return { success: false, error: "Failed to update customer profile." };
+  }
+}
+
+/**
+ * Permanently deletes a test or spam worker document (+ badge & user profile) from Firestore.
+ */
+export async function deleteAdminWorker(workerId, adminUid, reason = "Removed by administrator") {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(workerId || "").trim();
+  if (!targetId) {
+    return { success: false, error: "Worker ID is required." };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.deleteDoc !== "function") {
+      return { success: false, error: "Firestore delete unavailable." };
+    }
+
+    const workerRef = methods.doc(db, "workers", targetId);
+    let prevName = "";
+    if (typeof methods.getDoc === "function") {
+      try {
+        const snap = await methods.getDoc(workerRef);
+        const exists = snap && (typeof snap.exists === "function" ? snap.exists() : Boolean(snap.exists));
+        if (exists) {
+          const data = typeof snap.data === "function" ? snap.data() : snap.data;
+          prevName = data?.name || "";
+        }
+      } catch (_) {}
+    }
+
+    await methods.deleteDoc(workerRef);
+
+    try {
+      await methods.deleteDoc(methods.doc(db, "verifiedBadges", targetId));
+    } catch (_) {}
+    clearCachedBadgeStatus(targetId);
+
+    try {
+      await methods.deleteDoc(methods.doc(db, "users", targetId));
+    } catch (_) {}
+
+    invalidatePublicWorkersCache();
+    invalidateAdminStatsCache();
+
+    await recordAdminAuditLog({
+      adminUid,
+      action: "WORKER_DELETED",
+      targetType: "worker",
+      targetId,
+      result: "success",
+      details: {
+        workerName: prevName || targetId,
+        reason: String(reason || "Removed by administrator").slice(0, 300)
+      }
+    });
+
+    return { success: true, error: null };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Worker deletion failed:", err?.message || err);
+    return { success: false, error: "Failed to delete worker record." };
+  }
+}
+
+/**
+ * Permanently deletes a spam/fake review from Firestore and recalculates worker ratings.
+ */
+export async function deleteAdminReview(reviewId, adminUid, reason = "Deleted by administrator") {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(reviewId || "").trim();
+  if (!targetId) {
+    return { success: false, error: "Review ID is required." };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.deleteDoc !== "function") {
+      return { success: false, error: "Firestore delete unavailable." };
+    }
+
+    const revRef = methods.doc(db, "reviews", targetId);
+    let prevData = null;
+    if (typeof methods.getDoc === "function") {
+      try {
+        const snap = await methods.getDoc(revRef);
+        const exists = snap && (typeof snap.exists === "function" ? snap.exists() : Boolean(snap.exists));
+        if (exists) {
+          prevData = typeof snap.data === "function" ? snap.data() : snap.data;
+        }
+      } catch (_) {}
+    }
+
+    await methods.deleteDoc(revRef);
+
+    const workerUid = prevData?.workerUid || (prevData?.workerId != null ? String(prevData.workerId) : null);
+    invalidatePublicWorkersCache();
+    invalidateWorkerReviewsCache(workerUid);
+    const updatedRating = workerUid ? await recalculateWorkerRatingInFirestore(workerUid) : null;
+    invalidateAdminStatsCache();
+
+    await recordAdminAuditLog({
+      adminUid,
+      action: "REVIEW_DELETED",
+      targetType: "review",
+      targetId,
+      result: "success",
+      details: {
+        customerName: prevData?.customerName || "",
+        ...(workerUid ? { workerUid } : {}),
+        ...(updatedRating ? { newWorkerRating: updatedRating.rating, newReviewCount: updatedRating.reviewCount } : {}),
+        reason: String(reason || "Deleted by administrator").slice(0, 300)
+      }
+    });
+
+    return { success: true, error: null, updatedRating };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Review deletion failed:", err?.message || err);
+    return { success: false, error: "Failed to delete review." };
+  }
+}
+
+/**
  * Fetches all platform announcements for admin management (draft, published, paused, archived, expired).
  */
 export async function getAdminAnnouncements() {
@@ -2127,6 +2450,7 @@ export async function createAdminAnnouncement(payload, adminUid) {
   const title = String(payload?.title || "").trim();
   const message = String(payload?.message || "").trim();
   const audience = ["customers", "workers", "everyone"].includes(payload?.audience) ? payload.audience : "everyone";
+  const visibility = ["signed_in", "public"].includes(payload?.visibility) ? payload.visibility : "signed_in";
   const priority = ["normal", "important", "urgent"].includes(payload?.priority) ? payload.priority : "normal";
   const status = ["draft", "published", "paused", "archived"].includes(payload?.status) ? payload.status : "draft";
 
@@ -2167,6 +2491,7 @@ export async function createAdminAnnouncement(payload, adminUid) {
       title,
       message,
       audience,
+      visibility,
       priority,
       status,
       publishAt: new Date(publishAtMs).toISOString(),
@@ -2186,7 +2511,7 @@ export async function createAdminAnnouncement(payload, adminUid) {
       targetType: "announcement",
       targetId: ref?.id || "new",
       result: "success",
-      details: { title, audience, priority, status }
+      details: { title, audience, visibility, priority, status }
     });
 
     invalidateAdminStatsCache();
@@ -2211,6 +2536,7 @@ export async function updateAdminAnnouncement(announcementId, payload, adminUid)
   const title = String(payload?.title || "").trim();
   const message = String(payload?.message || "").trim();
   const audience = ["customers", "workers", "everyone"].includes(payload?.audience) ? payload.audience : "everyone";
+  const visibility = ["signed_in", "public"].includes(payload?.visibility) ? payload.visibility : "signed_in";
   const priority = ["normal", "important", "urgent"].includes(payload?.priority) ? payload.priority : "normal";
   const status = ["draft", "published", "paused", "archived", "expired"].includes(payload?.status) ? payload.status : "draft";
 
@@ -2261,6 +2587,7 @@ export async function updateAdminAnnouncement(announcementId, payload, adminUid)
       title,
       message,
       audience,
+      visibility,
       priority,
       status,
       publishAt: new Date(publishAtMs).toISOString(),
@@ -2283,7 +2610,7 @@ export async function updateAdminAnnouncement(announcementId, payload, adminUid)
       targetType: "announcement",
       targetId: String(announcementId),
       result: "success",
-      details: { title, audience, priority, previousStatus: prevStatus, newStatus: status }
+      details: { title, audience, visibility, priority, previousStatus: prevStatus, newStatus: status }
     });
 
     invalidateAdminStatsCache();
@@ -4765,5 +5092,224 @@ export async function getCustomerFirestoreReviews(customerUid) {
   } catch (err) {
     console.warn("[JKFixHub Review] Customer reviews fetch error:", err?.message || err);
     return [];
+  }
+}
+
+/**
+ * Fetches bounded account deletion queue jobs for Admin review.
+ */
+export async function getAdminDeletionJobs(options = {}) {
+  return runCachedAdminListFetch("deletionJobs", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+        return null;
+      }
+      const colRef = methods.collection(db, "deletionJobs");
+      const q = typeof methods.query === "function" && typeof methods.limit === "function"
+        ? methods.query(colRef, methods.limit(100))
+        : colRef;
+      const snap = await methods.getDocs(q);
+      const list = [];
+      snap.forEach((doc) => {
+        const d = typeof doc.data === "function" ? doc.data() : doc;
+        if (d) {
+          list.push({
+            id: doc.id,
+            ...d,
+            status: d.status || d.state || "pending"
+          });
+        }
+      });
+      list.sort((a, b) => getTimestampMillis(b.requestedAt || b.createdAt || b.updatedAt) - getTimestampMillis(a.requestedAt || a.createdAt || a.updatedAt));
+      return list;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Deletion jobs fetch failed:", err?.message || err);
+      return [];
+    }
+  }, options);
+}
+
+/**
+ * Updates an account deletion job's moderation/manual resolution status and records an audit log.
+ */
+export async function updateAdminDeletionJobStatus(jobId, nextStatus, adminUid, note = "") {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(jobId || "").trim();
+  const allowedStatuses = ["pending", "in_progress", "completed", "rejected"];
+  if (!targetId || !allowedStatuses.includes(nextStatus)) {
+    return { success: false, error: "Invalid deletion job status update." };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function") {
+      return { success: false, error: "Firestore unavailable." };
+    }
+
+    const jobRef = methods.doc(db, "deletionJobs", targetId);
+    const nowIso = new Date().toISOString();
+    const isResolved = nextStatus === "completed" || nextStatus === "rejected";
+    const updates = {
+      status: nextStatus,
+      adminNote: String(note || "").trim().slice(0, 400),
+      resolvedAt: isResolved ? nowIso : null,
+      resolvedBy: isResolved ? adminUid : null,
+      updatedAt: nowIso
+    };
+
+    if (typeof methods.updateDoc === "function") {
+      await methods.updateDoc(jobRef, updates);
+    } else if (typeof methods.setDoc === "function") {
+      await methods.setDoc(jobRef, updates, { merge: true });
+    }
+
+    invalidateAdminStatsCache();
+    await recordAdminAuditLog({
+      adminUid,
+      action: "DELETION_JOB_UPDATED",
+      targetType: "deletion_job",
+      targetId,
+      result: "success",
+      details: {
+        newStatus: nextStatus,
+        ...(updates.adminNote ? { adminNote: updates.adminNote } : {})
+      }
+    });
+
+    return { success: true, error: null, updates };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Deletion job update failed:", err?.message || err);
+    return { success: false, error: err?.message || "Failed to update deletion request status." };
+  }
+}
+
+/**
+ * Fetches recent chat room metadata (up to 50) for Admin Trust & Safety moderation.
+ */
+export async function getAdminChats(options = {}) {
+  return runCachedAdminListFetch("chats", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+        return null;
+      }
+      const colRef = methods.collection(db, "chats");
+      const q = typeof methods.query === "function" && typeof methods.limit === "function"
+        ? methods.query(colRef, methods.limit(50))
+        : colRef;
+      const snap = await methods.getDocs(q);
+      const list = [];
+      snap.forEach((doc) => {
+        const d = typeof doc.data === "function" ? doc.data() : doc;
+        if (d) {
+          list.push({ id: doc.id, ...d });
+        }
+      });
+      list.sort((a, b) => getTimestampMillis(b.lastMessageAt || b.updatedAt || b.createdAt) - getTimestampMillis(a.lastMessageAt || a.updatedAt || a.createdAt));
+      return list.slice(0, 50);
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Chats fetch failed:", err?.message || err);
+      return [];
+    }
+  }, options);
+}
+
+/**
+ * Freezes or unfreezes a chat room to halt abusive messaging while preserving history.
+ */
+export async function updateAdminChatFreezeStatus(chatId, shouldFreeze, adminUid, reason = "") {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(chatId || "").trim();
+  if (!targetId) {
+    return { success: false, error: "Chat ID is required." };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function") {
+      return { success: false, error: "Firestore unavailable." };
+    }
+
+    const nowIso = new Date().toISOString();
+    const cleanReason = String(reason || "").trim().slice(0, 300);
+    const updates = shouldFreeze
+      ? {
+          isFrozen: true,
+          frozenReason: cleanReason || "Paused by moderator for safety review.",
+          frozenAt: nowIso,
+          frozenBy: adminUid,
+          updatedAt: nowIso
+        }
+      : {
+          isFrozen: false,
+          frozenReason: "",
+          frozenAt: null,
+          frozenBy: null,
+          updatedAt: nowIso
+        };
+
+    const chatRef = methods.doc(db, "chats", targetId);
+    if (typeof methods.updateDoc === "function") {
+      await methods.updateDoc(chatRef, updates);
+    } else if (typeof methods.setDoc === "function") {
+      await methods.setDoc(chatRef, updates, { merge: true });
+    }
+
+    invalidateAdminStatsCache();
+    await recordAdminAuditLog({
+      adminUid,
+      action: shouldFreeze ? "CHAT_FROZEN" : "CHAT_UNFROZEN",
+      targetType: "chat",
+      targetId,
+      result: "success",
+      details: {
+        isFrozen: Boolean(shouldFreeze),
+        ...(cleanReason ? { reason: cleanReason } : {})
+      }
+    });
+
+    return { success: true, error: null, updates };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Chat freeze update failed:", err?.message || err);
+    return { success: false, error: err?.message || "Failed to update chat moderation status." };
+  }
+}
+
+/**
+ * Subscribes to live chat room metadata (/chats/{chatId}) so moderation freezes apply immediately.
+ */
+export async function subscribeToFirestoreChatDoc(chatId, onUpdate, onError) {
+  if (!chatId || typeof onUpdate !== "function") return () => {};
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.onSnapshot !== "function") {
+      return () => {};
+    }
+    const ref = methods.doc(db, "chats", String(chatId));
+    return methods.onSnapshot(
+      ref,
+      (snap) => {
+        if (!snap) return;
+        const exists = typeof snap.exists === "function" ? snap.exists() : Boolean(snap.data);
+        if (!exists) return;
+        const data = typeof snap.data === "function" ? snap.data() : snap;
+        if (data) onUpdate({ id: snap.id || String(chatId), ...data });
+      },
+      (err) => {
+        if (typeof onError === "function") onError(err);
+      }
+    );
+  } catch (_) {
+    return () => {};
   }
 }

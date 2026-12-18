@@ -792,6 +792,329 @@ if (!emulatorLive) {
     }, ["status", "completedAt", "updatedAt", "workerContactShared", "workerSharedPhone", "contactSharedAt"], "worker-1");
     assert.equal(scrubbedComplete.status, 200);
   });
+
+  // -------------------------------------------------------------
+  // 6. Admin Panel Phase 1 & Phase 2 Rules Verification
+  // -------------------------------------------------------------
+  async function seedAdminUser(adminUid = "admin-1") {
+    await seedDocument("admins", adminUid, {
+      uid: adminUid,
+      role: "admin",
+      active: true,
+      email: `${adminUid}@jkfixhub.test`
+    });
+  }
+
+  async function runStructuredQuery(structuredQuery, uid = null) {
+    return await fetch(`${BASE_URL}:runQuery`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(uid ? makeAuthHeader(uid) : {})
+      },
+      body: JSON.stringify({ structuredQuery })
+    });
+  }
+
+  await runAsyncTest("6a. Phase 1: admin updates /platformConfig/public, edits worker/user, deletes worker & review (200); non-admin DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+    await seedDocument("workers", "worker-edit-del", {
+      uid: "worker-edit-del",
+      name: "Test Worker",
+      service: "Plumbing",
+      district: "Shopian",
+      status: "active",
+      isVerified: true
+    });
+    await seedDocument("users", "cust-edit-1", {
+      uid: "cust-edit-1",
+      name: "Test Customer",
+      role: "customer",
+      locality: "Shopian",
+      status: "active"
+    });
+    await seedDocument("reviews", "rev-del-1", {
+      id: "rev-del-1",
+      requestId: "req-del-1",
+      customerId: "cust-edit-1",
+      workerUid: "worker-edit-del",
+      rating: 4,
+      text: "Good work",
+      status: "published"
+    });
+
+    const nonAdminCfg = await updateDocAsUser("platformConfig", "public", {
+      publicBannerEnabled: true,
+      publicBannerMessage: "Spoof"
+    }, ["publicBannerEnabled", "publicBannerMessage"], "cust-1");
+    assert.equal(nonAdminCfg.status, 403);
+
+    const adminCfg = await updateDocAsUser("platformConfig", "public", {
+      publicBannerEnabled: true,
+      publicBannerMessage: "Shopian pilot active",
+      reviewsEnabled: true,
+      reportsEnabled: true,
+      defaultTheme: "dark"
+    }, ["publicBannerEnabled", "publicBannerMessage", "reviewsEnabled", "reportsEnabled", "defaultTheme"], "admin-1");
+    assert.equal(adminCfg.status, 200);
+
+    const nonAdminWorkerEdit = await updateDocAsUser("workers", "worker-edit-del", {
+      district: "Pulwama"
+    }, ["district"], "cust-1");
+    assert.equal(nonAdminWorkerEdit.status, 403);
+
+    const adminWorkerEdit = await updateDocAsUser("workers", "worker-edit-del", {
+      district: "Pulwama",
+      startingRateType: "visit_fee",
+      startingRateAmount: 250
+    }, ["district", "startingRateType", "startingRateAmount"], "admin-1");
+    assert.equal(adminWorkerEdit.status, 200);
+
+    const adminCustEdit = await updateDocAsUser("users", "cust-edit-1", {
+      locality: "Gagran"
+    }, ["locality"], "admin-1");
+    assert.equal(adminCustEdit.status, 200);
+
+    const nonAdminDeleteWorker = await deleteDocAsUser("workers", "worker-edit-del", "cust-1");
+    assert.equal(nonAdminDeleteWorker.status, 403);
+
+    const nonAdminDeleteReview = await deleteDocAsUser("reviews", "rev-del-1", "cust-1");
+    assert.equal(nonAdminDeleteReview.status, 403);
+
+    const adminDeleteWorker = await deleteDocAsUser("workers", "worker-edit-del", "admin-1");
+    assert.equal(adminDeleteWorker.status, 200);
+
+    const adminDeleteReview = await deleteDocAsUser("reviews", "rev-del-1", "admin-1");
+    assert.equal(adminDeleteReview.status, 200);
+  });
+
+  await runAsyncTest("6b. Phase 2: guest reads/lists ONLY active visibility=public announcements (200); signed_in/paused/draft DENIED (403)", async () => {
+    const nowMs = Date.now();
+    await seedDocument("announcements", "ann-public-active", {
+      title: "Pilot Launch Notice",
+      message: "Shopian pilot is live.",
+      audience: "everyone",
+      visibility: "public",
+      status: "published",
+      publishAtMs: nowMs - 60000,
+      expiresAtMs: nowMs + 86400000
+    });
+    await seedDocument("announcements", "ann-signed-in", {
+      title: "Logged-in Notice",
+      message: "Signed-in users only.",
+      audience: "everyone",
+      visibility: "signed_in",
+      status: "published",
+      publishAtMs: nowMs - 60000,
+      expiresAtMs: nowMs + 86400000
+    });
+    await seedDocument("announcements", "ann-public-paused", {
+      title: "Paused Notice",
+      message: "Should stay hidden.",
+      audience: "everyone",
+      visibility: "public",
+      status: "paused",
+      publishAtMs: nowMs - 60000,
+      expiresAtMs: nowMs + 86400000
+    });
+
+    const guestGetPublic = await getDocAsUser("announcements", "ann-public-active", null);
+    assert.equal(guestGetPublic.status, 200);
+
+    const guestGetSignedIn = await getDocAsUser("announcements", "ann-signed-in", null);
+    assert.equal(guestGetSignedIn.status, 403);
+
+    const guestGetPaused = await getDocAsUser("announcements", "ann-public-paused", null);
+    assert.equal(guestGetPaused.status, 403);
+
+    const guestFilteredList = await runStructuredQuery({
+      from: [{ collectionId: "announcements" }],
+      where: {
+        compositeFilter: {
+          op: "AND",
+          filters: [
+            { fieldFilter: { field: { fieldPath: "visibility" }, op: "EQUAL", value: { stringValue: "public" } } },
+            { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: { arrayValue: { values: [{ stringValue: "published" }, { stringValue: "active" }] } } } }
+          ]
+        }
+      },
+      limit: 5
+    }, null);
+    assert.equal(guestFilteredList.status, 200);
+    const listRows = await guestFilteredList.json();
+    const matchedIds = listRows.filter((r) => r.document).map((r) => r.document.name.split("/").pop());
+    assert.ok(matchedIds.includes("ann-public-active"));
+    assert.ok(!matchedIds.includes("ann-signed-in"));
+    assert.ok(!matchedIds.includes("ann-public-paused"));
+
+    const guestUnfilteredList = await runStructuredQuery({
+      from: [{ collectionId: "announcements" }],
+      limit: 5
+    }, null);
+    assert.equal(guestUnfilteredList.status, 403);
+  });
+
+  await runAsyncTest("6c. Phase 2: admin manages deletionJobs status (200); non-admin create/update/list DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+    await seedDocument("deletionJobs", "del-job-1", {
+      uid: "del-job-1",
+      email: "user@example.com",
+      role: "customer",
+      status: "pending",
+      requestedAt: "2026-10-14T10:00:00.000Z"
+    });
+
+    const nonAdminCreate = await createDocAsUser("deletionJobs", "del-job-2", {
+      uid: "cust-1",
+      status: "pending"
+    }, "cust-1");
+    assert.equal(nonAdminCreate.status, 403);
+
+    const nonAdminUpdate = await updateDocAsUser("deletionJobs", "del-job-1", {
+      status: "completed"
+    }, ["status"], "cust-1");
+    assert.equal(nonAdminUpdate.status, 403);
+
+    const nonAdminReadOther = await getDocAsUser("deletionJobs", "del-job-1", "cust-1");
+    assert.equal(nonAdminReadOther.status, 403);
+
+    const ownerReadOwn = await getDocAsUser("deletionJobs", "del-job-1", "del-job-1");
+    assert.equal(ownerReadOwn.status, 200);
+
+    const adminList = await runStructuredQuery({
+      from: [{ collectionId: "deletionJobs" }],
+      limit: 20
+    }, "admin-1");
+    assert.equal(adminList.status, 200);
+
+    const adminUpdate = await updateDocAsUser("deletionJobs", "del-job-1", {
+      status: "completed",
+      adminNote: "Auth account removed manually in Console",
+      resolvedAt: "2026-10-14T12:00:00.000Z",
+      resolvedBy: "admin-1",
+      updatedAt: "2026-10-14T12:00:00.000Z"
+    }, ["status", "adminNote", "resolvedAt", "resolvedBy", "updatedAt"], "admin-1");
+    assert.equal(adminUpdate.status, 200);
+
+    const badAdminStatus = await updateDocAsUser("deletionJobs", "del-job-1", {
+      status: "hacked"
+    }, ["status"], "admin-1");
+    assert.equal(badAdminStatus.status, 403);
+  });
+
+  await runAsyncTest("6d. Phase 2: server-side reviewsEnabled & reportsEnabled toggles enforce 403 when OFF and 200 when ON", async () => {
+    await seedAdminUser("admin-1");
+    await seedDocument("requests", "req-rev-toggle", {
+      ...baseRequest,
+      id: "req-rev-toggle",
+      status: "Completed"
+    });
+    await updateDocAsUser("platformConfig", "public", {
+      reviewsEnabled: false,
+      reportsEnabled: false
+    }, ["reviewsEnabled", "reportsEnabled"], "admin-1");
+
+    const blockedReview = await createDocAsUser("reviews", "req-rev-toggle", {
+      requestId: "req-rev-toggle",
+      customerId: "cust-1",
+      workerUid: "worker-1",
+      reviewType: "verified_work",
+      verifiedService: true,
+      rating: 5,
+      text: "Great work!",
+      status: "published"
+    }, "cust-1");
+    assert.equal(blockedReview.status, 403);
+
+    const blockedReport = await createDocAsUser("reports", "rep-toggle-1", {
+      reporterUid: "cust-1",
+      targetType: "worker",
+      targetId: "worker-1",
+      reason: "Abuse",
+      description: "Test report description",
+      status: "open"
+    }, "cust-1");
+    assert.equal(blockedReport.status, 403);
+
+    await updateDocAsUser("platformConfig", "public", {
+      reviewsEnabled: true,
+      reportsEnabled: true
+    }, ["reviewsEnabled", "reportsEnabled"], "admin-1");
+
+    const allowedReview = await createDocAsUser("reviews", "req-rev-toggle", {
+      requestId: "req-rev-toggle",
+      customerId: "cust-1",
+      workerUid: "worker-1",
+      reviewType: "verified_work",
+      verifiedService: true,
+      rating: 5,
+      text: "Great work!",
+      status: "published"
+    }, "cust-1");
+    assert.equal(allowedReview.status, 200);
+
+    const allowedReport = await createDocAsUser("reports", "rep-toggle-1", {
+      reporterUid: "cust-1",
+      targetType: "worker",
+      targetId: "worker-1",
+      reason: "Abuse",
+      description: "Test report description",
+      status: "open"
+    }, "cust-1");
+    assert.equal(allowedReport.status, 200);
+  });
+
+  await runAsyncTest("6e. Phase 2: admin freezes/unfreezes /chats/{chatId} (200); frozen blocks messages (403); participant tamper DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+    await seedDocument("requests", "req-chat-mod", {
+      ...baseRequest,
+      id: "req-chat-mod",
+      status: "Accepted"
+    });
+    await seedDocument("chats", "req-chat-mod", {
+      participants: ["cust-1", "worker-1"],
+      requestId: "req-chat-mod",
+      isFrozen: false
+    });
+
+    const participantTamper = await updateDocAsUser("chats", "req-chat-mod", {
+      isFrozen: true,
+      frozenReason: "Tamper"
+    }, ["isFrozen", "frozenReason"], "cust-1");
+    assert.equal(participantTamper.status, 403);
+
+    const msgBeforeFreeze = await createDocAsUser("chats/req-chat-mod/messages", "msg-1", {
+      senderId: "cust-1",
+      text: "Hello before freeze"
+    }, "cust-1");
+    assert.equal(msgBeforeFreeze.status, 200);
+
+    const adminFreeze = await updateDocAsUser("chats", "req-chat-mod", {
+      isFrozen: true,
+      frozenReason: "Abusive language",
+      frozenAt: "2026-10-14T12:10:00.000Z",
+      frozenBy: "admin-1"
+    }, ["isFrozen", "frozenReason", "frozenAt", "frozenBy"], "admin-1");
+    assert.equal(adminFreeze.status, 200);
+
+    const msgWhileFrozen = await createDocAsUser("chats/req-chat-mod/messages", "msg-2", {
+      senderId: "cust-1",
+      text: "Blocked message"
+    }, "cust-1");
+    assert.equal(msgWhileFrozen.status, 403);
+
+    const adminUnfreeze = await updateDocAsUser("chats", "req-chat-mod", {
+      isFrozen: false,
+      frozenReason: ""
+    }, ["isFrozen", "frozenReason"], "admin-1");
+    assert.equal(adminUnfreeze.status, 200);
+
+    const msgAfterUnfreeze = await createDocAsUser("chats/req-chat-mod/messages", "msg-3", {
+      senderId: "worker-1",
+      text: "Allowed after unfreeze"
+    }, "worker-1");
+    assert.equal(msgAfterUnfreeze.status, 200);
+  });
 }
 
 console.log("\n==================================================");

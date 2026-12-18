@@ -13,6 +13,7 @@
 // ==========================================
 
 import { closeModal, openModal } from "./modals.js";
+import { getCachedPlatformConfig } from "./platform-config.js";
 import {
   REVIEW_TYPES,
   resolveReviewType,
@@ -278,6 +279,9 @@ function toggleReviewModalMode(showSuccess, { isEdit = false, rating = 5, review
 }
 
 export async function openLeaveReviewModal(requestId) {
+  if (getCachedPlatformConfig()?.reviewsEnabled === false) {
+    return false;
+  }
   if (!isCustomer() || !hasCapability("customer", "submitReview")) {
     recordSecurityEvent("UNAUTHORIZED_UI_ACTION", getCurrentUser()?.role || null);
     return false;
@@ -359,6 +363,9 @@ export async function openLeaveReviewModal(requestId) {
  * wishing to leave general feedback without a completed service request.
  */
 export async function openUnverifiedReviewModal(workerOrId) {
+  if (getCachedPlatformConfig()?.reviewsEnabled === false) {
+    return { success: false, reason: "reviews_paused" };
+  }
   if (!isCustomer() || !hasCapability("customer", "submitReview")) {
     recordSecurityEvent("UNAUTHORIZED_UI_ACTION", getCurrentUser()?.role || null);
     return { success: false, reason: "customer_required" };
@@ -461,6 +468,11 @@ export async function openProfileReviewOption(workerId, choice, feedbackEl = nul
   };
 
   showFeedback("");
+
+  if (getCachedPlatformConfig()?.reviewsEnabled === false) {
+    showFeedback("Customer reviews are temporarily paused by platform administration.");
+    return false;
+  }
 
   if (!isAuthenticated()) {
     showFeedback("Please sign in with a customer account to leave a review.");
@@ -1180,6 +1192,11 @@ async function handleReviewFormSubmit(event) {
   if (user?.status === "suspended") {
     const reasonPart = user.suspensionReason ? ` Reason: ${user.suspensionReason}` : "";
     setReviewError(`Your account is currently suspended and cannot submit new reviews.${reasonPart}`);
+    return;
+  }
+
+  if (!isEditing && getCachedPlatformConfig()?.reviewsEnabled === false) {
+    setReviewError("Customer reviews are temporarily paused by platform administration.");
     return;
   }
 

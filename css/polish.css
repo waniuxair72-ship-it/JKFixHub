@@ -10722,6 +10722,175 @@ button.is-loading {
 }
 
 /* ============================================================================
+   PUBLIC TOP NOTICE BANNER & SEARCH QUICK CHIPS (Admin Phase 1 Controls)
+   ============================================================================ */
+.public-notice-banner[hidden] {
+  display: none;
+}
+
+.public-notice-banner {
+  background: #F4EFE6;
+  color: #111215;
+  border-bottom: 1px solid rgba(217, 56, 30, 0.28);
+  padding: 8px 16px;
+}
+
+.public-notice-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.public-notice-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #D9381E;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.public-notice-text {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-notice-link {
+  color: #B92B15;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .public-notice-banner {
+  background: #14161B;
+  color: #F4EFE6;
+  border-bottom-color: rgba(217, 56, 30, 0.42);
+}
+
+[data-theme="dark"] .public-notice-link {
+  color: #ff9c8a;
+}
+
+.search-quick-chips[hidden] {
+  display: none;
+}
+
+.search-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.search-quick-chips-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--color-muted, #475569);
+  margin-right: 2px;
+}
+
+.search-quick-chip {
+  min-height: 30px;
+  padding: 4px 11px;
+  font-size: 0.76rem;
+  border-radius: 999px;
+}
+
+[data-theme="dark"] .search-quick-chips-label {
+  color: rgba(244, 239, 230, 0.68);
+}
+
+.footer-whatsapp-link[hidden],
+.support-channel-card[hidden] {
+  display: none;
+}
+
+.support-channel-icon.whatsapp-icon {
+  background: rgba(22, 163, 74, 0.14);
+  color: #16a34a;
+}
+
+[data-theme="dark"] .support-channel-icon.whatsapp-icon {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+/* ============================================================================
+   ADMIN PHASE 2: PUBLIC ANNOUNCEMENTS, LEGAL LINKS, & FROZEN CHAT BANNER
+   ============================================================================ */
+.public-announcements-section[hidden] {
+  display: none;
+}
+
+.public-announcements-section {
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.footer-legal-links[hidden] {
+  display: none;
+}
+
+.footer-legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: 4px 0;
+  font-size: 0.78rem;
+}
+
+.footer-legal-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.85;
+}
+
+.footer-legal-link:hover {
+  color: #D9381E;
+  opacity: 1;
+}
+
+.chat-moderation-banner[hidden] {
+  display: none;
+}
+
+.chat-moderation-banner {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  background: rgba(217, 56, 30, 0.12);
+  border-bottom: 1px solid rgba(217, 56, 30, 0.35);
+  color: #9e220e;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.38;
+  position: relative;
+  z-index: 1;
+}
+
+[data-theme="dark"] .chat-moderation-banner {
+  background: rgba(217, 56, 30, 0.18);
+  border-bottom-color: rgba(217, 56, 30, 0.48);
+  color: #ffb4a2;
+}
+
+/* ============================================================================
    CHAT COMPOSER INLINE CONTACT SWITCH (Worker-Only Active Accepted Jobs)
    ============================================================================ */
 .chat-composer-tools-left {
