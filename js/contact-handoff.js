@@ -168,7 +168,7 @@ export function buildDirectContactLinksRow({
  * @param {object} request
  * @returns {HTMLElement|null}
  */
-export function buildCustomerContactHandoffPanel(request) {
+export function buildCustomerContactHandoffPanel(request, { collapsible = false } = {}) {
   if (!request || !isActiveJobStatus(request.status)) return null;
 
   const isShared = request.workerContactShared === true;
@@ -184,10 +184,23 @@ export function buildCustomerContactHandoffPanel(request) {
     const statusChip = document.createElement("span");
     statusChip.className = "contact-handoff-badge is-shared";
     setTextContent(statusChip, "Direct Contact Unlocked");
+    const headerRight = document.createElement("span");
+    headerRight.className = "contact-handoff-header-right";
     const phoneHint = document.createElement("span");
     phoneHint.className = "contact-handoff-hint";
     setTextContent(phoneHint, normalizedPhone.display);
-    header.append(statusChip, phoneHint);
+    headerRight.append(phoneHint);
+
+    if (collapsible) {
+      const collapseBtn = document.createElement("button");
+      collapseBtn.type = "button";
+      collapseBtn.className = "contact-handoff-collapse-btn";
+      collapseBtn.setAttribute("aria-expanded", "true");
+      setTextContent(collapseBtn, "Hide");
+      headerRight.append(collapseBtn);
+    }
+
+    header.append(statusChip, headerRight);
 
     const linksRow = buildDirectContactLinksRow({
       rawPhone: normalizedPhone.e164,

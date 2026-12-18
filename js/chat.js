@@ -43,6 +43,18 @@ const renderedMessageIds = new Set();
 let hasLoadedInitialConversation = false;
 let activeChatOpToken = 0;
 let chatLoadingTimer = null;
+let chatScrollPinnedToBottom = true;
+let lastObservedChatListHeight = 0;
+
+function scrollChatMessagesToBottom({ force = false } = {}) {
+  const list = document.getElementById("chatMessages");
+  if (!list) return;
+  if (!force && !chatScrollPinnedToBottom) return;
+  requestAnimationFrame(() => {
+    list.scrollTop = list.scrollHeight;
+    chatScrollPinnedToBottom = true;
+  });
+}
 
 function clearChatLoadingTimer() {
   if (chatLoadingTimer) {
@@ -370,9 +382,7 @@ function renderMessages(messages) {
     });
   }
 
-  requestAnimationFrame(() => {
-    messageList.scrollTop = messageList.scrollHeight;
-  });
+  scrollChatMessagesToBottom({ force: true });
   const feedbackEl = document.getElementById("chatFeedback");
   const currentFeedback = feedbackEl ? feedbackEl.textContent : "";
   if (!currentFeedback || currentFeedback === "Direct communication channel is open." || currentFeedback === "Connecting to conversation...") {
@@ -445,20 +455,30 @@ function renderChatContactHandoffSlot(request, role, currentUser = getCurrentUse
 
   const slot = document.getElementById("chatContactHandoffSlot");
   if (!slot) return;
+  const messageList = document.getElementById("chatMessages");
+  const shouldScroll =
+    chatScrollPinnedToBottom ||
+    !messageList ||
+    (messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight <= 96);
+
   if (!request || !isActiveJobStatus(request.status)) {
     slot.replaceChildren();
     slot.hidden = true;
-    return;
-  }
-  const panel = role === "worker"
-    ? buildWorkerContactHandoffPanel(request, { showToggle: false })
-    : buildCustomerContactHandoffPanel(request);
-  if (panel) {
-    slot.replaceChildren(panel);
-    slot.hidden = false;
   } else {
-    slot.replaceChildren();
-    slot.hidden = true;
+    const panel = role === "worker"
+      ? buildWorkerContactHandoffPanel(request, { showToggle: false })
+      : buildCustomerContactHandoffPanel(request, { collapsible: true });
+    if (panel) {
+      slot.replaceChildren(panel);
+      slot.hidden = false;
+    } else {
+      slot.replaceChildren();
+      slot.hidden = true;
+    }
+  }
+
+  if (shouldScroll) {
+    scrollChatMessagesToBottom({ force: true });
   }
 }
 
@@ -577,6 +597,7 @@ export async function openChatForRequest(requestId) {
   returnTo = role;
   renderedMessageIds.clear();
   hasLoadedInitialConversation = false;
+  chatScrollPinnedToBottom = true;
 
   // Dismiss any open source modals and open chatModal immediately in loading state
   if (role === "customer") {
@@ -1013,6 +1034,28 @@ function handleChatActions(event) {
     return;
   }
 
+  const collapseContactBtn = target.closest(".contact-handoff-collapse-btn");
+  if (collapseContactBtn) {
+    const panel = collapseContactBtn.closest(".contact-handoff-panel");
+    const linksRow = panel?.querySelector(".contact-handoff-links");
+    if (panel && linksRow) {
+      const msgList = document.getElementById("chatMessages");
+      const shouldScroll =
+        chatScrollPinnedToBottom ||
+        !msgList ||
+        (msgList.scrollHeight - msgList.scrollTop - msgList.clientHeight <= 96);
+      const nextCollapsed = !linksRow.hidden;
+      linksRow.hidden = nextCollapsed;
+      panel.classList.toggle("is-collapsed", nextCollapsed);
+      collapseContactBtn.setAttribute("aria-expanded", String(!nextCollapsed));
+      setTextContent(collapseContactBtn, nextCollapsed ? "Show" : "Hide");
+      if (shouldScroll) {
+        scrollChatMessagesToBottom({ force: true });
+      }
+    }
+    return;
+  }
+
   const customerChatButton = target.closest("[data-open-customer-chat]");
   if (customerChatButton) {
     openChatForRequest(customerChatButton.dataset.openCustomerChat);
@@ -1090,13 +1133,30 @@ export function initializeChat({ showToast } = {}) {
     }
   });
 
+  // Track scroll pinning and keep bottom visible across contact bar / keyboard resizes
+  const messageListEl = document.getElementById("chatMessages");
+  if (messageListEl) {
+    lastObservedChatListHeight = messageListEl.clientHeight;
+    messageListEl.addEventListener("scroll", () => {
+      chatScrollPinnedToBottom =
+        messageListEl.scrollHeight - messageListEl.scrollTop - messageListEl.clientHeight <= 56;
+    });
+    if (typeof ResizeObserver === "function") {
+      const chatResizeObserver = new ResizeObserver(() => {
+        const nextHeight = messageListEl.clientHeight;
+        if (nextHeight > 0 && nextHeight !== lastObservedChatListHeight) {
+          lastObservedChatListHeight = nextHeight;
+          scrollChatMessagesToBottom();
+        }
+      });
+      chatResizeObserver.observe(messageListEl);
+    }
+  }
+
   // Ensure message log is visible when virtual keyboard opens
   input.addEventListener("focus", () => {
     setTimeout(() => {
-      const list = document.getElementById("chatMessages");
-      if (list) {
-        list.scrollTop = list.scrollHeight;
-      }
+      scrollChatMessagesToBottom({ force: true });
     }, 200);
   });
 
