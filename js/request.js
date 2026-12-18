@@ -44,6 +44,7 @@ import {
 } from "./security.js";
 import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
+import { normalizeIndianPhone } from "./contact-handoff.js";
 
 const markupPattern = /<\s*\/?\s*[a-z!][^>]*>/i;
 
@@ -207,6 +208,10 @@ function resetRequestForm(form, preserveDraft = false) {
   }
   const chatBtn = document.getElementById("requestSuccessChatBtn");
   if (chatBtn) chatBtn.hidden = true;
+  const shareToggle = document.getElementById("requestShareContact");
+  const sharePhoneWrap = document.getElementById("requestSharedPhoneWrap");
+  if (shareToggle) shareToggle.checked = false;
+  if (sharePhoneWrap) sharePhoneWrap.hidden = true;
   document.getElementById("requestFormView").hidden = false;
   document.getElementById("requestSuccess").hidden = true;
   document.getElementById("requestModal").querySelector(".modal").setAttribute("aria-labelledby", "requestTitle");
@@ -362,6 +367,9 @@ export function initializeRequestFlow() {
       const descField = document.getElementById("requestDescription");
       const locField = document.getElementById("requestLocation");
       const prefField = document.getElementById("preferredTime");
+      const shareField = document.getElementById("requestShareContact");
+      const sharedPhoneField = document.getElementById("requestSharedPhone");
+      const sharedPhoneWrap = document.getElementById("requestSharedPhoneWrap");
       if (descField && !descField.value && savedDraft.description) {
         descField.value = savedDraft.description;
       }
@@ -370,6 +378,13 @@ export function initializeRequestFlow() {
       }
       if (prefField && savedDraft.preferredTime) {
         prefField.value = savedDraft.preferredTime;
+      }
+      if (shareField && savedDraft.shareContact) {
+        shareField.checked = true;
+        if (sharedPhoneWrap) sharedPhoneWrap.hidden = false;
+        if (sharedPhoneField && !sharedPhoneField.value) {
+          sharedPhoneField.value = savedDraft.sharedPhone || currentUser?.phone || "";
+        }
       }
     }
 
@@ -496,6 +511,31 @@ export function initializeRequestFlow() {
     });
   }
 
+  const shareContactCheckbox = document.getElementById("requestShareContact");
+  const sharedPhoneWrap = document.getElementById("requestSharedPhoneWrap");
+  const sharedPhoneInput = document.getElementById("requestSharedPhone");
+  const sharedPhoneErrEl = document.getElementById("requestSharedPhoneError");
+  if (shareContactCheckbox && sharedPhoneWrap) {
+    shareContactCheckbox.addEventListener("change", () => {
+      const checked = shareContactCheckbox.checked;
+      sharedPhoneWrap.hidden = !checked;
+      if (checked && sharedPhoneInput) {
+        if (!sharedPhoneInput.value.trim()) {
+          const userPhone = getCurrentUser()?.phone || "";
+          if (userPhone) sharedPhoneInput.value = userPhone;
+        }
+        sharedPhoneInput.focus();
+      } else if (!checked && sharedPhoneInput && sharedPhoneErrEl) {
+        setFieldError(sharedPhoneInput, "", sharedPhoneErrEl);
+      }
+    });
+  }
+  if (sharedPhoneInput && sharedPhoneErrEl) {
+    sharedPhoneInput.addEventListener("input", () => {
+      setFieldError(sharedPhoneInput, "", sharedPhoneErrEl);
+    });
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
 
@@ -511,11 +551,17 @@ export function initializeRequestFlow() {
     const descriptionError = document.getElementById("requestDescriptionError");
     const locationError = document.getElementById("requestLocationError");
     const serviceError = document.getElementById("requestServiceError");
+    const shareContactEl = document.getElementById("requestShareContact");
+    const sharedPhoneEl = document.getElementById("requestSharedPhone");
+    const sharedPhoneErrorEl = document.getElementById("requestSharedPhoneError");
 
     const nameValue = customerName.value.trim();
     const descriptionValue = requestDescription.value.trim();
     const locationValue = requestLocation.value.trim();
     const preferredTimeValue = preferredTime.value;
+    const shareContact = Boolean(shareContactEl?.checked);
+    const sharedPhoneRaw = sharedPhoneEl ? sharedPhoneEl.value.trim() : "";
+    const sharedPhoneNorm = shareContact ? normalizeIndianPhone(sharedPhoneRaw) : null;
     const worker = getSelectedWorker();
     const serviceValue = requestService.value.trim();
     const validName = validatePersonName(nameValue);
@@ -530,14 +576,22 @@ export function initializeRequestFlow() {
       )
     );
     const validPreferredTime = ["As soon as possible", "Today", "Tomorrow", "Flexible"].includes(preferredTimeValue);
+    const validSharedPhone = !shareContact || Boolean(sharedPhoneNorm);
 
     setFieldError(customerName, validName ? "" : getSafeErrorMessage("invalidName"), nameError);
     setFieldError(requestDescription, validDescription ? "" : getSafeErrorMessage("invalidDescription"), descriptionError);
     setFieldError(requestLocation, validLocation ? "" : getSafeErrorMessage("invalidLocation"), locationError);
     setFieldError(requestService, validService ? "" : getSafeErrorMessage("invalidService"), serviceError);
     setFieldError(preferredTime, validPreferredTime ? "" : getSafeErrorMessage("invalidRequest"), preferredTimeError);
+    if (sharedPhoneEl && sharedPhoneErrorEl) {
+      setFieldError(
+        sharedPhoneEl,
+        validSharedPhone ? "" : "Enter a valid 10-digit Indian mobile number to share after acceptance.",
+        sharedPhoneErrorEl
+      );
+    }
 
-    if (!validName || !validDescription || !validLocation || !validService || !validPreferredTime || !worker) {
+    if (!validName || !validDescription || !validLocation || !validService || !validPreferredTime || !validSharedPhone || !worker) {
       recordSecurityEvent("VALIDATION_FAILURE", getUserRole());
       if (
         (!validName && /[<>]/.test(nameValue)) ||
@@ -563,6 +617,8 @@ export function initializeRequestFlow() {
         description: descriptionValue,
         location: locationValue,
         preferredTime: preferredTimeValue,
+        shareContact,
+        sharedPhone: sharedPhoneRaw,
         workerId: worker.id
       };
       setRequestFeedback(
@@ -672,6 +728,7 @@ export function initializeRequestFlow() {
         problemDescription: descriptionValue,
         customerLocation: locationValue,
         preferredTime: preferredTimeValue,
+        customerSharedPhone: sharedPhoneNorm ? sharedPhoneNorm.e164 : null,
         status: "Pending",
         createdAt
       });

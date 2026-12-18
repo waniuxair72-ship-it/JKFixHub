@@ -126,7 +126,7 @@ function initializeApp() {
   initializeRevealObserver();
   initializePointerMotion();
   initializeBrandReveal();
-  initializeSmartHome();
+  initializeSmartHome({ showToast });
   initializePwa({ showToast });
 
   resolveInitialWorkerDeepLink(searchHandle).catch(() => {

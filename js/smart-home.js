@@ -41,6 +41,92 @@ import { isCustomerOfficiallyVerified, isWorkerOfficiallyVerified } from "./memb
 let initialized = false;
 let isCustomerSyncing = false;
 let isWorkerSyncing = false;
+let smartHomeToastFn = null;
+let workerPollIntervalId = null;
+let workerVisibilityBound = false;
+let lastKnownWorkerPendingCount = null;
+let lastKnownWorkerUid = null;
+
+const WORKER_FOREGROUND_POLL_MS = 60000;
+
+function stopWorkerForegroundRefresh() {
+  if (workerPollIntervalId !== null) {
+    clearInterval(workerPollIntervalId);
+    workerPollIntervalId = null;
+  }
+}
+
+async function syncWorkerHomeRequests({ notifyOnIncrease = false } = {}) {
+  const user = getCurrentUser();
+  const workerUid = user?.workerId || user?.firebaseUid || user?.uid || user?.id;
+  if (
+    isWorkerSyncing ||
+    !isAuthenticated() ||
+    getUserRole() !== "worker" ||
+    user?.authProvider !== "firebase" ||
+    !workerUid ||
+    (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+    (typeof navigator !== "undefined" && navigator.onLine === false)
+  ) {
+    return;
+  }
+
+  isWorkerSyncing = true;
+  try {
+    const syncedRequests = await getWorkerFirestoreRequests(workerUid);
+    if (!Array.isArray(syncedRequests)) return;
+
+    const nextPending = syncedRequests.filter((r) => r.status === "Pending").length;
+    if (
+      notifyOnIncrease &&
+      lastKnownWorkerUid === workerUid &&
+      typeof lastKnownWorkerPendingCount === "number" &&
+      nextPending > lastKnownWorkerPendingCount &&
+      typeof smartHomeToastFn === "function"
+    ) {
+      smartHomeToastFn(
+        `New incoming service request! You have ${nextPending} pending request${nextPending === 1 ? "" : "s"}.`
+      );
+    }
+
+    lastKnownWorkerUid = workerUid;
+    lastKnownWorkerPendingCount = nextPending;
+    setStoredCustomerRequests(syncedRequests);
+    renderWorkerHome(user, { skipSync: true, skipAnnouncements: notifyOnIncrease });
+  } catch (err) {
+    console.warn("[JKFixHub Smart Home] Background worker request sync notice:", err);
+  } finally {
+    isWorkerSyncing = false;
+  }
+}
+
+function ensureWorkerForegroundRefresh(user) {
+  const workerUid = user?.workerId || user?.firebaseUid || user?.uid || user?.id;
+  const eligible =
+    Boolean(user) &&
+    isAuthenticated() &&
+    getUserRole() === "worker" &&
+    user.authProvider === "firebase" &&
+    Boolean(workerUid);
+
+  if (!eligible) {
+    stopWorkerForegroundRefresh();
+    lastKnownWorkerPendingCount = null;
+    lastKnownWorkerUid = null;
+    return;
+  }
+
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    stopWorkerForegroundRefresh();
+    return;
+  }
+
+  if (workerPollIntervalId === null) {
+    workerPollIntervalId = setInterval(() => {
+      syncWorkerHomeRequests({ notifyOnIncrease: true });
+    }, WORKER_FOREGROUND_POLL_MS);
+  }
+}
 
 /**
  * Updates the availability indicator color and accessible state.
@@ -401,23 +487,10 @@ export function renderWorkerHome(user, options = {}) {
   }
 
   // Background Firestore sync for live authenticated worker
-  const workerUid = user?.workerId || user?.firebaseUid || user?.uid || user?.id;
-  if (!options?.skipSync && !isWorkerSyncing && user?.authProvider === "firebase" && workerUid) {
-    isWorkerSyncing = true;
-    getWorkerFirestoreRequests(workerUid)
-      .then((syncedRequests) => {
-        if (Array.isArray(syncedRequests)) {
-          setStoredCustomerRequests(syncedRequests);
-          renderWorkerHome(user, { skipSync: true });
-        }
-      })
-      .catch((err) => {
-        console.warn("[JKFixHub Smart Home] Background worker request sync notice:", err);
-      })
-      .finally(() => {
-        isWorkerSyncing = false;
-      });
+  if (!options?.skipSync) {
+    syncWorkerHomeRequests({ notifyOnIncrease: Boolean(options?.notifyOnIncrease) });
   }
+  ensureWorkerForegroundRefresh(user);
 }
 
 /**
@@ -449,6 +522,9 @@ export function updateRoleBasedHome() {
   });
 
   if (!authed) {
+    stopWorkerForegroundRefresh();
+    lastKnownWorkerPendingCount = null;
+    lastKnownWorkerUid = null;
     if (!isAuthReady() && getPersistedSessionRole()) {
       // Session restoring: avoid flash of public hero; wait for authoritative auth
       publicHero.hidden = true;
@@ -466,6 +542,9 @@ export function updateRoleBasedHome() {
   }
 
   if (role === "admin") {
+    stopWorkerForegroundRefresh();
+    lastKnownWorkerPendingCount = null;
+    lastKnownWorkerUid = null;
     publicHero.hidden = false;
     customerHome.hidden = true;
     workerHome.hidden = true;
@@ -473,6 +552,9 @@ export function updateRoleBasedHome() {
   }
 
   if (role === "customer") {
+    stopWorkerForegroundRefresh();
+    lastKnownWorkerPendingCount = null;
+    lastKnownWorkerUid = null;
     publicHero.hidden = true;
     workerHome.hidden = true;
     customerHome.hidden = false;
@@ -492,9 +574,28 @@ export function updateRoleBasedHome() {
 /**
  * Initializes smart home interactive event listeners and routing.
  */
-export function initializeSmartHome() {
+export function initializeSmartHome({ showToast } = {}) {
+  if (typeof showToast === "function") {
+    smartHomeToastFn = showToast;
+  }
   if (typeof document === "undefined" || initialized) return;
   initialized = true;
+
+  if (!workerVisibilityBound) {
+    workerVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!isAuthenticated() || getUserRole() !== "worker") {
+        stopWorkerForegroundRefresh();
+        return;
+      }
+      if (document.visibilityState === "visible") {
+        syncWorkerHomeRequests({ notifyOnIncrease: true });
+        ensureWorkerForegroundRefresh(getCurrentUser());
+      } else {
+        stopWorkerForegroundRefresh();
+      }
+    });
+  }
 
   // 1. Customer Search Form submission
   const customerSearchForm = document.getElementById("customerHomeSearchForm");
@@ -551,9 +652,11 @@ export function initializeSmartHome() {
         if (isCustomer()) requests = getCustomerRequests();
       } catch (_) {}
 
-      const accepted = requests.filter((r) => r.status === "Accepted");
-      if (accepted.length > 0) {
+      const accepted = requests.filter((r) => ["Accepted", "accepted", "in_progress"].includes(r.status));
+      if (accepted.length === 1) {
         openChatForRequest(accepted[0].id);
+      } else if (accepted.length > 1) {
+        openCustomerRequests({ focusActive: true });
       } else {
         openCustomerRequests();
       }
@@ -585,9 +688,11 @@ export function initializeSmartHome() {
         if (isWorker()) workerRequests = getWorkerCustomerRequests();
       } catch (_) {}
 
-      const accepted = workerRequests.filter((r) => r.status === "Accepted");
-      if (accepted.length > 0) {
+      const accepted = workerRequests.filter((r) => ["Accepted", "accepted", "in_progress"].includes(r.status));
+      if (accepted.length === 1) {
         openChatForRequest(accepted[0].id);
+      } else if (accepted.length > 1) {
+        if (openWorkerDashboard({ focusActive: true })) openModal("authModal");
       } else {
         if (openWorkerDashboard()) openModal("authModal");
       }
@@ -599,7 +704,6 @@ export function initializeSmartHome() {
   if (workerProfileBtn) {
     workerProfileBtn.addEventListener("click", () => {
       openProfileEditor("home");
-      openModal("workerProfileEditModal");
     });
   }
 

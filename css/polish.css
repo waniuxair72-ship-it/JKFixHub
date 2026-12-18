@@ -1604,6 +1604,53 @@ body #webgl-background {
   font-size: 0.8rem;
 }
 
+.request-share-contact-group {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(17, 18, 21, 0.14);
+  background: rgba(244, 239, 230, 0.55);
+}
+
+.request-form label.request-share-contact-toggle {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.request-share-contact-toggle input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  margin: 2px 0 0;
+  accent-color: #D9381E;
+  cursor: pointer;
+}
+
+.request-shared-phone-wrap[hidden] {
+  display: none;
+}
+
+.request-shared-phone-wrap {
+  margin-top: 10px;
+}
+
+[data-theme="dark"] .request-share-contact-group {
+  background: rgba(244, 239, 230, 0.04);
+  border-color: rgba(244, 239, 230, 0.14);
+  color: #F4EFE6;
+}
+
+[data-theme="dark"] .request-form label.request-share-contact-toggle span {
+  color: rgba(244, 239, 230, 0.88);
+}
+
+[data-theme="dark"] .request-form .request-error {
+  color: #ff9c8a;
+}
+
 @media (max-width: 640px) {
   .request-form {
     grid-template-columns: 1fr;

@@ -286,6 +286,7 @@ let workerDashboardUnsubscribe = null;
 let activeListeningWorkerId = null;
 let latestWorkerRequests = [];
 let notifyToast = null;
+let pendingFocusActiveChat = false;
 
 export function stopWorkerDashboardSubscription() {
   const previousWorkerId = activeListeningWorkerId;
@@ -401,6 +402,17 @@ export function renderWorkerRequestsList(requests, worker) {
   });
 
   requestsContainer.replaceChildren(...requests.map(buildRequestCard));
+
+  if (pendingFocusActiveChat) {
+    pendingFocusActiveChat = false;
+    const firstChatBtn = requestsContainer.querySelector('[data-request-action="chat"]');
+    const firstActiveCard = firstChatBtn?.closest(".dashboard-request-card") || firstChatBtn;
+    if (firstActiveCard && typeof firstActiveCard.scrollIntoView === "function") {
+      setTimeout(() => {
+        firstActiveCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    }
+  }
 }
 
 export function startWorkerDashboardSubscription(worker) {
@@ -988,7 +1000,20 @@ async function handleProfileSave(event) {
         }
       } catch (firestoreErr) {
         console.warn("[JKFixHub Worker Dashboard] Firestore update error:", firestoreErr?.message || firestoreErr);
-        setFeedback("Failed to update profile in database.", true);
+        const isPermissionDenied =
+          firestoreErr?.code === "permission-denied" ||
+          /permission[- ]denied/i.test(firestoreErr?.message || "");
+        const isUnverifiedEmail =
+          user?.authProvider === "firebase" &&
+          (auth?.currentUser?.emailVerified === false || user?.emailVerified === false);
+        if (isPermissionDenied && isUnverifiedEmail) {
+          setFeedback(
+            "Please verify your email address before editing your profile. Check your inbox or resend verification.",
+            true
+          );
+        } else {
+          setFeedback("Failed to update profile in database.", true);
+        }
         return;
       }
     } catch (firebaseErr) {
@@ -1060,7 +1085,9 @@ async function handleProfileSave(event) {
   const feedbackEl = document.getElementById("workerDashboardFeedback");
   if (feedbackEl) setTextContent(feedbackEl, "Worker profile updated successfully.");
 
-  if (editProfileOrigin === "account") {
+  if (editProfileOrigin === "home") {
+    if (notifyToast) notifyToast("Worker profile updated successfully.");
+  } else if (editProfileOrigin === "account") {
     openModal("authModal");
   } else {
     openModal("authModal");
@@ -1071,10 +1098,15 @@ async function handleProfileSave(event) {
   }
 }
 
-export function openWorkerDashboard() {
+export function openWorkerDashboard(options = {}) {
+  const focusActive = Boolean(options && typeof options === "object" && options.focusActive);
+  pendingFocusActiveChat = focusActive;
   installWorkerReviewsSection();
   const worker = getActiveWorker();
-  if (!worker) return false;
+  if (!worker) {
+    pendingFocusActiveChat = false;
+    return false;
+  }
 
   if (typeof window !== "undefined" && window.location.hash !== "#worker-dashboard") {
     if (window.history?.replaceState) {
@@ -1093,6 +1125,11 @@ export function openWorkerDashboard() {
   modal.classList.add("worker-dashboard-open");
   modal.setAttribute("aria-labelledby", "workerDashboardTitle");
   renderDashboard(worker);
+
+  if (focusActive) {
+    const feedbackEl = document.getElementById("workerDashboardFeedback");
+    if (feedbackEl) setTextContent(feedbackEl, "Select an active job below to open its chat.");
+  }
 
   // Load inline worker announcements inside Worker Dashboard view
   if (typeof document !== "undefined") {

@@ -2819,6 +2819,11 @@ export async function createFirestoreServiceRequest(requestData) {
     updatedAt: createdAt
   };
 
+  const sharedCustomerPhone = normalizeIndianPhone(requestData?.customerSharedPhone);
+  if (sharedCustomerPhone) {
+    docPayload.customerSharedPhone = sharedCustomerPhone.e164;
+  }
+
   try {
     const { db } = await initializeFirestoreClient();
     const methods = await getFirestoreMethods();
@@ -2877,10 +2882,13 @@ export async function getWorkerFirestoreRequests(workerUid) {
     if (!db || !methods || typeof methods.collection !== "function") return [];
 
     const colRef = methods.collection(db, "requests");
-    const q = methods.query(
-      colRef,
-      methods.where("workerUid", "==", workerUid)
-    );
+    const queryConstraints = [methods.where("workerUid", "==", workerUid)];
+    if (typeof methods.orderBy === "function" && typeof methods.limit === "function") {
+      queryConstraints.push(methods.orderBy("createdAt", "desc"), methods.limit(50));
+    } else if (typeof methods.limit === "function") {
+      queryConstraints.push(methods.limit(50));
+    }
+    const q = methods.query(colRef, ...queryConstraints);
 
     const snapshot = await methods.getDocs(q);
     const requests = [];
@@ -3427,7 +3435,13 @@ export async function subscribeToWorkerFirestoreRequests(workerUid, onUpdate, on
     }
 
     const colRef = methods.collection(db, "requests");
-    const q = methods.query(colRef, methods.where("workerUid", "==", workerKey));
+    const queryConstraints = [methods.where("workerUid", "==", workerKey)];
+    if (typeof methods.orderBy === "function" && typeof methods.limit === "function") {
+      queryConstraints.push(methods.orderBy("createdAt", "desc"), methods.limit(50));
+    } else if (typeof methods.limit === "function") {
+      queryConstraints.push(methods.limit(50));
+    }
+    const q = methods.query(colRef, ...queryConstraints);
 
     const actualUnsubscribe = methods.onSnapshot(
       q,
@@ -3713,9 +3727,15 @@ export async function subscribeToFirestoreChatMessages(chatId, onUpdate, onError
     }
 
     const messagesCol = methods.collection(db, "chats", chatId, "messages");
+    const messagesQuery =
+      typeof methods.query === "function" &&
+      typeof methods.orderBy === "function" &&
+      typeof methods.limit === "function"
+        ? methods.query(messagesCol, methods.orderBy("createdAt", "desc"), methods.limit(100))
+        : messagesCol;
 
     const actualUnsubscribe = methods.onSnapshot(
-      messagesCol,
+      messagesQuery,
       (snapshot) => {
         if (isCleanedUp || !snapshot) return;
         const messages = [];

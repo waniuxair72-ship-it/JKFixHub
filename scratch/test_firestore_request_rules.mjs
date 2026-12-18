@@ -612,6 +612,186 @@ if (!emulatorLive) {
     const adminDel = await deleteDocAsUser("requests", "req-delete-test", "admin-1");
     assert.equal(adminDel.status, 200);
   });
+
+  // -----------------------------------------------------------
+  // /workers Starting Rate Validation (isValidWorkerStartingRate)
+  // -----------------------------------------------------------
+  const baseNewWorker = {
+    name: "Rate Test Worker",
+    service: "Plumbing",
+    district: "Shopian",
+    experience: "3 years",
+    availability: "Available",
+    isVerified: false,
+    status: "pending",
+    reviewCount: 0
+  };
+
+  await runAsyncTest("4a. Worker create with valid startingRateType='none' / 'free_estimate' / 'visit_fee' / 'starting_at' is ALLOWED (200)", async () => {
+    const resNone = await createDocAsUser("workers", "worker-rate-none", {
+      ...baseNewWorker,
+      startingRateType: "none"
+    }, "worker-rate-none");
+    assert.equal(resNone.status, 200);
+
+    const resFree = await createDocAsUser("workers", "worker-rate-free", {
+      ...baseNewWorker,
+      startingRateType: "free_estimate"
+    }, "worker-rate-free");
+    assert.equal(resFree.status, 200);
+
+    const resVisit = await createDocAsUser("workers", "worker-rate-visit", {
+      ...baseNewWorker,
+      startingRateType: "visit_fee",
+      startingRateAmount: 250
+    }, "worker-rate-visit");
+    assert.equal(resVisit.status, 200);
+
+    const resStart = await createDocAsUser("workers", "worker-rate-start", {
+      ...baseNewWorker,
+      startingRateType: "starting_at",
+      startingRateAmount: 500
+    }, "worker-rate-start");
+    assert.equal(resStart.status, 200);
+  });
+
+  await runAsyncTest("4b. Worker create with invalid starting rate (negative, 0, decimal, out-of-range, stale amount) is DENIED (403)", async () => {
+    const cases = [
+      { id: "worker-bad-neg", data: { ...baseNewWorker, startingRateType: "visit_fee", startingRateAmount: -50 } },
+      { id: "worker-bad-zero", data: { ...baseNewWorker, startingRateType: "visit_fee", startingRateAmount: 0 } },
+      { id: "worker-bad-dec", data: { ...baseNewWorker, startingRateType: "starting_at", startingRateAmount: 199.5 } },
+      { id: "worker-bad-visit-max", data: { ...baseNewWorker, startingRateType: "visit_fee", startingRateAmount: 5001 } },
+      { id: "worker-bad-start-max", data: { ...baseNewWorker, startingRateType: "starting_at", startingRateAmount: 50001 } },
+      { id: "worker-bad-stale-none", data: { ...baseNewWorker, startingRateType: "none", startingRateAmount: 200 } },
+      { id: "worker-bad-stale-free", data: { ...baseNewWorker, startingRateType: "free_estimate", startingRateAmount: 150 } },
+      { id: "worker-bad-type", data: { ...baseNewWorker, startingRateType: "hourly_magic", startingRateAmount: 200 } }
+    ];
+    for (const c of cases) {
+      const res = await createDocAsUser("workers", c.id, c.data, c.id);
+      assert.equal(res.status, 403, `Expected 403 for ${c.id}, got ${res.status}`);
+    }
+  });
+
+  await runAsyncTest("4c. Verified-email worker updating startingRateType & amount cleanly is ALLOWED (200); invalid update is DENIED (403)", async () => {
+    const okUpd = await updateDocAsUser("workers", "worker-rate-visit", {
+      startingRateType: "starting_at",
+      startingRateAmount: 450
+    }, ["startingRateType", "startingRateAmount"], "worker-rate-visit");
+    assert.equal(okUpd.status, 200);
+
+    const clearToFree = await updateDocAsUser("workers", "worker-rate-visit", {
+      startingRateType: "free_estimate",
+      startingRateAmount: null
+    }, ["startingRateType", "startingRateAmount"], "worker-rate-visit");
+    assert.equal(clearToFree.status, 200);
+
+    const badUpd = await updateDocAsUser("workers", "worker-rate-visit", {
+      startingRateType: "visit_fee",
+      startingRateAmount: 9000
+    }, ["startingRateType", "startingRateAmount"], "worker-rate-visit");
+    assert.equal(badUpd.status, 403);
+  });
+
+  // -----------------------------------------------------------
+  // /requests Opt-In Contact Sharing & Lifecycle Scrubbing
+  // -----------------------------------------------------------
+  await runAsyncTest("5a. Customer creating Pending request with optional customerSharedPhone is ALLOWED (200), private to participants, and immutable on cancel", async () => {
+    const resCreate = await createDocAsUser("requests", "req-cust-phone-1", {
+      ...baseRequest,
+      id: "req-cust-phone-1",
+      customerSharedPhone: "+919876543210"
+    }, "cust-1");
+    assert.equal(resCreate.status, 200);
+
+    const unrelatedRead = await getDocAsUser("requests", "req-cust-phone-1", "cust-2");
+    assert.equal(unrelatedRead.status, 403);
+
+    const tamperPhone = await updateDocAsUser("requests", "req-cust-phone-1", {
+      status: "Cancelled",
+      customerSharedPhone: "+919999999999"
+    }, ["status", "customerSharedPhone"], "cust-1");
+    assert.equal(tamperPhone.status, 403);
+  });
+
+  await runAsyncTest("5b. Assigned worker toggling WhatsApp/Call sharing ON and OFF on Accepted request is ALLOWED (200); invalid inputs or non-worker DENIED (403)", async () => {
+    await seedDocument("requests", "req-share-1", {
+      ...baseRequest,
+      id: "req-share-1",
+      status: "Accepted"
+    });
+
+    const unauthShare = await updateDocAsUser("requests", "req-share-1", {
+      workerContactShared: true,
+      workerSharedPhone: "+919876543210",
+      updatedAt: "2026-10-13T12:05:00.000Z"
+    }, ["workerContactShared", "workerSharedPhone", "updatedAt"], "worker-2");
+    assert.equal(unauthShare.status, 403);
+
+    const custShare = await updateDocAsUser("requests", "req-share-1", {
+      workerContactShared: true,
+      workerSharedPhone: "+919876543210",
+      updatedAt: "2026-10-13T12:05:00.000Z"
+    }, ["workerContactShared", "workerSharedPhone", "updatedAt"], "cust-1");
+    assert.equal(custShare.status, 403);
+
+    const badPhoneShare = await updateDocAsUser("requests", "req-share-1", {
+      workerContactShared: true,
+      workerSharedPhone: "12345",
+      updatedAt: "2026-10-13T12:05:00.000Z"
+    }, ["workerContactShared", "workerSharedPhone", "updatedAt"], "worker-1");
+    assert.equal(badPhoneShare.status, 403);
+
+    const pendingShare = await updateDocAsUser("requests", "req-pending-1", {
+      workerContactShared: true,
+      workerSharedPhone: "+919876543210",
+      updatedAt: "2026-10-13T12:05:00.000Z"
+    }, ["workerContactShared", "workerSharedPhone", "updatedAt"], "worker-1");
+    assert.equal(pendingShare.status, 403);
+
+    const enableShare = await updateDocAsUser("requests", "req-share-1", {
+      workerContactShared: true,
+      workerSharedPhone: "+919876543210",
+      contactSharedAt: "2026-10-13T12:05:00.000Z",
+      updatedAt: "2026-10-13T12:05:00.000Z"
+    }, ["workerContactShared", "workerSharedPhone", "contactSharedAt", "updatedAt"], "worker-1");
+    assert.equal(enableShare.status, 200);
+
+    const disableShare = await updateDocAsUser("requests", "req-share-1", {
+      workerContactShared: false,
+      workerSharedPhone: null,
+      contactSharedAt: null,
+      updatedAt: "2026-10-13T12:06:00.000Z"
+    }, ["workerContactShared", "workerSharedPhone", "contactSharedAt", "updatedAt"], "worker-1");
+    assert.equal(disableShare.status, 200);
+  });
+
+  await runAsyncTest("5c. Marking Accepted -> Completed enforces clearing workerContactShared & workerSharedPhone (unscrubbed DENIED 403, scrubbed ALLOWED 200)", async () => {
+    await seedDocument("requests", "req-complete-scrub", {
+      ...baseRequest,
+      id: "req-complete-scrub",
+      status: "Accepted",
+      workerContactShared: true,
+      workerSharedPhone: "+919876543210",
+      contactSharedAt: "2026-10-13T12:05:00.000Z"
+    });
+
+    const unscrubbedComplete = await updateDocAsUser("requests", "req-complete-scrub", {
+      status: "Completed",
+      completedAt: "2026-10-13T12:15:00.000Z",
+      updatedAt: "2026-10-13T12:15:00.000Z"
+    }, ["status", "completedAt", "updatedAt"], "worker-1");
+    assert.equal(unscrubbedComplete.status, 403);
+
+    const scrubbedComplete = await updateDocAsUser("requests", "req-complete-scrub", {
+      status: "Completed",
+      completedAt: "2026-10-13T12:15:00.000Z",
+      updatedAt: "2026-10-13T12:15:00.000Z",
+      workerContactShared: false,
+      workerSharedPhone: null,
+      contactSharedAt: null
+    }, ["status", "completedAt", "updatedAt", "workerContactShared", "workerSharedPhone", "contactSharedAt"], "worker-1");
+    assert.equal(scrubbedComplete.status, 200);
+  });
 }
 
 console.log("\n==================================================");

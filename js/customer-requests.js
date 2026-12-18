@@ -338,7 +338,8 @@ function renderCustomerRequests() {
   return true;
 }
 
-export async function openCustomerRequests() {
+export async function openCustomerRequests(options = {}) {
+  const focusActive = Boolean(options && typeof options === "object" && options.focusActive);
   if (!canViewCustomerRequests()) return false;
   if (typeof window !== "undefined" && window.location.hash !== "#requests") {
     if (window.history?.replaceState) {
@@ -353,6 +354,17 @@ export async function openCustomerRequests() {
   document.getElementById("menuButton")?.setAttribute("aria-expanded", "false");
   closeModal("authModal");
   openModal("customerRequestsModal");
+
+  if (focusActive) {
+    setRequestsFeedback("Select an active request below to open its chat.");
+    const firstChatBtn = document.querySelector('#customerRequestsList [data-open-customer-chat]');
+    const firstActiveCard = firstChatBtn?.closest(".customer-request-card") || firstChatBtn;
+    if (firstActiveCard && typeof firstActiveCard.scrollIntoView === "function") {
+      setTimeout(() => {
+        firstActiveCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    }
+  }
 
   // Load inline customer announcements inside Customer Requests modal
   if (typeof document !== "undefined") {
