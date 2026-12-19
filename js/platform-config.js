@@ -28,6 +28,9 @@ export const DEFAULT_SUPPORT_EMAIL = "jkfixhub@gmail.com";
 export const DEFAULT_SUPPORT_INSTAGRAM_URL = "https://www.instagram.com/jkfixhub/";
 export const DEFAULT_SUPPORT_HELP_NOTE =
   "Have questions, feedback, or need help with a repair request? Reach out to our Jammu & Kashmir support team.";
+export const DEFAULT_PRIVACY_URL = "./privacy.html";
+export const DEFAULT_TERMS_URL = "./terms.html";
+export const DEFAULT_DELETE_ACCOUNT_URL = "./delete-account.html";
 export const DEFAULT_QUICK_SERVICES = Object.freeze([
   "Electrician",
   "Washing Machine Repair",
@@ -1145,31 +1148,36 @@ export function syncSiteContentFromConfig(config = cachedPlatformConfig) {
     }
   }
 
-  // 5. Optional Footer Legal Links (only show non-empty sanitized URLs)
+  // 5. Footer Legal Links (defaults to local legal pages; Admin Panel overrides when non-empty)
   const legalWrap = document.getElementById("footerLegalLinks");
   if (legalWrap) {
     legalWrap.replaceChildren();
     const legalEntries = [
-      { label: "Privacy Policy", url: sanitizeConfigUrl(config.privacyUrl || "", { allowMailto: false, allowRelative: true }) },
-      { label: "Terms of Service", url: sanitizeConfigUrl(config.termsUrl || "", { allowMailto: false, allowRelative: true }) },
-      { label: "Account Deletion", url: sanitizeConfigUrl(config.deleteAccountUrl || "", { allowMailto: false, allowRelative: true }) }
-    ].filter((e) => Boolean(e.url));
+      {
+        label: "Privacy Policy",
+        url: sanitizeConfigUrl(config.privacyUrl || "", { allowMailto: false, allowRelative: true }) || DEFAULT_PRIVACY_URL
+      },
+      {
+        label: "Terms of Service",
+        url: sanitizeConfigUrl(config.termsUrl || "", { allowMailto: false, allowRelative: true }) || DEFAULT_TERMS_URL
+      },
+      {
+        label: "Account Deletion",
+        url: sanitizeConfigUrl(config.deleteAccountUrl || "", { allowMailto: false, allowRelative: true }) || DEFAULT_DELETE_ACCOUNT_URL
+      }
+    ];
 
-    if (legalEntries.length === 0) {
-      legalWrap.hidden = true;
-    } else {
-      legalWrap.hidden = false;
-      legalEntries.forEach((entry) => {
-        const a = document.createElement("a");
-        a.className = "footer-legal-link";
-        a.href = entry.url;
-        if (/^https?:/i.test(entry.url)) {
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-        }
-        setTextContent(a, entry.label);
-        legalWrap.appendChild(a);
-      });
-    }
+    legalWrap.hidden = false;
+    legalEntries.forEach((entry) => {
+      const a = document.createElement("a");
+      a.className = "footer-legal-link";
+      a.href = entry.url;
+      if (/^https?:/i.test(entry.url)) {
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+      }
+      setTextContent(a, entry.label);
+      legalWrap.appendChild(a);
+    });
   }
 }
