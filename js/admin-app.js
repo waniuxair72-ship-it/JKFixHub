@@ -4912,9 +4912,14 @@ async function renderSettingsView(container) {
   const themeH3 = document.createElement("h3");
   themeH3.textContent = "Admin Interface Theme";
   const themeP = document.createElement("p");
-  themeP.textContent = "Switch cleanly between high-contrast Light Mode and obsidian-forest Dark Mode.";
+  themeP.textContent = "Follow your device theme automatically, or pick Light Mode or Dark Mode.";
   const themeBtns = document.createElement("div");
   themeBtns.className = "admin-table-actions";
+  const systemBtn = document.createElement("button");
+  systemBtn.type = "button";
+  systemBtn.className = "admin-btn-subtle";
+  systemBtn.setAttribute("data-theme-choice", "system");
+  systemBtn.textContent = "◐ System (Auto)";
   const lightBtn = document.createElement("button");
   lightBtn.type = "button";
   lightBtn.className = "admin-btn-subtle";
@@ -4925,7 +4930,7 @@ async function renderSettingsView(container) {
   darkBtn.className = "admin-btn-subtle";
   darkBtn.setAttribute("data-theme-choice", "dark");
   darkBtn.textContent = "🌙 Dark Theme";
-  themeBtns.append(lightBtn, darkBtn);
+  themeBtns.append(systemBtn, lightBtn, darkBtn);
   themeCard.append(themeH3, themeP, themeBtns);
   grid.appendChild(themeCard);
 
@@ -5100,9 +5105,16 @@ function mountAdminShell(adminSession) {
   themeToggleBtn.type = "button";
   themeToggleBtn.className = "admin-theme-toggle-btn";
   themeToggleBtn.setAttribute("data-theme-toggle", "");
-  themeToggleBtn.setAttribute("aria-label", "Toggle light and dark theme");
-  themeToggleBtn.title = "Switch Light / Dark theme";
-  themeToggleBtn.textContent = "🌓";
+  themeToggleBtn.setAttribute("aria-label", "Theme: System Auto. Click to cycle System, Light, or Dark.");
+  themeToggleBtn.title = "Switch theme (Auto / Light / Dark)";
+  const themeIconSpan = document.createElement("span");
+  themeIconSpan.className = "admin-theme-icon";
+  themeIconSpan.setAttribute("aria-hidden", "true");
+  themeIconSpan.textContent = "◐";
+  const themeLabelSpan = document.createElement("span");
+  themeLabelSpan.className = "admin-theme-label";
+  themeLabelSpan.textContent = "Auto";
+  themeToggleBtn.append(themeIconSpan, themeLabelSpan);
 
   const sessionBadge = document.createElement("div");
   sessionBadge.className = "admin-session-badge";

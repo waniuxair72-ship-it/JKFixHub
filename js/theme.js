@@ -1,13 +1,74 @@
 // ==========================================
 // #THEME_MANAGEMENT
-// JK FixHub Dual-Theme Controller (Light: Design 9 / Dark: Design 8)
+// JK FixHub Theme Controller — System (Auto) / Light / Dark
 // ==========================================
 
 export const THEME_STORAGE_KEY = "jkfixhub_theme";
+export const SUPPORTED_THEME_MODES = Object.freeze(["system", "light", "dark"]);
 export const SUPPORTED_THEMES = Object.freeze(["light", "dark"]);
 
+let currentThemeMode = "system";
+let adminDefaultThemeOverride = null;
+
+function isValidThemeMode(val) {
+  return val === "system" || val === "light" || val === "dark";
+}
+
+function readSavedThemeMode() {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return isValidThemeMode(saved) ? saved : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getSystemResolvedTheme() {
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "light";
+}
+
+function resolveVisualTheme(mode) {
+  if (mode === "light" || mode === "dark") return mode;
+  return getSystemResolvedTheme();
+}
+
+function getModeCycleNext(mode) {
+  if (mode === "system") return "light";
+  if (mode === "light") return "dark";
+  return "system";
+}
+
+function getToggleButtonDisplay(mode, resolved) {
+  if (mode === "system") {
+    return {
+      text: "Auto",
+      icon: "◐",
+      ariaLabel: `Theme: System Auto (currently ${resolved}). Click to switch to Light mode.`,
+      title: `Theme: System (${resolved}) — Click for Light`
+    };
+  }
+  if (mode === "light") {
+    return {
+      text: "Light",
+      icon: "☀",
+      ariaLabel: "Theme: Light. Click to switch to Dark mode.",
+      title: "Theme: Light — Click for Dark"
+    };
+  }
+  return {
+    text: "Dark",
+    icon: "☾",
+    ariaLabel: "Theme: Dark. Click to switch to System Auto mode.",
+    title: "Theme: Dark — Click for System (Auto)"
+  };
+}
+
 /**
- * Returns currently active theme ('light' | 'dark').
+ * Returns currently active resolved visual theme ('light' | 'dark').
  */
 export function getTheme() {
   if (typeof document === "undefined") return "light";
@@ -15,79 +76,123 @@ export function getTheme() {
 }
 
 /**
- * Applies a theme ('light' | 'dark') to document root.
- * Updates data-theme attribute, color-scheme property, meta theme-color,
- * and syncs all toggle buttons across drawer, menu, and dialogs.
- *
- * @param {'light'|'dark'} newTheme
- * @param {boolean} persist Whether to save the choice in localStorage.
+ * Returns currently active theme preference mode ('system' | 'light' | 'dark').
  */
-export function setTheme(newTheme, persist = true) {
-  const theme = newTheme === "dark" ? "dark" : "light";
+export function getThemeMode() {
+  return currentThemeMode;
+}
+
+/**
+ * Applies a theme mode ('system' | 'light' | 'dark') to document root.
+ * Resolves 'system' via prefers-color-scheme without losing the user's mode choice.
+ *
+ * @param {'system'|'light'|'dark'} newMode
+ * @param {boolean} persist Whether to save the choice in localStorage.
+ * @returns {'light'|'dark'} Resolved visual theme applied.
+ */
+export function setTheme(newMode, persist = true) {
+  const mode = isValidThemeMode(newMode) ? newMode : "system";
+  currentThemeMode = mode;
+
+  if (persist) {
+    adminDefaultThemeOverride = null;
+  }
+
+  const resolved = resolveVisualTheme(mode);
 
   if (typeof document !== "undefined") {
-    document.documentElement.setAttribute("data-theme", theme);
-    document.documentElement.style.colorScheme = theme;
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.setAttribute("data-theme-mode", mode);
+    document.documentElement.style.colorScheme = resolved;
 
-    // Update meta theme-color for mobile browser chrome
     let themeMeta = document.querySelector('meta[name="theme-color"]');
     if (!themeMeta) {
       themeMeta = document.createElement("meta");
       themeMeta.name = "theme-color";
       document.head.appendChild(themeMeta);
     }
-    themeMeta.content = theme === "dark" ? "#090d16" : "#ffffff";
+    themeMeta.content = resolved === "dark" ? "#090A0D" : "#F4EFE6";
 
-    // Update state of all theme-control buttons in DOM
+    // Sync 3-way segmented controls ([data-theme-choice="system|light|dark"])
     const themeButtons = document.querySelectorAll("[data-theme-choice]");
     themeButtons.forEach((btn) => {
       const choice = btn.getAttribute("data-theme-choice");
-      const isSelected = choice === theme;
+      const isSelected = choice === mode;
       btn.classList.toggle("active", isSelected);
       btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+      if (btn.getAttribute("role") !== "radio") {
+        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      }
     });
 
-    document.dispatchEvent(new CustomEvent("themechange", { detail: { theme } }));
+    // Sync cycle toggle buttons ([data-theme-toggle]) such as admin.html
+    const display = getToggleButtonDisplay(mode, resolved);
+    const toggleButtons = document.querySelectorAll("[data-theme-toggle]");
+    toggleButtons.forEach((btn) => {
+      btn.setAttribute("aria-label", display.ariaLabel);
+      btn.setAttribute("title", display.title);
+      btn.setAttribute("data-theme-mode-active", mode);
+      const labelEl = btn.querySelector(".admin-theme-label");
+      const iconEl = btn.querySelector(".admin-theme-icon");
+      if (iconEl && labelEl) {
+        iconEl.textContent = display.icon;
+        labelEl.textContent = display.text;
+      } else {
+        btn.textContent = `${display.icon} ${display.text}`;
+      }
+    });
+
+    document.dispatchEvent(new CustomEvent("themechange", { detail: { theme: resolved, mode } }));
   }
 
   if (persist && typeof localStorage !== "undefined") {
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
+      localStorage.setItem(THEME_STORAGE_KEY, mode);
     } catch (_) {}
   }
 
-  return theme;
+  return resolved;
 }
 
 /**
- * Toggles between light and dark themes.
+ * Explicit alias for setting preference mode ('system' | 'light' | 'dark').
+ */
+export function setThemeMode(newMode, persist = true) {
+  return setTheme(newMode, persist);
+}
+
+/**
+ * Applies an admin-configured defaultTheme ONLY when the visitor has not saved
+ * an explicit preference in localStorage.
+ */
+export function applyAdminDefaultTheme(defaultTheme) {
+  const saved = readSavedThemeMode();
+  if (saved) return getTheme();
+  const normalized = defaultTheme === "light" || defaultTheme === "dark" ? defaultTheme : "system";
+  adminDefaultThemeOverride = normalized === "system" ? null : normalized;
+  return setTheme(normalized, false);
+}
+
+/**
+ * Cycles theme preference: system -> light -> dark -> system.
  */
 export function toggleTheme() {
-  const current = getTheme();
-  return setTheme(current === "dark" ? "light" : "dark", true);
+  const next = getModeCycleNext(currentThemeMode);
+  return setTheme(next, true);
 }
 
 /**
- * Initializes theme controller and binds interactive controls.
+ * Initializes theme controller and binds interactive controls + OS/cross-tab listeners.
  */
 export function initializeTheme() {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
-  // Determine starting theme
-  let initialTheme = "light";
-  try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "dark" || saved === "light") {
-      initialTheme = saved;
-    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      initialTheme = "dark";
-    }
-  } catch (_) {}
+  const saved = readSavedThemeMode();
+  const initialMode = saved || adminDefaultThemeOverride || "system";
 
-  // Apply immediately
-  setTheme(initialTheme, false);
+  setTheme(initialMode, false);
 
-  window.__jkTheme = { getTheme, setTheme, toggleTheme };
+  window.__jkTheme = { getTheme, getThemeMode, setTheme, setThemeMode, toggleTheme, applyAdminDefaultTheme };
 
   // Global delegated click handler for theme options
   document.addEventListener("click", (event) => {
@@ -95,7 +200,7 @@ export function initializeTheme() {
     if (choiceBtn) {
       event.preventDefault();
       const choice = choiceBtn.getAttribute("data-theme-choice");
-      if (choice === "light" || choice === "dark") {
+      if (isValidThemeMode(choice)) {
         setTheme(choice, true);
       }
       return;
@@ -108,23 +213,28 @@ export function initializeTheme() {
     }
   });
 
-  // Listen to system preference changes if user hasn't explicitly set a preference
+  // Live device theme listener — applies immediately when mode is "system"
   if (window.matchMedia) {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleMediaChange = (e) => {
-      try {
-        const saved = localStorage.getItem(THEME_STORAGE_KEY);
-        // Only adapt automatically if user has not explicitly chosen a preference
-        if (!saved) {
-          setTheme(e.matches ? "dark" : "light", false);
-        }
-      } catch (_) {}
+    const handleMediaChange = () => {
+      if (currentThemeMode === "system" && !adminDefaultThemeOverride) {
+        setTheme("system", false);
+      }
     };
-
     if (typeof mediaQuery.addEventListener === "function") {
       mediaQuery.addEventListener("change", handleMediaChange);
     } else if (typeof mediaQuery.addListener === "function") {
       mediaQuery.addListener(handleMediaChange);
     }
   }
+
+  // Cross-tab sync when user changes theme on another JKFixHub page
+  window.addEventListener("storage", (event) => {
+    if (event.key !== THEME_STORAGE_KEY) return;
+    const nextMode = isValidThemeMode(event.newValue) ? event.newValue : "system";
+    if (isValidThemeMode(event.newValue)) {
+      adminDefaultThemeOverride = null;
+    }
+    setTheme(nextMode, false);
+  });
 }

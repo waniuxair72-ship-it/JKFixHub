@@ -2,17 +2,25 @@
  * Synchronous early theme & launch-intro initializer for JK FixHub.
  * Runs in <head> before <body> render to eliminate flash of wrong theme (FOUC)
  * and prevent first-frame flicker before the session opening reveal plays.
- * Respects localStorage saved preference, sessionStorage intro flag, and reduced motion.
+ * Defaults to "system" (prefers-color-scheme), respects saved "system"|"light"|"dark".
  */
 (function () {
   try {
-    const saved = localStorage.getItem("jkfixhub_theme");
-    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const theme = (saved === "dark" || saved === "light") ? saved : (prefersDark ? "dark" : "light");
+    var saved = localStorage.getItem("jkfixhub_theme");
+    var mode = (saved === "dark" || saved === "light" || saved === "system") ? saved : "system";
+    var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var theme = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+
     document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-theme-mode", mode);
     document.documentElement.style.colorScheme = theme;
 
-    let introShown = false;
+    var themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute("content", theme === "dark" ? "#090A0D" : "#F4EFE6");
+    }
+
+    var introShown = false;
     try {
       introShown = sessionStorage.getItem("jkfixhub_intro_shown") === "1";
     } catch (_) {}
@@ -28,9 +36,9 @@
         if (!window.__jkDarkroomRevealActive && document.documentElement.getAttribute("data-jk-intro") === "play") {
           document.documentElement.setAttribute("data-jk-intro", "done");
           document.documentElement.style.backgroundColor = "";
-          const splash = document.getElementById("appLaunchSplash");
+          var splash = document.getElementById("appLaunchSplash");
           if (splash) splash.hidden = true;
-          const canvas = document.getElementById("darkroomBathCanvas");
+          var canvas = document.getElementById("darkroomBathCanvas");
           if (canvas) {
             canvas.width = 0;
             canvas.height = 0;
@@ -43,4 +51,3 @@
     }
   } catch (_) {}
 })();
-

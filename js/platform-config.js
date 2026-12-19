@@ -16,7 +16,7 @@ import {
   getFirestoreMethods
 } from "./firebase-config.js";
 import { setTextContent, normalizeService, SERVICE_SYNONYMS } from "./security.js";
-import { THEME_STORAGE_KEY, setTheme } from "./theme.js";
+import { THEME_STORAGE_KEY, setTheme, applyAdminDefaultTheme } from "./theme.js";
 
 export const NO_EXPIRY_MS = 8640000000000000;
 
@@ -616,17 +616,17 @@ export function renderPublicAnnouncementsBanner(announcements) {
 }
 
 /**
- * Applies admin defaultTheme ONLY when the visitor has not saved an explicit theme choice.
+ * Applies admin defaultTheme ONLY when the visitor has not saved an explicit theme choice
+ * ("system", "light", or "dark").
  */
 export function applyDefaultThemeFromConfig(config = cachedPlatformConfig) {
   if (typeof window === "undefined") return;
-  const def = config?.defaultTheme;
-  if (def !== "light" && def !== "dark") return;
+  const def = ["system", "light", "dark"].includes(config?.defaultTheme) ? config.defaultTheme : "system";
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return;
+    if (saved === "system" || saved === "light" || saved === "dark") return;
   } catch (_) {}
-  setTheme(def, false);
+  applyAdminDefaultTheme(def);
 }
 
 /**

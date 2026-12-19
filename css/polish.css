@@ -7082,18 +7082,20 @@ button.is-loading {
 
 .theme-option-btn {
   flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 6px 12px;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: #64748b;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
@@ -7143,8 +7145,8 @@ button.is-loading {
 
 .theme-segmented-control.theme-compact .theme-option-btn {
   min-height: 32px;
-  padding: 4px 10px;
-  font-size: 0.8rem;
+  padding: 4px 6px;
+  font-size: 0.76rem;
   font-weight: 700;
 }
 
