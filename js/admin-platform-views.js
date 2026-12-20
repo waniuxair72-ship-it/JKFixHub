@@ -69,11 +69,94 @@ function createStatusPill(text, toneClass) {
   return pill;
 }
 
+const SETTING_FRIENDLY_LABELS = Object.freeze({
+  maintenanceMode: "Maintenance Mode",
+  maintenanceMessage: "Maintenance Notice Text",
+  maintenanceStart: "Maintenance Start Time",
+  maintenanceEnd: "Maintenance End Time",
+  customerRegistrationEnabled: "Customer Signups Open",
+  workerRegistrationEnabled: "Worker Signups Open",
+  newRequestsEnabled: "New Bookings Open",
+  newRequestsPauseMessage: "Paused Bookings Message",
+  publicBannerEnabled: "Top Notice Bar Visible",
+  publicBannerMessage: "Top Notice Text",
+  publicBannerLinkUrl: "Top Notice Link",
+  publicBannerLinkLabel: "Top Notice Button Text",
+  heroHeadline: "Home Page Headline",
+  heroSubtitle: "Home Page Subtitle",
+  heroCoverageText: "Home Page Areas Line",
+  heroCtaLabel: "Main Button Text",
+  supportEmail: "Support Email",
+  supportInstagramUrl: "Instagram Link",
+  supportWhatsapp: "WhatsApp Helpline",
+  supportHelpNote: "Help Window Note",
+  bookingCustomerPhoneOptInEnabled: "Customer Phone Opt-In",
+  workerContactHandoffEnabled: "Worker WhatsApp/Call Share",
+  reviewsEnabled: "Customer Reviews Allowed",
+  reportsEnabled: "Safety Reports Allowed",
+  defaultTheme: "First-Visit Theme",
+  privacyUrl: "Privacy Policy Link",
+  termsUrl: "Terms of Use Link",
+  deleteAccountUrl: "Account Delete Page Link",
+  defaultLaunchDistrict: "Default Starting District",
+  quickServices: "Quick Search Chips",
+  featuredWorkerIds: "Top Trusted Workers",
+  minStartingRate: "Allowed Min Price (₹)",
+  maxStartingRate: "Allowed Max Price (₹)",
+  sponsorAds: "Local Shop Ads",
+  sponsorTrackingEnabled: "Count Shop Ad Clicks",
+  sponsoredWorkers: "Paid Top Placements",
+  activeSeasonalPreset: "Season Banner",
+  emergencyFilterEnabled: "'Aaj Chahiye' Filter",
+  services: "Services List",
+  districts: "Districts List"
+});
+
+function formatFriendlySettingVal(key, val) {
+  if (val === null || val === undefined || val === "") return "None";
+  if (typeof val === "boolean") return val ? "ON" : "OFF";
+  if (key === "minStartingRate" || key === "maxStartingRate") return `₹${Number(val).toLocaleString("en-IN")}`;
+  if (Array.isArray(val)) {
+    if (key === "sponsorAds") return `${val.length} ad(s)`;
+    if (key === "sponsoredWorkers") return `${val.length} slot(s)`;
+    if (key === "featuredWorkerIds") return `${val.length} worker(s)`;
+    if (key === "services" || key === "districts") return `${val.length} item(s)`;
+    return val.length > 0 ? val.join(", ") : "None";
+  }
+  if (typeof val === "object" && key === "activeSeasonalPreset") {
+    return val.label || val.id || "Default";
+  }
+  const s = String(val);
+  return s.length > 68 ? `${s.slice(0, 65)}...` : s;
+}
+
+function buildMiniPreviewBox(titleText) {
+  const shell = document.createElement("div");
+  shell.className = "admin-live-preview-shell";
+  const head = document.createElement("div");
+  head.className = "admin-live-preview-head";
+  head.appendChild(Object.assign(document.createElement("strong"), { textContent: titleText }));
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "admin-btn-subtle";
+  toggle.textContent = "Dark Preview";
+  toggle.addEventListener("click", () => {
+    const dark = shell.classList.toggle("is-dark");
+    toggle.textContent = dark ? "Light Preview" : "Dark Preview";
+  });
+  head.appendChild(toggle);
+  const body = document.createElement("div");
+  body.className = "admin-preview-card-mock";
+  shell.append(head, body);
+  return { shell, body };
+}
+
 // ============================================================================
-// 1. PLATFORM CONTROLS VIEW
+// 1. PLATFORM CONTROLS VIEW (Website Setup — Supports Section Filtering)
 // ============================================================================
-export async function renderPlatformControlsView(container, ctx) {
+export async function renderPlatformControlsView(container, ctx, options = {}) {
   const { currentAdmin, showToast, showConfirmModal, formatDateTime, navigateToTab, updateTopbarMaintenanceBadge } = ctx;
+  const sectionFilter = options?.section || "all";
 
   let config;
   try {
@@ -101,15 +184,24 @@ export async function renderPlatformControlsView(container, ctx) {
     updateTopbarMaintenanceBadge(config);
   }
 
+  const titleMap = {
+    all: { h: "Website Setup", p: "Manage top notices, home page wording, help links, safety rules, and settings backup." },
+    notice: { h: "Top Notice & Maintenance", p: "Show a calm announcement bar at the top, or pause the website during updates." },
+    home: { h: "Home Page Text", p: "Update the main heading, short line, coverage text, button wording, and Top Trusted workers." },
+    areas_help: { h: "Areas & Help Links", p: "Choose the default Shopian district, quick search chips, helpline, and legal links." },
+    rules_backup: { h: "Rules & Backup", p: "Turn website options on or off, set allowed starting prices, or save/restore your settings file." }
+  };
+  const activeCopy = titleMap[sectionFilter] || titleMap.all;
+
   // Header
   const header = document.createElement("div");
   header.className = "admin-view-header";
   const titleBox = document.createElement("div");
   titleBox.className = "admin-view-title";
   const h2 = document.createElement("h2");
-  h2.textContent = "Platform Control Centre";
+  h2.textContent = activeCopy.h;
   const sub = document.createElement("p");
-  sub.textContent = "Real-time operational switches for maintenance mode, account registrations, new service requests, and availability. Every change is audited.";
+  sub.textContent = activeCopy.p;
   titleBox.append(h2, sub);
   header.appendChild(titleBox);
   container.appendChild(header);
@@ -221,7 +313,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast(nextState ? "Maintenance mode enabled." : "Maintenance mode disabled.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update maintenance mode.");
         }
@@ -264,7 +356,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Maintenance notice updated.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to save maintenance settings.");
         }
@@ -341,7 +433,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast(nextVal ? "Customer registration resumed." : "Customer registration paused.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update customer registration setting.");
         }
@@ -390,7 +482,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast(nextVal ? "Worker registration resumed." : "Worker registration paused.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update worker registration setting.");
         }
@@ -461,7 +553,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast(nextVal ? "New service requests resumed." : "New service requests paused.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update request control.");
         }
@@ -626,15 +718,36 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Public notice banner saved.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to save banner.");
         }
       }
     });
   };
+  // E. Live Mini-Preview for Top Notice Banner
+  const noticePrev = buildMiniPreviewBox("Live Top Notice Preview");
+  const npText = document.createElement("div");
+  npText.className = "admin-preview-strip-mock";
+  const npLink = document.createElement("small");
+  noticePrev.body.append(npText, npLink);
+  const syncBannerPrev = () => {
+    if (!bannerChk.checked) {
+      npText.textContent = "Top notice is currently hidden.";
+      npLink.textContent = "";
+    } else {
+      npText.textContent = bannerMsgInput.value.trim() || "Write a short message to preview it here.";
+      npLink.textContent = bannerUrlInput.value.trim() ? `Link button: ${bannerLblInput.value.trim() || "Learn more"}` : "";
+    }
+  };
+  [bannerChk, bannerMsgInput, bannerUrlInput, bannerLblInput].forEach((el) => {
+    el.addEventListener("input", syncBannerPrev);
+    el.addEventListener("change", syncBannerPrev);
+  });
+  syncBannerPrev();
+
   bannerActions.appendChild(saveBannerBtn);
-  bannerCard.append(bannerMsgGrp, bannerUrlGrp, bannerLblGrp, bannerActions);
+  bannerCard.append(bannerMsgGrp, bannerUrlGrp, bannerLblGrp, noticePrev.shell, bannerActions);
   grid.appendChild(bannerCard);
 
   // ------------------------------------------------------------------
@@ -705,15 +818,35 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Homepage hero text updated.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update hero copy.");
         }
       }
     });
   };
+  // F. Live Mini-Preview for Home Page Text
+  const heroPrev = buildMiniPreviewBox("Live Home Page Preview");
+  const hpHead = document.createElement("strong");
+  const hpSub = document.createElement("div");
+  const hpCov = document.createElement("small");
+  const hpBtn = document.createElement("span");
+  hpBtn.className = "admin-status-pill active";
+  const hpRow = document.createElement("div");
+  hpRow.className = "admin-card-meta-row";
+  hpRow.appendChild(hpBtn);
+  heroPrev.body.append(hpHead, hpSub, hpCov, hpRow);
+  const syncHeroPrev = () => {
+    hpHead.textContent = heroHeadInput.value.trim() || DEFAULT_HERO_HEADLINE;
+    hpSub.textContent = heroSubInput.value.trim() || DEFAULT_HERO_SUBTITLE;
+    hpCov.textContent = heroCovInput.value.trim() || DEFAULT_HERO_COVERAGE;
+    hpBtn.textContent = heroCtaInput.value.trim() || DEFAULT_HERO_CTA_LABEL;
+  };
+  [heroHeadInput, heroSubInput, heroCovInput, heroCtaInput].forEach((el) => el.addEventListener("input", syncHeroPrev));
+  syncHeroPrev();
+
   heroActions.appendChild(saveHeroBtn);
-  heroCard.append(heroHeadGrp, heroSubGrp, heroCovGrp, heroCtaGrp, heroActions);
+  heroCard.append(heroHeadGrp, heroSubGrp, heroCovGrp, heroCtaGrp, heroPrev.shell, heroActions);
   grid.appendChild(heroCard);
 
   // ------------------------------------------------------------------
@@ -803,15 +936,36 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Support & helpline links saved.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to save support links.");
         }
       }
     });
   };
+  // G. Live Mini-Preview for Footer / Help Links
+  const supPrev = buildMiniPreviewBox("Live Help Links Preview");
+  const spNote = document.createElement("small");
+  const spRow = document.createElement("div");
+  spRow.className = "admin-card-meta-row";
+  const spEmail = document.createElement("span");
+  spEmail.className = "admin-status-pill info";
+  const spWa = document.createElement("span");
+  spWa.className = "admin-status-pill active";
+  spRow.append(spEmail, spWa);
+  supPrev.body.append(spNote, spRow);
+  const syncSupPrev = () => {
+    spNote.textContent = supNoteInput.value.trim() || DEFAULT_SUPPORT_HELP_NOTE;
+    spEmail.textContent = supEmailInput.value.trim() || DEFAULT_SUPPORT_EMAIL;
+    const waVal = supWaInput.value.trim();
+    spWa.hidden = !waVal;
+    spWa.textContent = waVal ? `WhatsApp: ${waVal}` : "";
+  };
+  [supEmailInput, supWaInput, supNoteInput].forEach((el) => el.addEventListener("input", syncSupPrev));
+  syncSupPrev();
+
   supActions.appendChild(saveSupBtn);
-  supportCard.append(supEmailGrp, supInstaGrp, supWaGrp, supNoteGrp, supActions);
+  supportCard.append(supEmailGrp, supInstaGrp, supWaGrp, supNoteGrp, supPrev.shell, supActions);
   grid.appendChild(supportCard);
 
   // ------------------------------------------------------------------
@@ -909,7 +1063,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Live feature switches updated.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update feature switches.");
         }
@@ -1006,7 +1160,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Launch district and quick services saved.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update launch settings.");
         }
@@ -1144,7 +1298,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Default theme and legal links saved.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update theme & legal links.");
         }
@@ -1166,14 +1320,14 @@ export async function renderPlatformControlsView(container, ctx) {
   const featHead = document.createElement("div");
   featHead.className = "admin-control-card-head";
   const featTitle = document.createElement("h3");
-  featTitle.textContent = "Featured Workers Order (Homepage Pin)";
+  featTitle.textContent = "Top Trusted Workers Order";
   const initialFeatured = Array.isArray(config.featuredWorkerIds) ? [...config.featuredWorkerIds] : [];
-  const featBadge = createStatusPill(`${initialFeatured.length}/${MAX_FEATURED_WORKERS} PINNED`, initialFeatured.length > 0 ? "active" : "info");
+  const featBadge = createStatusPill(`${initialFeatured.length}/${MAX_FEATURED_WORKERS} PICKED`, initialFeatured.length > 0 ? "active" : "info");
   featHead.append(featTitle, featBadge);
 
   const featDesc = document.createElement("p");
   featDesc.className = "admin-control-card-desc";
-  featDesc.textContent = "Pinned active workers sort first on homepage search with a Featured badge (0 extra Firestore reads). Pin/unpin directly from the Workers tab.";
+  featDesc.textContent = "Top Trusted active workers show first on homepage search. Pick or remove them from the Workers tab.";
 
   const featListWrap = document.createElement("div");
   featListWrap.className = "admin-featured-list";
@@ -1271,7 +1425,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Featured workers order saved.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to save featured workers order.");
         }
@@ -1293,7 +1447,7 @@ export async function renderPlatformControlsView(container, ctx) {
   const rlHead = document.createElement("div");
   rlHead.className = "admin-control-card-head";
   const rlTitle = document.createElement("h3");
-  rlTitle.textContent = "Global Starting Rate Limits (₹)";
+  rlTitle.textContent = "Allowed Starting Price (₹)";
   const curMin = Number.isInteger(config.minStartingRate) ? config.minStartingRate : DEFAULT_MIN_STARTING_RATE;
   const curMax = Number.isInteger(config.maxStartingRate) ? config.maxStartingRate : DEFAULT_MAX_STARTING_RATE;
   const rlBadge = createStatusPill(`₹${curMin} – ₹${curMax}`, "info");
@@ -1301,7 +1455,7 @@ export async function renderPlatformControlsView(container, ctx) {
 
   const rlDesc = document.createElement("p");
   rlDesc.className = "admin-control-card-desc";
-  rlDesc.textContent = "Client-side validation bounds within Firestore outer limits (visit fee max ₹5,000, starting rate max ₹50,000).";
+  rlDesc.textContent = "Lowest and highest starting price workers can enter (visit fee up to ₹5,000, starting rate up to ₹50,000).";
 
   const rlRow = document.createElement("div");
   rlRow.className = "admin-form-row";
@@ -1360,7 +1514,7 @@ export async function renderPlatformControlsView(container, ctx) {
         );
         if (res.success) {
           showToast("Global starting rate limits saved.");
-          await renderPlatformControlsView(container, ctx);
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to update starting rate limits.");
         }
@@ -1382,19 +1536,14 @@ export async function renderPlatformControlsView(container, ctx) {
   const bkHead = document.createElement("div");
   bkHead.className = "admin-control-card-head";
   const bkTitle = document.createElement("h3");
-  bkTitle.textContent = "Settings JSON Backup & Restore";
-  bkHead.append(bkTitle, createStatusPill("CONFIG ONLY", "info"));
+  bkTitle.textContent = "Save / Restore Settings File";
+  bkHead.append(bkTitle, createStatusPill("SETTINGS ONLY", "info"));
 
   const bkDesc = document.createElement("p");
   bkDesc.className = "admin-control-card-desc";
-  bkDesc.textContent = "Export allowlisted platform config JSON (zero user data/credentials), or import with strict schema validation and preview.";
+  bkDesc.textContent = "Download a safe backup of your website settings (no customer/worker accounts or passwords), or restore an older file with a clear Before → After check.";
 
-  const exportJsonBtn = document.createElement("button");
-  exportJsonBtn.type = "button";
-  exportJsonBtn.id = "ctrlExportSettingsJsonBtn";
-  exportJsonBtn.className = "admin-btn-subtle";
-  exportJsonBtn.textContent = "Export Settings JSON";
-  exportJsonBtn.onclick = () => {
+  const triggerCurrentBackupDownload = () => {
     const payload = buildPlatformConfigBackupPayload(config);
     const jsonStr = JSON.stringify(payload, null, 2);
     const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8;" });
@@ -1407,14 +1556,21 @@ export async function renderPlatformControlsView(container, ctx) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Exported platform settings JSON.");
+    showToast("Downloaded current settings backup.");
   };
+
+  const exportJsonBtn = document.createElement("button");
+  exportJsonBtn.type = "button";
+  exportJsonBtn.id = "ctrlExportSettingsJsonBtn";
+  exportJsonBtn.className = "admin-btn-subtle";
+  exportJsonBtn.textContent = "Download Backup File";
+  exportJsonBtn.onclick = triggerCurrentBackupDownload;
 
   const importGrp = document.createElement("div");
   importGrp.className = "admin-form-group";
   const importLbl = document.createElement("label");
   importLbl.htmlFor = "ctrlImportSettingsFile";
-  importLbl.textContent = "Import Backup File (.json)";
+  importLbl.textContent = "Choose Saved Settings File (.json)";
   const importInput = document.createElement("input");
   importInput.id = "ctrlImportSettingsFile";
   importInput.type = "file";
@@ -1426,6 +1582,10 @@ export async function renderPlatformControlsView(container, ctx) {
   importStatus.className = "admin-alert-banner";
   importStatus.hidden = true;
 
+  const diffWrap = document.createElement("div");
+  diffWrap.id = "ctrlImportDiffWrap";
+  diffWrap.hidden = true;
+
   let pendingImportedConfig = null;
   let pendingChangedKeys = [];
 
@@ -1433,14 +1593,26 @@ export async function renderPlatformControlsView(container, ctx) {
   confirmRestoreBtn.type = "button";
   confirmRestoreBtn.id = "ctrlConfirmRestoreJsonBtn";
   confirmRestoreBtn.className = "admin-btn-primary";
-  confirmRestoreBtn.textContent = "Confirm & Restore Settings";
+  confirmRestoreBtn.textContent = "Restore These Settings";
   confirmRestoreBtn.disabled = true;
+
+  const safetyDownloadBtn = document.createElement("button");
+  safetyDownloadBtn.type = "button";
+  safetyDownloadBtn.id = "ctrlDownloadBackupFirstBtn";
+  safetyDownloadBtn.className = "admin-btn-subtle";
+  safetyDownloadBtn.textContent = "Download Current Backup First";
+  safetyDownloadBtn.hidden = true;
+  safetyDownloadBtn.onclick = triggerCurrentBackupDownload;
 
   importInput.addEventListener("change", async () => {
     pendingImportedConfig = null;
     pendingChangedKeys = [];
     confirmRestoreBtn.disabled = true;
     importStatus.hidden = true;
+    diffWrap.hidden = true;
+    diffWrap.replaceChildren();
+    safetyDownloadBtn.hidden = true;
+
     const file = importInput.files && importInput.files[0];
     if (!file) return;
     try {
@@ -1448,7 +1620,7 @@ export async function renderPlatformControlsView(container, ctx) {
       const parsed = JSON.parse(text);
       const check = validateImportedPlatformConfig(parsed, config);
       if (!check.valid) {
-        importStatus.textContent = `Rejected: ${check.error}`;
+        importStatus.textContent = `Could not use file: ${check.error}`;
         importStatus.classList.remove("info");
         importStatus.hidden = false;
         return;
@@ -1456,13 +1628,41 @@ export async function renderPlatformControlsView(container, ctx) {
       pendingImportedConfig = check.sanitizedConfig;
       pendingChangedKeys = check.changedKeys;
       importStatus.classList.add("info");
-      importStatus.textContent = check.changedKeys.length > 0
-        ? `Valid backup! ${check.changedKeys.length} setting(s) will change: ${check.changedKeys.join(", ")}`
-        : "Valid backup — matches current live settings (0 changes).";
+      if (check.changedKeys.length === 0) {
+        importStatus.textContent = "Valid file — already matches your current settings (no changes).";
+        importStatus.hidden = false;
+        return;
+      }
+
+      importStatus.textContent = `Ready to update ${check.changedKeys.length} setting(s). Review Before → After below before confirming.`;
       importStatus.hidden = false;
-      confirmRestoreBtn.disabled = check.changedKeys.length === 0;
+      safetyDownloadBtn.hidden = false;
+      confirmRestoreBtn.disabled = false;
+
+      const diffTable = document.createElement("table");
+      diffTable.className = "admin-diff-table";
+      const dHead = document.createElement("thead");
+      const dHr = document.createElement("tr");
+      ["Setting", "Before (Current)", "After (From File)"].forEach((t) => {
+        dHr.appendChild(Object.assign(document.createElement("th"), { textContent: t }));
+      });
+      dHead.appendChild(dHr);
+      diffTable.appendChild(dHead);
+
+      const dBody = document.createElement("tbody");
+      check.changedKeys.forEach((key) => {
+        const tr = document.createElement("tr");
+        const label = SETTING_FRIENDLY_LABELS[key] || key;
+        tr.appendChild(Object.assign(document.createElement("td"), { textContent: label }));
+        tr.appendChild(Object.assign(document.createElement("td"), { textContent: formatFriendlySettingVal(key, config[key]) }));
+        tr.appendChild(Object.assign(document.createElement("td"), { textContent: formatFriendlySettingVal(key, check.sanitizedConfig[key]) }));
+        dBody.appendChild(tr);
+      });
+      diffTable.appendChild(dBody);
+      diffWrap.appendChild(diffTable);
+      diffWrap.hidden = false;
     } catch (_) {
-      importStatus.textContent = "Rejected: Could not parse valid JSON from file.";
+      importStatus.textContent = "Could not read a valid settings file.";
       importStatus.classList.remove("info");
       importStatus.hidden = false;
     }
@@ -1470,9 +1670,10 @@ export async function renderPlatformControlsView(container, ctx) {
 
   confirmRestoreBtn.onclick = () => {
     if (!pendingImportedConfig || pendingChangedKeys.length === 0) return;
+    const friendlyList = pendingChangedKeys.map((k) => SETTING_FRIENDLY_LABELS[k] || k).join(", ");
     showConfirmModal({
-      title: "Restore Platform Settings JSON",
-      body: `Apply ${pendingChangedKeys.length} validated change(s): ${pendingChangedKeys.join(", ")}?`,
+      title: "Restore Website Settings",
+      body: `Apply ${pendingChangedKeys.length} change(s) now? (${friendlyList}). Tip: download your current backup first if you want a quick undo.`,
       confirmText: "Restore Settings",
       onConfirm: async () => {
         const res = await updateAdminPlatformConfig(
@@ -1481,8 +1682,8 @@ export async function renderPlatformControlsView(container, ctx) {
           { actionType: "SETTINGS_JSON_RESTORED", summary: `Changed keys: ${pendingChangedKeys.join(", ")}` }
         );
         if (res.success) {
-          showToast("Platform settings restored from JSON.");
-          await renderPlatformControlsView(container, ctx);
+          showToast("Settings restored safely.");
+          await renderPlatformControlsView(container, ctx, options);
         } else {
           showToast(res.error || "Failed to restore settings.");
         }
@@ -1492,11 +1693,49 @@ export async function renderPlatformControlsView(container, ctx) {
 
   const bkActions = document.createElement("div");
   bkActions.className = "admin-table-actions";
-  bkActions.append(exportJsonBtn, confirmRestoreBtn);
-  backupCard.append(bkHead, bkDesc, importGrp, importStatus, bkActions);
+  bkActions.append(exportJsonBtn, safetyDownloadBtn, confirmRestoreBtn);
+  backupCard.append(bkHead, bkDesc, importGrp, importStatus, diffWrap, bkActions);
   grid.appendChild(backupCard);
 
+  // Filter visible cards calmly based on active Website Setup sub-tab
+  const sectionCardMap = {
+    notice: [bannerCard, maintCard],
+    home: [heroCard, featuredCard],
+    areas_help: [launchCard, availCard, supportCard, themeLegalCard],
+    rules_backup: [switchesCard, regCard, reqCtrlCard, rateLimitsCard, backupCard]
+  };
+  if (sectionFilter !== "all" && sectionCardMap[sectionFilter]) {
+    grid.replaceChildren();
+    sectionCardMap[sectionFilter].forEach((c) => grid.appendChild(c));
+  }
+
   container.appendChild(grid);
+
+  // Sticky Bottom Unsaved Changes Bar (Save / Discard)
+  const stickyBar = document.createElement("div");
+  stickyBar.className = "admin-sticky-save-bar";
+  stickyBar.id = "adminSetupStickyBar";
+  stickyBar.hidden = true;
+  const stickyMsg = document.createElement("span");
+  stickyMsg.textContent = "You have unsaved changes. Use the card Save button above or discard edits.";
+  const discardBtn = document.createElement("button");
+  discardBtn.type = "button";
+  discardBtn.className = "admin-btn-subtle";
+  discardBtn.textContent = "Discard Changes";
+  discardBtn.addEventListener("click", () => renderPlatformControlsView(container, ctx, options));
+  stickyBar.append(stickyMsg, discardBtn);
+  container.appendChild(stickyBar);
+
+  grid.addEventListener("input", (e) => {
+    if (e.target && e.target.id !== "ctrlImportSettingsFile") {
+      stickyBar.hidden = false;
+    }
+  });
+  grid.addEventListener("change", (e) => {
+    if (e.target && e.target.id !== "ctrlImportSettingsFile") {
+      stickyBar.hidden = false;
+    }
+  });
 }
 
 // ============================================================================
