@@ -1,9 +1,9 @@
 // ============================================================================
-// #ADMIN_CR7 — Private Admin-Only CR7 #7 GOAT Mode & Match Scoreboard
+// #ADMIN_CR7 — Private Admin-Only CR7 #7 GOAT Mode, Match Scoreboard & 2s SFX
 // ============================================================================
 // NEVER loaded on index.html or public legal pages.
-// Original pure inline SVG #7 crest only — zero copyrighted photos or logos.
-// All preferences stored in localStorage (0 extra Firestore reads).
+// Original pure inline SVG #7 crest + Web Audio 2.0s Stadium Roar synth.
+// Optional user-uploaded clip stays privately in IndexedDB (never pushed/synced).
 // ============================================================================
 
 import { triggerCelebration } from "./fx-celebrations.js";
@@ -15,8 +15,243 @@ const KEYS = Object.freeze({
   visible: "jkfixhub_admin_cr7_card_visible"
 });
 
+const SFX_DB_NAME = "jkfixhub_admin_sfx";
+const SFX_STORE_NAME = "clips";
+const SFX_KEY = "siuuu";
+export const MAX_SFX_BYTES = 1024 * 1024; // 1 MB
+export const SFX_DURATION_SEC = 2.0;
+
 export const DEFAULT_CR7_GOALS = 991;
 export const CR7_TARGET_GOALS = 1000;
+
+let sharedAudioCtx = null;
+
+function getAudioContext() {
+  if (typeof window === "undefined") return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new Ctx();
+  }
+  if (sharedAudioCtx.state === "suspended" && typeof sharedAudioCtx.resume === "function") {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+function openSfxDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = indexedDB.open(SFX_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SFX_STORE_NAME)) {
+        db.createObjectStore(SFX_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("Could not open SFX database"));
+  });
+}
+
+export async function saveCustomSfxBlob(blob) {
+  const db = await openSfxDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SFX_STORE_NAME, "readwrite");
+    tx.objectStore(SFX_STORE_NAME).put(blob, SFX_KEY);
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error("Failed to save custom clip")); };
+  });
+}
+
+export async function loadCustomSfxBlob() {
+  try {
+    const db = await openSfxDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(SFX_STORE_NAME, "readonly");
+      const req = tx.objectStore(SFX_STORE_NAME).get(SFX_KEY);
+      req.onsuccess = () => { db.close(); resolve(req.result || null); };
+      req.onerror = () => { db.close(); resolve(null); };
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function deleteCustomSfxBlob() {
+  try {
+    const db = await openSfxDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(SFX_STORE_NAME, "readwrite");
+      tx.objectStore(SFX_STORE_NAME).delete(SFX_KEY);
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { db.close(); resolve(false); };
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Synthesizes a crisp 2.0-second Stadium Roar celebration locally via Web Audio API.
+ * Layers: (1) Low impact boom, (2) Filtered crowd roar swell, (3) Bright brass/chime chord hit.
+ */
+export function playBuiltInStadiumRoar() {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return false;
+    const t0 = ctx.currentTime;
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.001, t0);
+    master.gain.linearRampToValueAtTime(0.48, t0 + 0.04);
+    master.gain.setValueAtTime(0.46, t0 + 1.45);
+    master.gain.exponentialRampToValueAtTime(0.001, t0 + SFX_DURATION_SEC);
+    master.connect(ctx.destination);
+
+    // 1. Low-end impact boom (0.0s -> 0.35s, 130Hz -> 42Hz)
+    const kick = ctx.createOscillator();
+    const kickGain = ctx.createGain();
+    kick.type = "sine";
+    kick.frequency.setValueAtTime(130, t0);
+    kick.frequency.exponentialRampToValueAtTime(42, t0 + 0.35);
+    kickGain.gain.setValueAtTime(0.9, t0);
+    kickGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+    kick.connect(kickGain);
+    kickGain.connect(master);
+    kick.start(t0);
+    kick.stop(t0 + 0.4);
+
+    // 2. Filtered pink-ish crowd roar swell (0.05s -> 2.0s)
+    const len = Math.floor(ctx.sampleRate * SFX_DURATION_SEC);
+    const noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.06 * white) / 1.06;
+      data[i] = lastOut * 2.4;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.setValueAtTime(0.9, t0);
+    bp.frequency.setValueAtTime(380, t0 + 0.05);
+    bp.frequency.linearRampToValueAtTime(980, t0 + 0.65);
+    bp.frequency.exponentialRampToValueAtTime(420, t0 + SFX_DURATION_SEC);
+    const roarGain = ctx.createGain();
+    roarGain.gain.setValueAtTime(0.001, t0);
+    roarGain.gain.linearRampToValueAtTime(0.65, t0 + 0.45);
+    roarGain.gain.setValueAtTime(0.6, t0 + 1.15);
+    roarGain.gain.exponentialRampToValueAtTime(0.001, t0 + SFX_DURATION_SEC);
+    noise.connect(bp);
+    bp.connect(roarGain);
+    roarGain.connect(master);
+    noise.start(t0 + 0.04);
+    noise.stop(t0 + SFX_DURATION_SEC);
+
+    // 3. Subtle stadium brass/chime chord hit (C4, G4, E5)
+    const chordFilter = ctx.createBiquadFilter();
+    chordFilter.type = "lowpass";
+    chordFilter.frequency.setValueAtTime(2200, t0);
+    chordFilter.frequency.exponentialRampToValueAtTime(900, t0 + 1.3);
+    const chordGain = ctx.createGain();
+    chordGain.gain.setValueAtTime(0.001, t0);
+    chordGain.gain.linearRampToValueAtTime(0.24, t0 + 0.05);
+    chordGain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.35);
+    chordFilter.connect(chordGain);
+    chordGain.connect(master);
+    [261.63, 392.0, 659.25].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t0 + 0.02);
+      osc.connect(chordFilter);
+      osc.start(t0 + 0.02);
+      osc.stop(t0 + 1.4);
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Plays custom IndexedDB clip (capped strictly at 2.0s with 1.7s->2.0s fade-out),
+ * or falls back gracefully to built-in 2.0s Stadium Roar Web Audio synth.
+ * Respects CR7 Mute toggle (does NOT silence on prefers-reduced-motion).
+ */
+export async function playSiuuuSfx({ showToast = null, isPreview = false } = {}) {
+  const state = getCr7State();
+  if (state.muted) {
+    if (isPreview && typeof showToast === "function") {
+      showToast("Unmute CR7 celebrations to preview sound.");
+    }
+    return { played: false, reason: "muted" };
+  }
+
+  const customBlob = await loadCustomSfxBlob();
+  if (customBlob && typeof URL !== "undefined" && typeof URL.createObjectURL === "function" && typeof Audio !== "undefined") {
+    let objUrl = "";
+    try {
+      objUrl = URL.createObjectURL(customBlob);
+      const audio = new Audio(objUrl);
+      audio.volume = 0.85;
+      let cleaned = false;
+      let fadeTimer = null;
+      let stopTimer = null;
+
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (fadeTimer) clearInterval(fadeTimer);
+        if (stopTimer) clearTimeout(stopTimer);
+        try { audio.pause(); } catch (_) {}
+        try { URL.revokeObjectURL(objUrl); } catch (_) {}
+      };
+
+      audio.addEventListener("ended", cleanup, { once: true });
+      audio.addEventListener("error", cleanup, { once: true });
+
+      const playRes = audio.play();
+      if (playRes && typeof playRes.then === "function") {
+        await playRes;
+      }
+
+      // Smooth fade-out between 1.7s -> 2.0s and hard cap stop at 2.0s
+      const fadeStart = setTimeout(() => {
+        if (cleaned) return;
+        const startVol = audio.volume;
+        const steps = 6;
+        let idx = 0;
+        fadeTimer = setInterval(() => {
+          idx++;
+          audio.volume = Math.max(0, startVol * (1 - idx / steps));
+          if (idx >= steps && fadeTimer) clearInterval(fadeTimer);
+        }, 50);
+      }, 1700);
+      stopTimer = setTimeout(() => {
+        clearTimeout(fadeStart);
+        cleanup();
+      }, 2000);
+
+      return { played: true, source: "custom" };
+    } catch (_) {
+      if (objUrl) {
+        try { URL.revokeObjectURL(objUrl); } catch (_) {}
+      }
+      // Graceful fallback to built-in synth
+      const ok = playBuiltInStadiumRoar();
+      return { played: ok, source: "synth-fallback" };
+    }
+  }
+
+  const ok = playBuiltInStadiumRoar();
+  return { played: ok, source: "synth" };
+}
 
 export function getCr7State() {
   const safeGet = (k, fallback) => {
@@ -69,9 +304,6 @@ export function applySavedCr7Skin() {
   return state;
 }
 
-/**
- * Original pure geometric inline SVG #7 crest (zero external/copyrighted art).
- */
 export function buildSevenCrestSvg(className = "admin-cr7-crest") {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
@@ -103,6 +335,7 @@ export function triggerSiuuuCelebration(reasonText = "Champion Energy!", { force
     if (typeof showToast === "function") showToast(`SIUUU! ${reasonText}`);
     return null;
   }
+  playSiuuuSfx({ showToast, isPreview: false }).catch(() => {});
   return triggerCelebration({
     title: "SIUUU!",
     subtitle: reasonText,
@@ -124,10 +357,7 @@ function getRoadFillClass(goals) {
   return "p-low";
 }
 
-/**
- * Builds the sleek Home Match Scoreboard + Road to 1,000 widget (admin-only).
- */
-export function buildMatchScoreboard({ bookings = 0, completed = 0, squad = 0, sponsors = 0, motm = "—", onRefresh } = {}) {
+export function buildMatchScoreboard({ bookings = 0, completed = 0, squad = 0, sponsors = 0, motm = "—", showToast = null, onRefresh } = {}) {
   const state = getCr7State();
   if (!state.cardVisible) {
     const mini = document.createElement("div");
@@ -176,7 +406,7 @@ export function buildMatchScoreboard({ bookings = 0, completed = 0, squad = 0, s
   motmEl.textContent = `Man of the Match: ${motm}`;
   left.append(lHead, grid, motmEl);
 
-  // Right: CR7 #7 Road to 1,000
+  // Right: CR7 #7 Road to 1,000 + Private 2.0s SFX controls
   const right = document.createElement("section");
   right.className = "admin-match-panel is-cr7";
   const rHead = document.createElement("div");
@@ -212,7 +442,7 @@ export function buildMatchScoreboard({ bookings = 0, completed = 0, squad = 0, s
     const clean = setCr7Goals(next);
     numEl.textContent = `${clean} / ${CR7_TARGET_GOALS}`;
     fill.className = `admin-road-fill ${getRoadFillClass(clean)}`;
-    if (clean === CR7_TARGET_GOALS) triggerSiuuuCelebration("1,000 Official Senior Goals!");
+    if (clean === CR7_TARGET_GOALS) triggerSiuuuCelebration("1,000 Official Senior Goals!", { showToast });
   };
 
   const minusBtn = Object.assign(document.createElement("button"), { type: "button", className: "admin-table-btn", textContent: "-1" });
@@ -221,10 +451,10 @@ export function buildMatchScoreboard({ bookings = 0, completed = 0, squad = 0, s
   plusBtn.onclick = () => {
     const n = getCr7State().goals + 1;
     syncGoals(n);
-    if (n < CR7_TARGET_GOALS) triggerSiuuuCelebration(`Goal #${n}!`);
+    if (n < CR7_TARGET_GOALS) triggerSiuuuCelebration(`Goal #${n}!`, { showToast });
   };
   const siuBtn = Object.assign(document.createElement("button"), { type: "button", id: "adminCr7CelebrateBtn", className: "admin-table-btn", textContent: "Celebrate SIUUU!" });
-  siuBtn.onclick = () => triggerSiuuuCelebration("Private Admin Tribute — #7");
+  siuBtn.onclick = () => triggerSiuuuCelebration("Private Admin Tribute — #7", { showToast });
 
   const skinBtn = Object.assign(document.createElement("button"), { type: "button", id: "adminCr7SkinToggleBtn", className: "admin-table-btn", textContent: state.skinEnabled ? "Gold Skin: ON" : "Gold Skin: OFF" });
   skinBtn.onclick = () => {
@@ -239,14 +469,82 @@ export function buildMatchScoreboard({ bookings = 0, completed = 0, squad = 0, s
   };
 
   controls.append(minusBtn, plusBtn, siuBtn, skinBtn, muteBtn);
-  right.append(rHead, numEl, track, sub, controls);
+
+  // Private 2.0s SFX Row (Default Stadium Roar + Local IndexedDB Custom Clip)
+  const sfxBox = document.createElement("div");
+  sfxBox.className = "admin-cr7-sfx-box";
+  const sfxStatus = document.createElement("div");
+  sfxStatus.className = "admin-cr7-sfx-status";
+  sfxStatus.id = "adminCr7SfxStatus";
+  sfxStatus.textContent = "Sound: Default 2s Stadium Roar";
+
+  const sfxActions = document.createElement("div");
+  sfxActions.className = "admin-table-actions";
+
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.id = "adminCr7SfxFileInput";
+  fileInput.accept = "audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm";
+  fileInput.hidden = true;
+
+  const chooseBtn = Object.assign(document.createElement("button"), { type: "button", id: "adminCr7ChooseClipBtn", className: "admin-table-btn", textContent: "Choose Clip" });
+  const testBtn = Object.assign(document.createElement("button"), { type: "button", id: "adminCr7TestSfxBtn", className: "admin-table-btn", textContent: "Test SFX" });
+  const resetBtn = Object.assign(document.createElement("button"), { type: "button", id: "adminCr7ResetSfxBtn", className: "admin-table-btn", textContent: "Reset Default", hidden: true });
+
+  const refreshSfxLabel = async () => {
+    const clip = await loadCustomSfxBlob();
+    if (clip) {
+      sfxStatus.textContent = "Sound: Custom Clip (max 2.0s)";
+      resetBtn.hidden = false;
+    } else {
+      sfxStatus.textContent = "Sound: Default 2s Stadium Roar";
+      resetBtn.hidden = true;
+    }
+  };
+  refreshSfxLabel();
+
+  chooseBtn.onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = "";
+    if (!file) return;
+    if (!/^audio\//i.test(file.type || "")) {
+      showToast?.("Choose a valid audio file (MP3, WAV, OGG, M4A, WebM).");
+      return;
+    }
+    if (file.size > MAX_SFX_BYTES) {
+      showToast?.("Clip is too large — maximum 1 MB allowed.");
+      return;
+    }
+    try {
+      await saveCustomSfxBlob(file);
+      await refreshSfxLabel();
+      showToast?.("Private custom clip saved on this device.");
+    } catch (_) {
+      showToast?.("Could not save clip in browser storage.");
+    }
+  };
+  testBtn.onclick = () => {
+    playSiuuuSfx({ showToast, isPreview: true }).catch(() => {});
+  };
+  resetBtn.onclick = async () => {
+    await deleteCustomSfxBlob();
+    await refreshSfxLabel();
+    showToast?.("Reverted to default 2s Stadium Roar.");
+  };
+
+  const sfxNote = document.createElement("p");
+  sfxNote.className = "admin-cr7-sfx-note";
+  sfxNote.textContent = "Your custom clip stays privately on this device (not uploaded to GitHub or Firestore). First 2.0s plays with fade-out.";
+
+  sfxActions.append(chooseBtn, testBtn, resetBtn, fileInput);
+  sfxBox.append(sfxStatus, sfxActions, sfxNote);
+
+  right.append(rHead, numEl, track, sub, controls, sfxBox);
   wrap.append(left, right);
   return wrap;
 }
 
-/**
- * Computes crisp actionable insights from already-loaded admin arrays (0 extra reads).
- */
 export function buildPilotInsightsCard({ workers = [], requests = [], ads = [], todayKey = "", onJump } = {}) {
   const insights = [];
   const missingRate = workers.filter((w) => !w.startingRateType || w.startingRateType === "none").length;

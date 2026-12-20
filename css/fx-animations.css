@@ -535,6 +535,28 @@ html[data-admin-skin="cr7"][data-theme="dark"] {
 .admin-road-fill.p-low { width: 65%; }
 .admin-road-fill.p-mid { width: 82%; }
 
+.admin-cr7-sfx-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--admin-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-cr7-sfx-status {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--admin-ink-primary);
+}
+
+.admin-cr7-sfx-note {
+  font-size: 0.75rem;
+  color: var(--admin-ink-secondary);
+  margin: 0;
+  line-height: 1.4;
+}
+
 .admin-insights-list {
   display: flex;
   flex-direction: column;

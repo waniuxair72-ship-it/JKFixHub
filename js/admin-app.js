@@ -1311,6 +1311,7 @@ async function renderOverviewView(container, options = {}) {
       squad: activeWorkers.length,
       sponsors: liveAdsCount,
       motm: topWorker ? `${topWorker.name} (${topWorker.service || "Pro"})` : "No active worker yet",
+      showToast,
       onRefresh: () => renderOverviewView(container, fetchOpts)
     })
   );
