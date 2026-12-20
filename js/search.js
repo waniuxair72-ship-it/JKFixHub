@@ -17,6 +17,7 @@ import {
 } from "./security.js";
 import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
+import { initScrollReveals } from "./fx-celebrations.js";
 
 // ==========================================
 // #SEARCH_LOGIC
@@ -70,7 +71,7 @@ function buildWorkerCard(worker) {
   const profileButton = document.createElement("button");
   const requestButton = document.createElement("button");
 
-  card.className = "worker-card";
+  card.className = "worker-card fx-reveal";
   top.className = "worker-top";
   avatar.className = "avatar";
   setTextContent(avatar, worker.initials);
@@ -102,6 +103,7 @@ function buildWorkerCard(worker) {
   const cfg = getCachedPlatformConfig();
   const workerKey = String(worker.workerUid || worker.uid || worker.id || "");
   if (worker._sponsoredSlot) {
+    card.classList.add("fx-has-sheen");
     const spBadge = document.createElement("span");
     spBadge.className = "worker-sponsored-badge";
     setTextContent(spBadge, worker._sponsoredSlot.label || "Sponsored");
@@ -109,13 +111,19 @@ function buildWorkerCard(worker) {
   }
   const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
   if (workerKey && featuredIds.includes(workerKey)) {
+    card.classList.add("fx-has-sheen");
     const featuredBadge = document.createElement("span");
     featuredBadge.className = "worker-featured-badge";
     setTextContent(featuredBadge, "Featured");
     badgeGroup.append(featuredBadge);
   }
   badgeGroup.append(badgeEl);
-  if (!hasGenuineRating) {
+  if (hasGenuineRating && parsedRating >= 4.7) {
+    const topBadge = document.createElement("span");
+    topBadge.className = "worker-top-rated-badge";
+    setTextContent(topBadge, "Top Rated");
+    badgeGroup.append(topBadge);
+  } else if (!hasGenuineRating) {
     const newBadge = document.createElement("span");
     newBadge.className = "worker-new-badge";
     setTextContent(newBadge, "New Worker");
@@ -369,10 +377,114 @@ export function initializeSearch({ showToast } = {}) {
     return card;
   }
 
+  function updateLivePulse() {
+    const chip = document.getElementById("liveDirectoryPulse");
+    const textEl = document.getElementById("liveDirectoryPulseText");
+    if (!chip || !textEl) return;
+    const all = getWorkers().filter((w) => w.status !== "suspended" && w.status !== "rejected");
+    const dist = districtFilter?.value || "";
+    const scoped = dist ? all.filter((w) => w.district === dist) : all;
+    const tradeSet = new Set(scoped.map((w) => w.service).filter(Boolean));
+    if (all.length === 0) {
+      chip.hidden = true;
+      return;
+    }
+    chip.hidden = false;
+    setTextContent(
+      textEl,
+      dist
+        ? `${scoped.length} active helper${scoped.length === 1 ? "" : "s"} in ${dist} · ${tradeSet.size} trade${tradeSet.size === 1 ? "" : "s"}`
+        : `${all.length} active helper${all.length === 1 ? "" : "s"} across J&K · ${tradeSet.size} trade${tradeSet.size === 1 ? "" : "s"}`
+    );
+  }
+
+  function saveRecentSearch() {
+    const svc = serviceFilter?.value || "";
+    const dist = districtFilter?.value || "";
+    const kw = keywordInput?.value.trim() || "";
+    if (!svc && !dist && !kw) return;
+    try {
+      const key = "jkfixhub_recent_searches";
+      const prev = JSON.parse(localStorage.getItem(key) || "[]");
+      const entry = { svc, dist, kw };
+      const sig = `${svc}|${dist}|${kw.toLowerCase()}`;
+      const next = [entry, ...(Array.isArray(prev) ? prev : []).filter((p) => `${p.svc || ""}|${p.dist || ""}|${String(p.kw || "").toLowerCase()}` !== sig)].slice(0, 3);
+      localStorage.setItem(key, JSON.stringify(next));
+      renderRecentSearches();
+    } catch (_) {}
+  }
+
+  function renderRecentSearches() {
+    const row = document.getElementById("recentSearchesRow");
+    if (!row) return;
+    row.replaceChildren();
+    let recents = [];
+    let lastBooked = null;
+    try {
+      recents = JSON.parse(localStorage.getItem("jkfixhub_recent_searches") || "[]");
+      lastBooked = JSON.parse(localStorage.getItem("jkfixhub_last_booked_worker") || "null");
+    } catch (_) {}
+    if ((!Array.isArray(recents) || recents.length === 0) && !lastBooked?.uid) {
+      row.hidden = true;
+      return;
+    }
+    row.hidden = false;
+    row.appendChild(Object.assign(document.createElement("span"), { className: "fx-recent-label", textContent: "Quick:" }));
+    if (lastBooked?.uid && lastBooked?.name) {
+      const rebookBtn = document.createElement("button");
+      rebookBtn.type = "button";
+      rebookBtn.className = "fx-chip-btn is-rebook";
+      setTextContent(rebookBtn, `↻ Rebook ${lastBooked.name}`);
+      rebookBtn.addEventListener("click", () => {
+        const target = new URL("./", window.location.href);
+        target.search = `?worker=${encodeURIComponent(String(lastBooked.uid))}`;
+        window.location.href = target.toString();
+      });
+      row.appendChild(rebookBtn);
+    }
+    if (Array.isArray(recents)) {
+      recents.slice(0, 3).forEach((item) => {
+        const label = [item.svc, item.dist, item.kw].filter(Boolean).join(" · ");
+        if (!label) return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "fx-chip-btn";
+        setTextContent(b, label);
+        b.addEventListener("click", () => {
+          if (serviceFilter) serviceFilter.value = item.svc || "";
+          if (districtFilter) { districtFilter.dataset.userTouched = "true"; districtFilter.value = item.dist || ""; }
+          if (keywordInput) keywordInput.value = item.kw || "";
+          renderResults(getMatchingWorkers());
+        });
+        row.appendChild(b);
+      });
+    }
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "fx-chip-clear";
+    clr.id = "clearRecentSearchesBtn";
+    setTextContent(clr, "× Clear");
+    clr.addEventListener("click", () => {
+      try {
+        localStorage.removeItem("jkfixhub_recent_searches");
+        localStorage.removeItem("jkfixhub_last_booked_worker");
+      } catch (_) {}
+      row.hidden = true;
+      row.replaceChildren();
+    });
+    row.appendChild(clr);
+  }
+
   function renderResults(matchingWorkers) {
     renderPartnerStrip();
+    updateLivePulse();
+    renderRecentSearches();
     if (matchingWorkers && matchingWorkers.length > 0) {
-      const cards = matchingWorkers.map(buildWorkerCard);
+      const cards = matchingWorkers.map((w, idx) => {
+        const el = buildWorkerCard(w);
+        el.classList.add(`fx-stagger-${(idx % 4) + 1}`);
+        return el;
+      });
       const gridSponsors = getMatchingSponsors(getCachedPlatformConfig(), {
         service: serviceFilter?.value || "",
         district: districtFilter?.value || "",
@@ -384,6 +496,7 @@ export function initializeSearch({ showToast } = {}) {
         cards.splice(insertIdx, 0, spCard);
       }
       results.replaceChildren(...cards);
+      initScrollReveals(results);
       if (feedback) {
         const count = matchingWorkers.length;
         setTextContent(feedback, `${count} verified professional${count === 1 ? "" : "s"} found`);
@@ -413,15 +526,44 @@ export function initializeSearch({ showToast } = {}) {
         setTextContent(feedback, "No verified professionals found");
       }
     } else {
-      // Filters active but no workers match
+      // Filters active but no workers match — Smart Empty-State Rescue
+      const curSvc = serviceFilter?.value || "";
+      const curDist = districtFilter?.value || "";
       setTextContent(heading, "No matching workers found");
-      setTextContent(message, "Try changing your service, district, or search keyword.");
+      setTextContent(message, "Try one of these quick recovery options so you never hit a dead end:");
+      const rescue = document.createElement("div");
+      rescue.className = "fx-rescue-actions";
+      if (curDist) {
+        const allInDist = document.createElement("button");
+        allInDist.className = "button primary";
+        allInDist.type = "button";
+        setTextContent(allInDist, `All Trades in ${curDist}`);
+        allInDist.addEventListener("click", () => {
+          if (serviceFilter) serviceFilter.value = "";
+          if (keywordInput) keywordInput.value = "";
+          renderResults(getMatchingWorkers());
+        });
+        rescue.appendChild(allInDist);
+      }
+      if (curSvc) {
+        const allDists = document.createElement("button");
+        allDists.className = "button subtle";
+        allDists.type = "button";
+        setTextContent(allDists, `Search ${curSvc} in All Districts`);
+        allDists.addEventListener("click", () => {
+          if (districtFilter) { districtFilter.dataset.userTouched = "true"; districtFilter.value = ""; }
+          if (keywordInput) keywordInput.value = "";
+          renderResults(getMatchingWorkers());
+        });
+        rescue.appendChild(allDists);
+      }
       const clearButton = document.createElement("button");
       clearButton.className = "button subtle";
       clearButton.type = "button";
       clearButton.dataset.clearFilters = "";
-      setTextContent(clearButton, "Clear Filters");
-      emptyState.append(heading, message, clearButton);
+      setTextContent(clearButton, "Reset Filters");
+      rescue.appendChild(clearButton);
+      emptyState.append(heading, message, rescue);
       if (feedback) {
         setTextContent(feedback, "No workers found matching your criteria");
       }
@@ -527,6 +669,7 @@ export function initializeSearch({ showToast } = {}) {
     event.preventDefault();
     window.clearTimeout(searchTimer);
     if (hasActiveSearch()) {
+      saveRecentSearch();
       renderResults(getMatchingWorkers());
     } else {
       renderPrompt();
@@ -604,6 +747,8 @@ export function initializeSearch({ showToast } = {}) {
       if (Array.isArray(realWorkers)) {
         setDiscoveredWorkers(realWorkers);
       }
+      updateLivePulse();
+      renderRecentSearches();
       if (hasActiveSearch()) {
         renderResults(getMatchingWorkers());
       } else {

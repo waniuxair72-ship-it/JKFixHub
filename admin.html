@@ -11,6 +11,7 @@
     <script src="js/theme-preinit.js"></script>
     <link rel="stylesheet" href="css/polish.css" />
     <link rel="stylesheet" href="css/admin.css" />
+    <link rel="stylesheet" href="css/fx-animations.css" />
   </head>
   <body class="admin-body">
     <!-- 3D/Cinematic Ambient Background & Signature Stage -->
@@ -135,6 +136,14 @@
       <div id="adminSideDrawerTabs" class="admin-drawer-tabs" hidden></div>
       <div id="adminSideDrawerBody" class="admin-side-drawer-body"></div>
     </aside>
+
+    <!-- #ADMIN_CMDK_PALETTE (Ctrl+K Command Palette) -->
+    <div id="adminCmdkBackdrop" class="admin-cmdk-backdrop" hidden>
+      <div class="admin-cmdk-dialog" role="dialog" aria-modal="true" aria-label="Quick search and commands">
+        <input id="adminCmdkInput" type="search" class="admin-cmdk-input" placeholder="Jump to section, worker, booking, or action..." autocomplete="off" />
+        <div id="adminCmdkList" class="admin-cmdk-list"></div>
+      </div>
+    </div>
 
     <!-- Toast Notification -->
     <div id="adminToast" class="admin-toast" role="status" aria-live="polite"></div>

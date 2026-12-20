@@ -19,6 +19,8 @@ import { initializeBrandReveal } from "./brand-reveal.js";
 import { initializeTheme } from "./theme.js";
 import { initializeSmartHome } from "./smart-home.js";
 import { initializePwa } from "./pwa.js";
+import { initScrollReveals, triggerCelebration, bindBrandTapEasterEgg } from "./fx-celebrations.js";
+import { buildFairRateEstimatorNode } from "./fair-rate.js";
 import {
   loadPlatformConfig,
   renderPlatformMaintenanceBanner,
@@ -129,10 +131,61 @@ function initializeApp() {
   initializeReviews();
   initializeReports({ showToast });
   initializeRevealObserver();
+  initScrollReveals();
   initializePointerMotion();
   initializeBrandReveal();
   initializeSmartHome({ showToast });
   initializePwa({ showToast });
+
+  // Playful 7-tap brand easter egg (Shopian pride!)
+  bindBrandTapEasterEgg("#jkBadge", () => {
+    triggerCelebration({
+      variant: "easter",
+      title: "Shopian Ka Apna Fix-It Crew!",
+      subtitle: "Built with pride for Jammu & Kashmir.",
+      durationMs: 2200
+    });
+    showToast("Shopian ka apna fix-it crew!");
+  });
+
+  // Shopian Fair-Rate Estimator Modal (0 extra Firestore reads)
+  const fairRateBtn = document.getElementById("openFairRateGuideBtn");
+  const fairRateModal = document.getElementById("fairRateModal");
+  const fairRateBody = document.getElementById("fairRateModalBody");
+  if (fairRateBtn && fairRateModal && fairRateBody) {
+    const closeFairRate = () => {
+      fairRateModal.classList.remove("open");
+      fairRateModal.setAttribute("aria-hidden", "true");
+      document.body.classList.remove("modal-open");
+    };
+    fairRateBody.replaceChildren(
+      buildFairRateEstimatorNode({
+        onFindWorkers: (filterVal, tradeName) => {
+          closeFairRate();
+          const svcSel = document.getElementById("serviceFilter");
+          if (svcSel) {
+            const matchOpt = Array.from(svcSel.options).find(
+              (o) => o.value.toLowerCase() === String(filterVal || "").toLowerCase()
+            );
+            svcSel.value = matchOpt ? matchOpt.value : filterVal;
+            svcSel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          document.getElementById("find-worker")?.scrollIntoView({ behavior: "smooth" });
+          showToast(`Showing ${tradeName} workers`);
+        }
+      })
+    );
+    fairRateBtn.addEventListener("click", () => {
+      fairRateModal.classList.add("open");
+      fairRateModal.setAttribute("aria-hidden", "false");
+      document.body.classList.add("modal-open");
+    });
+    fairRateModal.addEventListener("click", (ev) => {
+      if (ev.target === fairRateModal || (ev.target instanceof Element && ev.target.closest('[data-close="fairRateModal"]'))) {
+        closeFairRate();
+      }
+    });
+  }
 
   resolveInitialWorkerDeepLink(searchHandle).catch(() => {
     showToast("Worker profile not found or unavailable.");

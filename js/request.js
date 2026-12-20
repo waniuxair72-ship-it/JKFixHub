@@ -23,6 +23,7 @@ import {
   createFirestoreServiceRequest,
   subscribeToFirestoreRequest
 } from "./firestore-service.js";
+import { triggerCelebration } from "./fx-celebrations.js";
 import {
   loadPlatformConfig,
   getCachedPlatformConfig,
@@ -769,7 +770,24 @@ export function initializeRequestFlow() {
       setCurrentRequest(submittedRequest);
       upsertStoredCustomerRequest(submittedRequest);
       refreshCustomerRequestSummary();
+      try {
+        localStorage.setItem(
+          "jkfixhub_last_booked_worker",
+          JSON.stringify({
+            uid: String(workerUid),
+            name: String(worker.name || "Verified Technician"),
+            service: String(canonicalService || ""),
+            district: String(worker.district || "")
+          })
+        );
+      } catch (_) {}
       showRequestSuccess(submittedRequest);
+      triggerCelebration({
+        variant: "booking",
+        title: "Booking Confirmed!",
+        subtitle: `${worker.name || "Worker"} will review your request shortly.`,
+        durationMs: 2200
+      });
     } catch (err) {
       console.error("[JKFixHub Request] Error creating request:", err);
       const isNetwork = (typeof navigator !== "undefined" && navigator.onLine === false) || err?.code === "unavailable";

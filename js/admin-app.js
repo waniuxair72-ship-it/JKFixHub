@@ -100,6 +100,16 @@ import {
 } from "./platform-config.js";
 import { initializeTheme } from "./theme.js";
 import { initializeAdminCanvas } from "./admin-canvas.js";
+import {
+  applySavedCr7Skin,
+  buildSevenCrestSvg,
+  buildMatchScoreboard,
+  buildPilotInsightsCard,
+  triggerSiuuuCelebration,
+  getCr7State,
+  setCr7Skin,
+  setCr7Muted
+} from "./admin-cr7.js";
 
 // ----------------------------------------------------------------------------
 // Simplified 5-Area Navigation (Plain English — Zero Developer Jargon)
@@ -145,6 +155,8 @@ let currentAdmin = null;
 let pendingPosterPrefill = null;
 let pendingOpenWorkerId = null;
 let pendingOpenChatId = null;
+let cachedPaletteWorkers = [];
+let cachedPaletteRequests = [];
 
 const tabFilterState = {
   workers: { query: "", status: "all", verification: "all", district: "all", service: "all", pill: "all", sort: "newest" },
@@ -1124,13 +1136,16 @@ async function renderActiveView(options = {}) {
 // ----------------------------------------------------------------------------
 async function renderOverviewView(container, options = {}) {
   const fetchOpts = { forceRefresh: Boolean(options?.forceRefresh) };
-  const [stats, auditLogs, platformConfig, allRequests, deletionJobs] = await Promise.all([
+  const [stats, auditLogs, platformConfig, allRequests, deletionJobs, allWorkers] = await Promise.all([
     getAdminOverviewStats(fetchOpts),
     getAdminAuditLogs(fetchOpts),
     getAdminPlatformConfig(),
     getAdminRequests(fetchOpts).catch(() => []),
-    getAdminDeletionJobs(fetchOpts).catch(() => [])
+    getAdminDeletionJobs(fetchOpts).catch(() => []),
+    getAdminWorkers(fetchOpts).catch(() => [])
   ]);
+  cachedPaletteWorkers = allWorkers;
+  cachedPaletteRequests = allRequests;
 
   updateTopbarMaintenanceBadge(platformConfig);
   container.replaceChildren();
@@ -1271,6 +1286,35 @@ async function renderOverviewView(container, options = {}) {
   quickPanel.appendChild(qGrid);
   container.appendChild(quickPanel);
 
+  // Actionable Pilot Insights (0 extra reads)
+  const liveAds = normalizeSponsorAds(platformConfig.sponsorAds);
+  container.appendChild(
+    buildPilotInsightsCard({
+      workers: allWorkers,
+      requests: allRequests,
+      ads: liveAds,
+      todayKey,
+      onJump: (tab, opts) => navigateToTab(tab, opts || null)
+    })
+  );
+
+  // Private Admin-Only JKFixHub Match Scoreboard + CR7 #7 Road to 1,000
+  const activeWorkers = allWorkers.filter((w) => w.status === "active");
+  const topWorker = [...activeWorkers].sort(
+    (a, b) => (Number(b.verifiedWorkAverage ?? b.rating) || 0) - (Number(a.verifiedWorkAverage ?? a.rating) || 0)
+  )[0];
+  const liveAdsCount = liveAds.filter((ad) => getScheduleStatus(ad, todayKey).status === "live").length;
+  container.appendChild(
+    buildMatchScoreboard({
+      bookings: allRequests.length,
+      completed: stats.completedRequests,
+      squad: activeWorkers.length,
+      sponsors: liveAdsCount,
+      motm: topWorker ? `${topWorker.name} (${topWorker.service || "Pro"})` : "No active worker yet",
+      onRefresh: () => renderOverviewView(container, fetchOpts)
+    })
+  );
+
   const actHeading = document.createElement("div");
   actHeading.className = "admin-section-heading";
   actHeading.appendChild(Object.assign(document.createElement("h3"), { textContent: "Recent Activity" }));
@@ -1328,6 +1372,7 @@ async function renderWorkersView(container, options = {}) {
     getAdminWorkerNotes(fetchOpts).catch(() => []),
     getAdminPlatformConfig().catch(() => null)
   ]);
+  cachedPaletteWorkers = workers;
   const notesByWorkerId = new Map();
   for (const n of workerNotes || []) {
     notesByWorkerId.set(String(n.id), n);
@@ -1578,7 +1623,7 @@ async function renderWorkersView(container, options = {}) {
             const appBtn = Object.assign(document.createElement("button"), { type: "button", className: "admin-btn-primary", textContent: "Approve Worker" });
             appBtn.onclick = async () => {
               const res = await updateAdminWorkerStatus(w.id, { isVerified: true, status: "active" }, currentAdmin.uid, { reason: "Approved in drawer" });
-              if (res.success) { w.isVerified = true; w.status = "active"; if (res.workerVerification) w.workerVerification = res.workerVerification; showToast(`${w.name} approved!`); renderTable(); openWorkerDrawer(w, "profile"); }
+              if (res.success) { w.isVerified = true; w.status = "active"; if (res.workerVerification) w.workerVerification = res.workerVerification; const ac = workers.filter((x) => x.status === "active").length; if ([10, 25, 50, 100].includes(ac)) triggerSiuuuCelebration(`${ac} Active Workers!`, { showToast }); else showToast(`${w.name} approved!`); renderTable(); openWorkerDrawer(w, "profile"); }
             };
             statusRow.appendChild(appBtn);
           } else if (w.status === "active") {
@@ -2303,6 +2348,8 @@ async function renderRequestsView(container, options = {}) {
     getAdminWorkers(fetchOpts).catch(() => []),
     getAdminWorkerNotes(fetchOpts).catch(() => [])
   ]);
+  cachedPaletteRequests = requests;
+  cachedPaletteWorkers = allWorkers;
   const warningsByWorker = new Map((workerNotes || []).map((n) => [String(n.id), Number(n.strikes || 0)]));
   const getStaleHours = (req) => {
     if (String(req?.status || "") !== "Pending") return 0;
@@ -4167,6 +4214,26 @@ async function renderSettingsView(container) {
   themeCard.append(themeH3, themeP, themeBtns);
   grid.appendChild(themeCard);
 
+  // Card 0b: Personal CR7 #7 Preferences (Admin-only localStorage)
+  const cr7Card = document.createElement("div");
+  cr7Card.className = "admin-settings-card";
+  cr7Card.append(
+    Object.assign(document.createElement("h3"), { textContent: "CR7 #7 Personal Preferences (Admin Only)" }),
+    Object.assign(document.createElement("p"), { textContent: "Saved only in your browser. Never shown on the public website." })
+  );
+  const cr7Acts = document.createElement("div");
+  cr7Acts.className = "admin-table-actions";
+  const cState = getCr7State();
+  const cSkinBtn = Object.assign(document.createElement("button"), { type: "button", className: "admin-btn-subtle", textContent: cState.skinEnabled ? "Gold Skin: ON" : "Gold Skin: OFF" });
+  cSkinBtn.onclick = () => { const on = setCr7Skin(!getCr7State().skinEnabled); cSkinBtn.textContent = on ? "Gold Skin: ON" : "Gold Skin: OFF"; };
+  const cMuteBtn = Object.assign(document.createElement("button"), { type: "button", className: "admin-btn-subtle", textContent: cState.muted ? "FX: Muted" : "FX: ON" });
+  cMuteBtn.onclick = () => { const m = setCr7Muted(!getCr7State().muted); cMuteBtn.textContent = m ? "FX: Muted" : "FX: ON"; };
+  const cTestBtn = Object.assign(document.createElement("button"), { type: "button", className: "admin-btn-primary", textContent: "Test SIUUU!" });
+  cTestBtn.onclick = () => triggerSiuuuCelebration("Private Admin Tribute — #7", { force: true });
+  cr7Acts.append(cSkinBtn, cMuteBtn, cTestBtn);
+  cr7Card.appendChild(cr7Acts);
+  grid.appendChild(cr7Card);
+
   // Card 1: Platform Identity
   const idCard = document.createElement("div");
   idCard.className = "admin-settings-card";
@@ -4338,6 +4405,30 @@ function mountAdminShell(adminSession) {
 
   const topbarRight = document.createElement("div");
   topbarRight.className = "admin-topbar-right";
+
+  const cmdkBtn = document.createElement("button");
+  cmdkBtn.id = "adminCmdkTriggerBtn";
+  cmdkBtn.type = "button";
+  cmdkBtn.className = "admin-cmdk-trigger";
+  cmdkBtn.title = "Quick search & jump (Ctrl+K)";
+  const cmdkLbl = document.createElement("span");
+  cmdkLbl.textContent = "Search ";
+  const cmdkKbd = document.createElement("span");
+  cmdkKbd.className = "admin-cmdk-kbd";
+  cmdkKbd.textContent = "(Ctrl+K)";
+  cmdkBtn.append(cmdkLbl, cmdkKbd);
+  cmdkBtn.addEventListener("click", () => openAdminCommandPalette());
+  topbarRight.appendChild(cmdkBtn);
+
+  const cr7Btn = document.createElement("button");
+  cr7Btn.id = "adminCr7TopbarBtn";
+  cr7Btn.type = "button";
+  cr7Btn.className = "admin-cr7-topbar-btn";
+  cr7Btn.title = "Private CR7 #7 Tribute — Trigger SIUUU!";
+  cr7Btn.setAttribute("aria-label", "CR7 number 7 tribute celebration");
+  cr7Btn.append(buildSevenCrestSvg("admin-cr7-crest"), document.createTextNode("#7"));
+  cr7Btn.addEventListener("click", () => triggerSiuuuCelebration("Private Admin Tribute — #7", { showToast }));
+  topbarRight.appendChild(cr7Btn);
 
   const topRefreshBtn = document.createElement("button");
   topRefreshBtn.id = "adminTopbarRefreshBtn";
@@ -4550,6 +4641,101 @@ function mountAdminShell(adminSession) {
   renderActiveView();
 }
 
+function openAdminCommandPalette() {
+  const backdrop = document.getElementById("adminCmdkBackdrop");
+  const input = document.getElementById("adminCmdkInput");
+  const listEl = document.getElementById("adminCmdkList");
+  if (!backdrop || !input || !listEl) return;
+
+  const close = () => { backdrop.hidden = true; };
+  backdrop.onclick = (ev) => { if (ev.target === backdrop) close(); };
+
+  const buildItems = () => {
+    const items = [
+      { label: "Home — Today", group: "Section", run: () => navigateToTab("home") },
+      { label: "Numbers & Charts", group: "Section", run: () => navigateToTab("analytics") },
+      { label: "Workers", group: "People & Jobs", run: () => navigateToTab("workers") },
+      { label: "Customers", group: "People & Jobs", run: () => navigateToTab("customers") },
+      { label: "Bookings", group: "People & Jobs", run: () => navigateToTab("requests") },
+      { label: "Delete Requests", group: "People & Jobs", run: () => navigateToTab("deletion-queue") },
+      { label: "Reviews", group: "Safety", run: () => navigateToTab("reviews") },
+      { label: "Reports", group: "Safety", run: () => navigateToTab("reports") },
+      { label: "Chat Control", group: "Safety", run: () => navigateToTab("chat-moderation") },
+      { label: "Activity History", group: "Safety", run: () => navigateToTab("audit") },
+      { label: "Local Shop Ads", group: "Ads & Sharing", run: () => navigateToTab("sponsor-cards") },
+      { label: "Paid Top Slots", group: "Ads & Sharing", run: () => navigateToTab("sponsored-slots") },
+      { label: "Poster Maker", group: "Ads & Sharing", run: () => navigateToTab("poster-maker") },
+      { label: "Season Banners", group: "Ads & Sharing", run: () => navigateToTab("seasonal-presets") },
+      { label: "Top Notice", group: "Website Setup", run: () => navigateToTab("notice") },
+      { label: "Home Page Text", group: "Website Setup", run: () => navigateToTab("home-text") },
+      { label: "Areas & Help Links", group: "Website Setup", run: () => navigateToTab("areas-help") },
+      { label: "Rules & Backup", group: "Website Setup", run: () => navigateToTab("rules-backup") },
+      { label: "Switch Theme: Auto", group: "Action", run: () => window.__jkTheme?.setTheme("system", true) },
+      { label: "Switch Theme: Light", group: "Action", run: () => window.__jkTheme?.setTheme("light", true) },
+      { label: "Switch Theme: Dark", group: "Action", run: () => window.__jkTheme?.setTheme("dark", true) },
+      { label: `Toggle Champion Gold Skin (${getCr7State().skinEnabled ? "ON" : "OFF"})`, group: "CR7 #7", run: () => { const on = setCr7Skin(!getCr7State().skinEnabled); showToast(on ? "Champion Gold Skin ON" : "Default Calm Teal restored"); } },
+      { label: `Celebrations (${getCr7State().muted ? "Muted" : "ON"}) — Toggle Mute`, group: "CR7 #7", run: () => { const m = setCr7Muted(!getCr7State().muted); showToast(m ? "Celebrations muted" : "Celebrations ON"); } },
+      { label: "Trigger SIUUU! Celebration", group: "CR7 #7", run: () => triggerSiuuuCelebration("Command Palette — #7", { force: true }) }
+    ];
+    for (const w of cachedPaletteWorkers.slice(0, 30)) {
+      items.push({
+        label: `Worker: ${w.name || w.id} (${w.service || "—"})`,
+        group: "Worker",
+        run: () => { pendingOpenWorkerId = String(w.id); navigateToTab("workers"); }
+      });
+    }
+    for (const r of cachedPaletteRequests.slice(0, 20)) {
+      items.push({
+        label: `Booking #${String(r.id).slice(0, 10)} — ${r.customerName || "Customer"} (${r.status || ""})`,
+        group: "Booking",
+        run: () => { navigateToTab("requests", { query: String(r.id) }); }
+      });
+    }
+    return items;
+  };
+
+  let filtered = buildItems();
+  let selIdx = 0;
+
+  const paint = () => {
+    listEl.replaceChildren();
+    if (filtered.length === 0) {
+      listEl.appendChild(Object.assign(document.createElement("div"), { className: "admin-cell-sub", textContent: "No matching sections or records." }));
+      return;
+    }
+    filtered.slice(0, 24).forEach((item, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `admin-cmdk-item${idx === selIdx ? " active" : ""}`;
+      btn.append(
+        Object.assign(document.createElement("span"), { textContent: item.label }),
+        Object.assign(document.createElement("small"), { textContent: item.group })
+      );
+      btn.onclick = () => { close(); item.run(); };
+      listEl.appendChild(btn);
+    });
+  };
+
+  input.value = "";
+  backdrop.hidden = false;
+  paint();
+  input.focus();
+
+  input.oninput = () => {
+    const q = input.value.trim().toLowerCase();
+    const all = buildItems();
+    filtered = q ? all.filter((i) => `${i.label} ${i.group}`.toLowerCase().includes(q)) : all;
+    selIdx = 0;
+    paint();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); selIdx = Math.min(Math.max(0, Math.min(filtered.length, 24) - 1), selIdx + 1); paint(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); selIdx = Math.max(0, selIdx - 1); paint(); }
+    else if (e.key === "Enter" && filtered[selIdx]) { e.preventDefault(); close(); filtered[selIdx].run(); }
+    else if (e.key === "Escape") { e.preventDefault(); close(); }
+  };
+}
+
 function unmountAdminShell() {
   const appSection = document.getElementById("adminAppSection");
   if (appSection) {
@@ -4610,13 +4796,28 @@ function handleAuthStateChange(adminSession, meta = {}) {
 }
 
 function initializeAdminApp() {
-  // 0. Initialize Dual-Theme Controller & 3D Background Stage
+  // 0. Initialize Dual-Theme Controller, CR7 Skin & 3D Background Stage
   initializeTheme();
+  applySavedCr7Skin();
   initializeAdminCanvas();
 
-  // Keyboard Accessibility: Escape closes drawer, open action modal, or mobile nav
+  // Ctrl+K / Cmd+K Command Palette Shortcut
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k") {
+      if (!currentAdmin) return;
+      e.preventDefault();
+      openAdminCommandPalette();
+    }
+  });
+
+  // Keyboard Accessibility: Escape closes palette, drawer, open action modal, or mobile nav
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    const cmdkBackdrop = document.getElementById("adminCmdkBackdrop");
+    if (cmdkBackdrop && !cmdkBackdrop.hidden) {
+      cmdkBackdrop.hidden = true;
+      return;
+    }
     const sideDrawer = document.getElementById("adminSideDrawer");
     if (sideDrawer && !sideDrawer.hidden) {
       closeSideDrawer();

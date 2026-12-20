@@ -26,9 +26,11 @@ import {
   unsubscribeWorkerFirestoreRequests
 } from "./firestore-service.js";
 import { buildWorkerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
+import { triggerCelebration } from "./fx-celebrations.js";
 import {
   buildWorkerProfileUrl,
   buildWorkerShareWhatsAppUrl,
+  copyTextSafely,
   copyWorkerProfileLink,
   formatStartingRate,
   normalizeStartingRateFields,
@@ -385,6 +387,9 @@ export function renderWorkerRequestsList(requests, worker) {
       rating: ratingDisplay
     };
     statistics.replaceChildren(...statDefinitions.map(([label, key]) => buildStatCard(label, stats[key], key)));
+
+    // One-time Worker Milestone Celebrations (localStorage, 0 extra Firestore reads)
+    checkAndCelebrateWorkerMilestones(worker, completed);
   }
 
   if (!requests || requests.length === 0) {
@@ -413,6 +418,63 @@ export function renderWorkerRequestsList(requests, worker) {
       }, 60);
     }
   }
+}
+
+function checkAndCelebrateWorkerMilestones(worker, completedCount) {
+  if (!worker) return;
+  const uid = String(worker.workerUid || worker.uid || worker.id || "").trim();
+  if (!uid) return;
+  const storageKey = `jkfixhub_worker_milestones_${uid}`;
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem(storageKey) || "[]"); } catch (_) {}
+  const seenSet = new Set(Array.isArray(seen) ? seen : []);
+
+  const cfg = getCachedPlatformConfig();
+  const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
+  const candidates = [];
+  if (isWorkerOfficiallyVerified(worker)) candidates.push({ id: "verified", label: "Verified Worker" });
+  if (featuredIds.includes(uid)) candidates.push({ id: "trusted", label: "Top Trusted Worker" });
+  if (completedCount >= 1) candidates.push({ id: "job_1", label: "1st Completed Job" });
+  if (completedCount >= 5) candidates.push({ id: "job_5", label: "5 Completed Jobs" });
+  if (completedCount >= 10) candidates.push({ id: "job_10", label: "10 Completed Jobs" });
+  if (completedCount >= 25) candidates.push({ id: "job_25", label: "25 Completed Jobs" });
+
+  const newlyUnlocked = candidates.filter((m) => !seenSet.has(m.id));
+  if (newlyUnlocked.length === 0) return;
+
+  const latest = newlyUnlocked[newlyUnlocked.length - 1];
+  newlyUnlocked.forEach((m) => seenSet.add(m.id));
+  try { localStorage.setItem(storageKey, JSON.stringify([...seenSet])); } catch (_) {}
+
+  const feedbackEl = document.getElementById("workerDashboardFeedback");
+  const shareUrl = buildWorkerProfileUrl(uid) || "";
+  const shareMsg = `Alhamdulillah! Earned "${latest.label}" on JKFixHub (${worker.service || "Local Service"} · ${worker.district || "Shopian"}).\nView profile: ${shareUrl}`;
+
+  if (feedbackEl && feedbackEl.parentElement) {
+    document.getElementById("fxWorkerMilestoneBanner")?.remove();
+    const banner = document.createElement("div");
+    banner.id = "fxWorkerMilestoneBanner";
+    banner.className = "fx-milestone-banner";
+    const text = document.createElement("span");
+    setTextContent(text, `Milestone unlocked: ${latest.label}!`);
+    const shareBtn = document.createElement("button");
+    shareBtn.type = "button";
+    shareBtn.className = "button subtle";
+    setTextContent(shareBtn, "Share on WhatsApp");
+    shareBtn.addEventListener("click", async () => {
+      const ok = await copyTextSafely(shareMsg);
+      setTextContent(shareBtn, ok ? "Copied!" : "Copy failed");
+    });
+    banner.append(text, shareBtn);
+    feedbackEl.parentElement.insertBefore(banner, feedbackEl);
+  }
+
+  triggerCelebration({
+    variant: "milestone",
+    title: "Milestone Unlocked!",
+    subtitle: latest.label,
+    durationMs: 2200
+  });
 }
 
 export function startWorkerDashboardSubscription(worker) {
