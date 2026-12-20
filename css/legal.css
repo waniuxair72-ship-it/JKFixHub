@@ -159,6 +159,12 @@ a:hover {
   color: var(--legal-text);
 }
 
+.legal-theme-btn[data-theme-mode-active="system"] {
+  border-color: var(--legal-accent);
+  background: var(--legal-accent-soft);
+  color: var(--legal-accent);
+}
+
 .legal-btn-primary {
   background: var(--legal-accent);
   border-color: var(--legal-accent);

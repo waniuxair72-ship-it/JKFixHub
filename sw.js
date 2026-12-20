@@ -7,7 +7,7 @@
 // - Firebase Auth, Firestore, Google APIs, non-GET requests, & admin.html: Bypassed
 // ============================================================================
 
-const CACHE_VERSION = "jkfixhub-shell-v15";
+const CACHE_VERSION = "jkfixhub-shell-v16";
 const CACHE_PREFIX = "jkfixhub-shell-";
 
 const SHELL_ASSET_PATHS = [
@@ -131,6 +131,25 @@ async function handleNavigationRequest(request) {
   }
 }
 
+function isAppCodeRequest(pathname) {
+  return /\.(?:html|js|mjs|css)$/i.test(String(pathname || ""));
+}
+
+async function handleAppCodeRequest(request) {
+  const cache = await caches.open(CACHE_VERSION);
+  try {
+    const networkResponse = await fetch(request);
+    if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
+      await cache.put(request, networkResponse.clone());
+    }
+    return networkResponse;
+  } catch (_) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    return new Response("", { status: 504, statusText: "Offline Asset Unavailable" });
+  }
+}
+
 async function handleStaticAssetRequest(request) {
   const cache = await caches.open(CACHE_VERSION);
   const cached = await cache.match(request);
@@ -173,6 +192,11 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate" || request.destination === "document") {
     event.respondWith(handleNavigationRequest(request));
+    return;
+  }
+
+  if (isAppCodeRequest(url.pathname)) {
+    event.respondWith(handleAppCodeRequest(request));
     return;
   }
 

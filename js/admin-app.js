@@ -4930,6 +4930,19 @@ async function renderSettingsView(container) {
   darkBtn.className = "admin-btn-subtle";
   darkBtn.setAttribute("data-theme-choice", "dark");
   darkBtn.textContent = "🌙 Dark Theme";
+  const activeMode = (typeof window !== "undefined" && window.__jkTheme?.getThemeMode)
+    ? window.__jkTheme.getThemeMode()
+    : "system";
+  [
+    { el: systemBtn, mode: "system" },
+    { el: lightBtn, mode: "light" },
+    { el: darkBtn, mode: "dark" }
+  ].forEach(({ el, mode }) => {
+    const isSel = mode === activeMode;
+    el.classList.toggle("active", isSel);
+    el.setAttribute("aria-pressed", isSel ? "true" : "false");
+    el.setAttribute("aria-checked", isSel ? "true" : "false");
+  });
   themeBtns.append(systemBtn, lightBtn, darkBtn);
   themeCard.append(themeH3, themeP, themeBtns);
   grid.appendChild(themeCard);

@@ -520,6 +520,21 @@
   border-color: var(--admin-border-strong);
 }
 
+.admin-btn-subtle.active,
+.admin-btn-subtle[aria-pressed="true"],
+.admin-btn-subtle[aria-checked="true"] {
+  background: #D9381E;
+  border-color: #D9381E;
+  color: #FFFFFF;
+}
+
+.admin-btn-subtle.active:hover:not(:disabled),
+.admin-btn-subtle[aria-pressed="true"]:hover:not(:disabled),
+.admin-btn-subtle[aria-checked="true"]:hover:not(:disabled) {
+  background: #E5482E;
+  border-color: #E5482E;
+}
+
 .admin-btn-danger {
   display: inline-flex;
   align-items: center;

@@ -10,15 +10,21 @@ export const SUPPORTED_THEMES = Object.freeze(["light", "dark"]);
 let currentThemeMode = "system";
 let adminDefaultThemeOverride = null;
 
+function normalizeThemeMode(val) {
+  if (val === "auto" || val === "system") return "system";
+  if (val === "light" || val === "dark") return val;
+  return null;
+}
+
 function isValidThemeMode(val) {
-  return val === "system" || val === "light" || val === "dark";
+  return normalizeThemeMode(val) !== null;
 }
 
 function readSavedThemeMode() {
   if (typeof localStorage === "undefined") return null;
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    return isValidThemeMode(saved) ? saved : null;
+    return normalizeThemeMode(saved);
   } catch (_) {
     return null;
   }
@@ -91,7 +97,7 @@ export function getThemeMode() {
  * @returns {'light'|'dark'} Resolved visual theme applied.
  */
 export function setTheme(newMode, persist = true) {
-  const mode = isValidThemeMode(newMode) ? newMode : "system";
+  const mode = normalizeThemeMode(newMode) || "system";
   currentThemeMode = mode;
 
   if (persist) {
@@ -116,13 +122,11 @@ export function setTheme(newMode, persist = true) {
     // Sync 3-way segmented controls ([data-theme-choice="system|light|dark"])
     const themeButtons = document.querySelectorAll("[data-theme-choice]");
     themeButtons.forEach((btn) => {
-      const choice = btn.getAttribute("data-theme-choice");
+      const choice = normalizeThemeMode(btn.getAttribute("data-theme-choice"));
       const isSelected = choice === mode;
       btn.classList.toggle("active", isSelected);
       btn.setAttribute("aria-checked", isSelected ? "true" : "false");
-      if (btn.getAttribute("role") !== "radio") {
-        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
-      }
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
     });
 
     // Sync cycle toggle buttons ([data-theme-toggle]) such as admin.html
@@ -196,17 +200,20 @@ export function initializeTheme() {
 
   // Global delegated click handler for theme options
   document.addEventListener("click", (event) => {
-    const choiceBtn = event.target.closest("[data-theme-choice]");
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const choiceBtn = target.closest("[data-theme-choice]");
     if (choiceBtn) {
       event.preventDefault();
-      const choice = choiceBtn.getAttribute("data-theme-choice");
-      if (isValidThemeMode(choice)) {
+      const choice = normalizeThemeMode(choiceBtn.getAttribute("data-theme-choice"));
+      if (choice) {
         setTheme(choice, true);
       }
       return;
     }
 
-    const toggleBtn = event.target.closest("[data-theme-toggle]");
+    const toggleBtn = target.closest("[data-theme-toggle]");
     if (toggleBtn) {
       event.preventDefault();
       toggleTheme();
