@@ -74,6 +74,13 @@ import {
 } from "./admin-verification-views.js";
 
 import {
+  renderSponsorCardsView,
+  renderSponsoredSlotsView,
+  renderPosterMakerView,
+  renderSeasonalPresetsView
+} from "./admin-growth-views.js";
+
+import {
   createVerifiedCustomerBadge,
   createVerifiedWorkerBadge
 } from "./badges.js";
@@ -87,47 +94,51 @@ import { initializeTheme } from "./theme.js";
 import { initializeAdminCanvas } from "./admin-canvas.js";
 
 // ----------------------------------------------------------------------------
-// Architectural Constants (11-Section Platform Control Centre)
+// Architectural Constants (5 Categorized Sections — SaaS Control Centre)
 // ----------------------------------------------------------------------------
 const NAV_GROUPS = [
   {
-    category: "COMMAND",
+    category: "OVERVIEW",
     items: [
-      { id: "overview", label: "Overview", icon: "📊" },
-      { id: "analytics", label: "Analytics", icon: "📈" }
+      { id: "overview", label: "Dashboard", icon: "◈", keywords: "home kpi summary stats overview quick" },
+      { id: "analytics", label: "Analytics", icon: "◫", keywords: "charts metrics growth trends" }
     ]
   },
   {
-    category: "OPERATIONS",
+    category: "DIRECTORY & OPERATIONS",
     items: [
-      { id: "customers", label: "Customers", icon: "👥" },
-      { id: "workers", label: "Workers", icon: "🛠️" },
-      { id: "requests", label: "Service Requests", icon: "📋" }
+      { id: "workers", label: "Workers", icon: "◎", keywords: "verify edit pin sponsor notes strikes share link csv" },
+      { id: "customers", label: "Customers", icon: "◯", keywords: "users profiles edit csv" },
+      { id: "requests", label: "Service Requests", icon: "▤", keywords: "bookings stale reassign csv pending" },
+      { id: "deletion-queue", label: "Deletion Queue", icon: "⊘", keywords: "delete account gdpr play store csv" }
     ]
   },
   {
-    category: "PLATFORM",
+    category: "TRUST & MODERATION",
     items: [
-      { id: "announcements", label: "Announcements", icon: "📢" },
-      { id: "platform-controls", label: "Platform Controls", icon: "🎛️" },
-      { id: "services-districts", label: "Services and Districts", icon: "🗺️" }
+      { id: "customer-verification", label: "Customer Verification", icon: "◉", keywords: "badges verify customer" },
+      { id: "verification-badges", label: "Verification & Badges", icon: "◇", keywords: "badges backfill verified" },
+      { id: "reports-moderation", label: "Reports & Reviews", icon: "△", keywords: "reviews reports spam flag hide delete" },
+      { id: "chat-moderation", label: "Chat Moderation", icon: "▢", keywords: "freeze unfreeze abusive chat room" },
+      { id: "security-audit", label: "Security & Audit Log", icon: "⛨", keywords: "logs security audit trail events" }
     ]
   },
   {
-    category: "TRUST & SAFETY",
+    category: "GROWTH & SPONSORS",
     items: [
-      { id: "customer-verification", label: "Customer Verification", icon: "🪪" },
-      { id: "verification-badges", label: "Verification & Badges", icon: "🏅" },
-      { id: "reports-moderation", label: "Reports and Moderation", icon: "🛡️" },
-      { id: "chat-moderation", label: "Chat Moderation", icon: "💬" },
-      { id: "deletion-queue", label: "Deletion Requests", icon: "🗑️" }
+      { id: "sponsor-cards", label: "Sponsor Cards", icon: "◆", keywords: "ads shop coupon clicks expiry partner strip" },
+      { id: "sponsored-slots", label: "Sponsored Slots", icon: "★", keywords: "paid slot promoted worker featured" },
+      { id: "poster-maker", label: "Poster & QR Maker", icon: "▣", keywords: "qr png poster status whatsapp offline print" },
+      { id: "seasonal-presets", label: "Seasonal Presets", icon: "◐", keywords: "winter summer snowfall eid emergency aaj chahiye" }
     ]
   },
   {
-    category: "SYSTEM",
+    category: "SITE & SETTINGS",
     items: [
-      { id: "security-audit", label: "Security and Audit Logs", icon: "🔒" },
-      { id: "settings", label: "Settings", icon: "⚙️" }
+      { id: "announcements", label: "Notices & Announcements", icon: "◩", keywords: "broadcast public guest banner notice" },
+      { id: "platform-controls", label: "Site Controls & Backup", icon: "⊞", keywords: "banner hero support legal rate limits min max json backup restore switches maintenance" },
+      { id: "services-districts", label: "Services & Districts", icon: "⌖", keywords: "categories trades districts shopian" },
+      { id: "settings", label: "Appearance & System", icon: "⚙", keywords: "theme auto light dark system architecture" }
     ]
   }
 ];
@@ -589,6 +600,7 @@ function getPlatformViewContext() {
     showToast,
     showConfirmModal,
     showReasonConfirmModal,
+    showAdminEditModal,
     showDetailModal,
     formatDateTime,
     formatDateOnly,
@@ -596,6 +608,20 @@ function getPlatformViewContext() {
     applyResponsiveTableLabels,
     updateTopbarMaintenanceBadge
   };
+}
+
+function updateTopbarBreadcrumb(tabId) {
+  const bcEl = document.getElementById("adminTopbarBreadcrumb");
+  if (!bcEl) return;
+  for (const grp of NAV_GROUPS) {
+    const match = grp.items.find((i) => i.id === tabId);
+    if (match) {
+      const catLabel = grp.category.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+      bcEl.textContent = `${catLabel} / ${match.label}`;
+      return;
+    }
+  }
+  bcEl.textContent = "Overview / Dashboard";
 }
 
 async function renderReportsModerationView(container, options = {}) {
@@ -765,6 +791,7 @@ async function renderActiveView(options = {}) {
     if (forceRefresh) {
       invalidateAdminStatsCache();
     }
+    updateTopbarBreadcrumb(effectiveTab);
     const fetchOpts = { forceRefresh };
     switch (effectiveTab) {
       case "overview":
@@ -791,6 +818,18 @@ async function renderActiveView(options = {}) {
         break;
       case "services-districts":
         await renderServicesDistrictsView(container, getPlatformViewContext());
+        break;
+      case "sponsor-cards":
+        await renderSponsorCardsView(container, getPlatformViewContext());
+        break;
+      case "sponsored-slots":
+        await renderSponsoredSlotsView(container, getPlatformViewContext());
+        break;
+      case "poster-maker":
+        await renderPosterMakerView(container, getPlatformViewContext());
+        break;
+      case "seasonal-presets":
+        await renderSeasonalPresetsView(container, getPlatformViewContext());
         break;
       case "customer-verification":
         await renderCustomerVerificationView(container, getPlatformViewContext());
@@ -933,6 +972,37 @@ async function renderOverviewView(container, options = {}) {
   }
   healthPanel.appendChild(healthGrid);
   container.appendChild(healthPanel);
+
+  // Quick Actions Card (Phase 4 SaaS Dashboard)
+  const quickPanel = document.createElement("section");
+  quickPanel.className = "admin-control-card";
+  quickPanel.id = "adminQuickActionsCard";
+  const qHead = document.createElement("h3");
+  qHead.textContent = "Quick Actions";
+  const qSub = document.createElement("p");
+  qSub.className = "admin-control-card-desc";
+  qSub.textContent = "Jump directly to frequent Shopian pilot tasks. All config stays in 1 shared Spark-safe doc.";
+  const qGrid = document.createElement("div");
+  qGrid.className = "admin-quick-actions-grid";
+  [
+    { label: "Poster & QR Maker", desc: "Generate A4 poster or 9:16 Status PNG", tab: "poster-maker" },
+    { label: "Add Sponsor Card", desc: "Manage local shop offers & click stats", tab: "sponsor-cards" },
+    { label: "Broadcast Notice", desc: "Publish guest or user announcements", tab: "announcements" },
+    { label: "Review Stale Requests", desc: "Inspect & reassign 24h+ pending jobs", tab: "requests", filter: { staleOnly: true } }
+  ].forEach((qa) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "admin-quick-action-tile";
+    const t = document.createElement("strong");
+    t.textContent = qa.label;
+    const d = document.createElement("small");
+    d.textContent = qa.desc;
+    btn.append(t, d);
+    btn.addEventListener("click", () => navigateToTab(qa.tab, qa.filter || null));
+    qGrid.appendChild(btn);
+  });
+  quickPanel.append(qHead, qSub, qGrid);
+  container.appendChild(quickPanel);
 
   // Section: Metrics Grid
   const metricsGrid = document.createElement("div");
@@ -5478,6 +5548,12 @@ function mountAdminShell(adminSession) {
   const topbarCenter = document.createElement("div");
   topbarCenter.className = "admin-topbar-center";
 
+  const breadcrumb = document.createElement("div");
+  breadcrumb.id = "adminTopbarBreadcrumb";
+  breadcrumb.className = "admin-topbar-breadcrumb";
+  breadcrumb.textContent = "Overview / Dashboard";
+  topbarCenter.appendChild(breadcrumb);
+
   const secPill = document.createElement("div");
   secPill.id = "adminTopbarSecurityPill";
   secPill.className = "admin-security-state-pill";
@@ -5492,6 +5568,19 @@ function mountAdminShell(adminSession) {
 
   const topbarRight = document.createElement("div");
   topbarRight.className = "admin-topbar-right";
+
+  const topRefreshBtn = document.createElement("button");
+  topRefreshBtn.id = "adminTopbarRefreshBtn";
+  topRefreshBtn.type = "button";
+  topRefreshBtn.className = "admin-btn-subtle admin-topbar-refresh-btn";
+  topRefreshBtn.textContent = "↻ Refresh";
+  topRefreshBtn.title = "Refresh active view from Firestore";
+  topRefreshBtn.addEventListener("click", () => {
+    if (!currentAdmin || currentAdmin.role !== "admin" || currentAdmin.active !== true) return;
+    renderActiveView({ forceRefresh: true });
+    showToast("Refreshed current view.");
+  });
+  topbarRight.appendChild(topRefreshBtn);
 
   const themeToggleBtn = document.createElement("button");
   themeToggleBtn.id = "adminThemeToggleBtn";
@@ -5570,6 +5659,18 @@ function mountAdminShell(adminSession) {
   drawerHeader.appendChild(drawerCloseBtn);
   nav.appendChild(drawerHeader);
 
+  // Sidebar Quick Filter Input
+  const filterWrap = document.createElement("div");
+  filterWrap.className = "admin-sidebar-filter-wrap";
+  const sidebarFilter = document.createElement("input");
+  sidebarFilter.id = "adminSidebarSearch";
+  sidebarFilter.type = "search";
+  sidebarFilter.className = "admin-sidebar-filter";
+  sidebarFilter.placeholder = "Jump to section…";
+  sidebarFilter.setAttribute("aria-label", "Filter admin navigation sections");
+  filterWrap.appendChild(sidebarFilter);
+  nav.appendChild(filterWrap);
+
   // Grouped Navigation
   NAV_GROUPS.forEach((group) => {
     const groupEl = document.createElement("div");
@@ -5588,9 +5689,11 @@ function mountAdminShell(adminSession) {
       btn.type = "button";
       btn.className = `admin-nav-item${item.id === activeTab ? " active" : ""}`;
       btn.dataset.adminTab = item.id;
+      btn.dataset.keywords = `${item.label} ${group.category} ${item.keywords || ""}`.toLowerCase();
 
       const iconSpan = document.createElement("span");
       iconSpan.className = "admin-nav-icon";
+      iconSpan.setAttribute("aria-hidden", "true");
       iconSpan.textContent = item.icon;
 
       const labelSpan = document.createElement("span");
@@ -5610,6 +5713,19 @@ function mountAdminShell(adminSession) {
 
     groupEl.appendChild(itemsBox);
     nav.appendChild(groupEl);
+  });
+
+  sidebarFilter.addEventListener("input", () => {
+    const q = sidebarFilter.value.trim().toLowerCase();
+    nav.querySelectorAll(".admin-nav-group").forEach((grpEl) => {
+      let visibleCount = 0;
+      grpEl.querySelectorAll(".admin-nav-item").forEach((btn) => {
+        const match = !q || String(btn.dataset.keywords || "").includes(q);
+        btn.hidden = !match;
+        if (match) visibleCount++;
+      });
+      grpEl.hidden = visibleCount === 0;
+    });
   });
 
   // Founder / Developer Credit & Platform Handle
@@ -5645,6 +5761,9 @@ function mountAdminShell(adminSession) {
   mobileToggleBtn.addEventListener("click", toggleDrawer);
   overlay.addEventListener("click", closeDrawer);
   drawerCloseBtn.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && nav.classList.contains("nav-open")) closeDrawer();
+  });
 
   // Main Content Area
   const mainContent = document.createElement("main");

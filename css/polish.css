@@ -9663,6 +9663,135 @@ button.is-loading {
   border-color: rgba(244, 239, 230, 0.25);
 }
 
+/* Phase 4 Storefront: Sponsored Worker Pill, Partner Strip, Sponsor Card, & Urgent Toggle */
+.worker-sponsored-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid rgba(154, 52, 18, 0.28);
+}
+
+[data-theme="dark"] .worker-sponsored-badge {
+  background: rgba(251, 146, 60, 0.16);
+  color: #FDBA74;
+  border-color: rgba(251, 146, 60, 0.38);
+}
+
+.search-urgent-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.search-urgent-toggle.active,
+.search-urgent-toggle[aria-pressed="true"] {
+  background: #D9381E;
+  color: #FFFFFF;
+  border-color: #D9381E;
+}
+
+.partner-sponsor-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #F4EFE6;
+  border: 1px solid rgba(17, 18, 21, 0.14);
+  color: #111215;
+}
+
+[data-theme="dark"] .partner-sponsor-strip {
+  background: #12151C;
+  border-color: rgba(244, 239, 230, 0.16);
+  color: #F4EFE6;
+}
+
+.partner-strip-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.partner-strip-tagline {
+  font-size: 0.86rem;
+  opacity: 0.82;
+}
+
+.sponsor-grid-card {
+  border: 1px dashed rgba(217, 56, 30, 0.45);
+  background: #F4EFE6;
+}
+
+[data-theme="dark"] .sponsor-grid-card {
+  background: #12151C;
+  border-color: rgba(251, 146, 60, 0.45);
+}
+
+.sponsor-card-tagline {
+  margin: 6px 0 10px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.sponsor-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sponsor-coupon-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(217, 56, 30, 0.55);
+  background: transparent;
+  color: #D9381E;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .sponsor-coupon-btn {
+  color: #FDBA74;
+  border-color: rgba(251, 146, 60, 0.5);
+}
+
+.sponsor-cta-btn {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+}
+
+.public-notice-banner[data-tone="urgent"] {
+  background: #B91C1C;
+  color: #FFFFFF;
+}
+
+.public-notice-banner[data-tone="warning"] {
+  background: #B45309;
+  color: #FFFFFF;
+}
+
+.public-notice-banner[data-tone="success"] {
+  background: #0F766E;
+  color: #FFFFFF;
+}
+
 .worker-rating-pill.is-unrated {
   color: var(--muted, #64748b);
   font-weight: 500;

@@ -19,6 +19,8 @@ import {
   normalizePlatformConfig,
   setCachedPlatformConfig,
   invalidatePlatformConfigCache,
+  getCachedPlatformConfig,
+  getIstDateKey,
   NO_EXPIRY_MS
 } from "./platform-config.js";
 import {
@@ -2058,6 +2060,11 @@ export async function updateAdminPlatformConfig(patch, adminUid, { actionType = 
       featuredWorkerIds: merged.featuredWorkerIds,
       minStartingRate: merged.minStartingRate,
       maxStartingRate: merged.maxStartingRate,
+      sponsorAds: merged.sponsorAds,
+      sponsorTrackingEnabled: merged.sponsorTrackingEnabled,
+      sponsoredWorkers: merged.sponsoredWorkers,
+      activeSeasonalPreset: merged.activeSeasonalPreset,
+      emergencyFilterEnabled: merged.emergencyFilterEnabled,
       defaultLaunchDistrict: merged.defaultLaunchDistrict,
       quickServices: merged.quickServices,
       services: merged.services,
@@ -5492,6 +5499,88 @@ export async function upsertAdminWorkerNote(workerId, payload, adminUid) {
     console.error("[JKFixHub Admin] Worker note save failed:", err?.message || err);
     return { success: false, error: err?.message || "Failed to save private note." };
   }
+}
+
+/**
+ * Records a throttled sponsor click (max 1 write per sponsor per browser per IST day).
+ * Zero writes on impressions/page load. Safe on Spark plan.
+ */
+export async function recordSponsorClick(sponsorId) {
+  const cleanId = String(sponsorId || "").trim();
+  if (!/^[a-zA-Z0-9_-]{2,48}$/.test(cleanId)) return { recorded: false, reason: "invalid_id" };
+  const cfg = getCachedPlatformConfig();
+  if (cfg && cfg.sponsorTrackingEnabled === false) return { recorded: false, reason: "disabled" };
+
+  const dayKey = getIstDateKey();
+  const storageKey = `jkfixhub_spclick_${cleanId}_${dayKey}`;
+  try {
+    if (typeof localStorage !== "undefined" && localStorage.getItem(storageKey) === "1") {
+      return { recorded: false, reason: "throttled" };
+    }
+    if (typeof localStorage !== "undefined") localStorage.setItem(storageKey, "1");
+  } catch (_) {}
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function") return { recorded: false, reason: "offline" };
+    const ref = methods.doc(db, "sponsorClicks", cleanId);
+    const ts = typeof methods.serverTimestamp === "function" ? methods.serverTimestamp() : new Date().toISOString();
+
+    if (typeof methods.updateDoc === "function" && typeof methods.increment === "function") {
+      try {
+        await methods.updateDoc(ref, { clicks: methods.increment(1), updatedAt: ts });
+        return { recorded: true };
+      } catch (_) {
+        if (typeof methods.setDoc === "function") {
+          await methods.setDoc(ref, { clicks: 1, updatedAt: ts });
+          return { recorded: true };
+        }
+      }
+    } else if (typeof methods.setDoc === "function") {
+      await methods.setDoc(ref, { clicks: 1, updatedAt: ts });
+      return { recorded: true };
+    }
+    return { recorded: false, reason: "unavailable" };
+  } catch (_) {
+    return { recorded: false, reason: "failed" };
+  }
+}
+
+/**
+ * Admin-only bounded fetch of /sponsorClicks counters (up to 50).
+ * Never called on public storefront.
+ */
+export async function getAdminSponsorClicks(options = {}) {
+  return runCachedAdminListFetch("sponsorClicks", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+        return null;
+      }
+      const colRef = methods.collection(db, "sponsorClicks");
+      const q = typeof methods.query === "function" && typeof methods.limit === "function"
+        ? methods.query(colRef, methods.limit(50))
+        : colRef;
+      const snap = await methods.getDocs(q);
+      const list = [];
+      snap.forEach((doc) => {
+        const d = typeof doc.data === "function" ? doc.data() : doc;
+        if (d) {
+          list.push({
+            id: doc.id,
+            clicks: Number.isInteger(d.clicks) ? d.clicks : 0,
+            updatedAt: d.updatedAt || null
+          });
+        }
+      });
+      return list;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Sponsor clicks fetch failed:", err?.message || err);
+      return [];
+    }
+  }, options);
 }
 
 /**

@@ -34,8 +34,236 @@ export const DEFAULT_DELETE_ACCOUNT_URL = "./delete-account.html";
 export const DEFAULT_MIN_STARTING_RATE = 1;
 export const DEFAULT_MAX_STARTING_RATE = 50000;
 export const MAX_FEATURED_WORKERS = 10;
+export const MAX_SPONSOR_ADS = 12;
+export const MAX_SPONSORED_WORKERS = 5;
+export const MAX_SPONSORED_VISIBLE = 2;
 
 const SAFE_FEATURED_UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const SAFE_SPONSOR_ID_RE = /^[a-zA-Z0-9_-]{2,48}$/;
+const ISO_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const SEASONAL_PRESETS = Object.freeze([
+  {
+    id: "default",
+    label: "Default / Normal",
+    bannerText: "",
+    bannerTone: "info",
+    quickChips: [],
+    expiresAt: ""
+  },
+  {
+    id: "winter_geyser",
+    label: "Winter Geyser & Heater",
+    bannerText: "Winter Advisory: Book trusted Geyser, Heater, Electrician & Plumber specialists in Shopian.",
+    bannerTone: "warning",
+    quickChips: ["Heater Repair", "Electrician", "Plumbing", "Appliance repair"],
+    expiresAt: ""
+  },
+  {
+    id: "summer_cooling",
+    label: "Summer Cooling & Fans",
+    bannerText: "Summer Service Ready: Quick help for Fans, Coolers, Refrigerators & Inverters.",
+    bannerTone: "info",
+    quickChips: ["Refrigerator Repair", "Electrician", "Appliance repair", "Washing Machine Repair"],
+    expiresAt: ""
+  },
+  {
+    id: "snowfall_emergency",
+    label: "Snowfall / Power-Cut Emergency",
+    bannerText: "Weather Alert: Priority local pros for urgent electrical faults, heating & frozen pipe repairs.",
+    bannerTone: "urgent",
+    quickChips: ["Electrician", "Heater Repair", "Plumbing", "TV / Electronics Repair"],
+    expiresAt: ""
+  },
+  {
+    id: "eid_festive",
+    label: "Eid & Festive Home Ready",
+    bannerText: "Festive Prep: Get lighting, carpentry, and home appliances fixed early across J&K.",
+    bannerTone: "success",
+    quickChips: ["Electrician", "Carpentry", "Appliance repair", "Washing Machine Repair"],
+    expiresAt: ""
+  }
+]);
+
+export function getIstDateKey(date = new Date()) {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    });
+    const out = fmt.format(date);
+    if (ISO_DATE_KEY_RE.test(out)) return out;
+  } catch (_) {}
+  const d = date instanceof Date ? date : new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function diffDateKeysDays(fromKey, toKey) {
+  if (!ISO_DATE_KEY_RE.test(fromKey) || !ISO_DATE_KEY_RE.test(toKey)) return null;
+  const a = Date.parse(`${fromKey}T00:00:00Z`);
+  const b = Date.parse(`${toKey}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  return Math.round((b - a) / 86400000);
+}
+
+export function getScheduleStatus(item, todayKey = getIstDateKey()) {
+  if (!item || item.active === false) return { status: "paused", label: "Paused", daysLeft: null };
+  const startsAt = ISO_DATE_KEY_RE.test(String(item.startsAt || "")) ? String(item.startsAt) : "";
+  const expiresAt = ISO_DATE_KEY_RE.test(String(item.expiresAt || "")) ? String(item.expiresAt) : "";
+  if (startsAt && todayKey < startsAt) {
+    return { status: "scheduled", label: "Scheduled", daysLeft: diffDateKeysDays(todayKey, expiresAt) };
+  }
+  if (expiresAt && todayKey > expiresAt) {
+    return { status: "expired", label: "Expired", daysLeft: 0 };
+  }
+  const daysLeft = expiresAt ? diffDateKeysDays(todayKey, expiresAt) : null;
+  return { status: "live", label: "Live", daysLeft };
+}
+
+function sanitizeHttpsOnlyUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const t = raw.trim();
+  if (!t || /[\u0000-\u001F\u007F]/.test(t)) return "";
+  try {
+    const u = new URL(t);
+    return u.protocol === "https:" ? u.href : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function sanitizeDigitsPhone(raw) {
+  if (typeof raw !== "string" && typeof raw !== "number") return "";
+  const digits = String(raw).replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 15) return "";
+  return digits;
+}
+
+export function normalizeSponsorAds(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const id = String(item.id || "").trim();
+    const title = String(item.title || "").trim().slice(0, 60);
+    const expiresAt = String(item.expiresAt || "").trim();
+    if (!SAFE_SPONSOR_ID_RE.test(id) || seen.has(id) || !title || !ISO_DATE_KEY_RE.test(expiresAt)) continue;
+    seen.add(id);
+
+    const trades = Array.isArray(item.trades) && item.trades.length > 0
+      ? [...new Set(item.trades.map((t) => String(t || "").trim()).filter(Boolean))].slice(0, 10)
+      : ["all"];
+    const districts = Array.isArray(item.districts) && item.districts.length > 0
+      ? [...new Set(item.districts.map((d) => String(d || "").trim()).filter(Boolean))].slice(0, 20)
+      : ["all"];
+    const placement = ["grid", "strip", "both"].includes(item.placement) ? item.placement : "both";
+    const startsAt = ISO_DATE_KEY_RE.test(String(item.startsAt || "").trim()) ? String(item.startsAt).trim() : "";
+
+    out.push({
+      id,
+      title,
+      tagline: String(item.tagline || "").trim().slice(0, 90),
+      trades,
+      districts,
+      placement,
+      isStoreOfWeek: Boolean(item.isStoreOfWeek),
+      couponCode: String(item.couponCode || "").trim().slice(0, 20).toUpperCase(),
+      whatsapp: sanitizeDigitsPhone(item.whatsapp || ""),
+      callNumber: sanitizeDigitsPhone(item.callNumber || ""),
+      mapUrl: sanitizeHttpsOnlyUrl(item.mapUrl || ""),
+      ctaLabel: String(item.ctaLabel || "View Offer").trim().slice(0, 28) || "View Offer",
+      startsAt,
+      expiresAt,
+      active: item.active !== false
+    });
+    if (out.length >= MAX_SPONSOR_ADS) break;
+  }
+  return out;
+}
+
+export function normalizeSponsoredWorkers(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const workerUid = String(item.workerUid || "").trim();
+    const expiresAt = String(item.expiresAt || "").trim();
+    if (!SAFE_FEATURED_UID_RE.test(workerUid) || seen.has(workerUid) || !ISO_DATE_KEY_RE.test(expiresAt)) continue;
+    seen.add(workerUid);
+    const startsAt = ISO_DATE_KEY_RE.test(String(item.startsAt || "").trim()) ? String(item.startsAt).trim() : "";
+    out.push({
+      workerUid,
+      startsAt,
+      expiresAt,
+      label: String(item.label || "Sponsored").trim().slice(0, 24) || "Sponsored"
+    });
+    if (out.length >= MAX_SPONSORED_WORKERS) break;
+  }
+  return out;
+}
+
+export function normalizeSeasonalPreset(raw) {
+  if (!raw || typeof raw !== "object") {
+    return { id: "default", label: "Default / Normal", bannerText: "", bannerTone: "info", quickChips: [], expiresAt: "" };
+  }
+  const id = String(raw.id || "default").trim().slice(0, 48) || "default";
+  const label = String(raw.label || "Default / Normal").trim().slice(0, 60);
+  const bannerText = String(raw.bannerText || "").trim().slice(0, 220);
+  const bannerTone = ["info", "warning", "urgent", "success"].includes(raw.bannerTone) ? raw.bannerTone : "info";
+  const quickChips = Array.isArray(raw.quickChips)
+    ? [...new Set(raw.quickChips.map((c) => String(c || "").trim()).filter(Boolean))].slice(0, 6)
+    : [];
+  const expiresAt = ISO_DATE_KEY_RE.test(String(raw.expiresAt || "").trim()) ? String(raw.expiresAt).trim() : "";
+  return { id, label, bannerText, bannerTone, quickChips, expiresAt };
+}
+
+export function isSeasonalPresetActive(preset, todayKey = getIstDateKey()) {
+  if (!preset || preset.id === "default") return false;
+  if (preset.expiresAt && todayKey > preset.expiresAt) return false;
+  return Boolean(preset.bannerText || (Array.isArray(preset.quickChips) && preset.quickChips.length > 0));
+}
+
+export function getMatchingSponsors(config, { service = "", district = "", placement = "any", todayKey = getIstDateKey() } = {}) {
+  const ads = Array.isArray(config?.sponsorAds) ? config.sponsorAds : [];
+  const normSvc = service ? normalizeService(service).toLowerCase() : "";
+  const rawSvc = service ? service.trim().toLowerCase() : "";
+  const normDist = district ? district.trim().toLowerCase() : "";
+
+  return ads
+    .filter((ad) => {
+      if (getScheduleStatus(ad, todayKey).status !== "live") return false;
+      if (placement === "strip" && ad.placement !== "strip" && ad.placement !== "both") return false;
+      if (placement === "grid" && ad.placement !== "grid" && ad.placement !== "both") return false;
+
+      const distMatch = ad.districts.some((d) => d.toLowerCase() === "all") ||
+        (!normDist ? true : ad.districts.some((d) => d.toLowerCase() === normDist));
+      if (!distMatch) return false;
+
+      const tradeMatch = ad.trades.some((t) => t.toLowerCase() === "all") ||
+        (!normSvc ? true : ad.trades.some((t) => {
+          const lt = t.toLowerCase();
+          return lt === rawSvc || normalizeService(t).toLowerCase() === normSvc;
+        }));
+      return tradeMatch;
+    })
+    .sort((a, b) => Number(Boolean(b.isStoreOfWeek)) - Number(Boolean(a.isStoreOfWeek)));
+}
+
+export function getActiveSponsoredWorkerMap(config, todayKey = getIstDateKey()) {
+  const list = Array.isArray(config?.sponsoredWorkers) ? config.sponsoredWorkers : [];
+  const map = new Map();
+  for (const slot of list) {
+    if (getScheduleStatus({ ...slot, active: true }, todayKey).status === "live") {
+      map.set(String(slot.workerUid), slot);
+    }
+  }
+  return map;
+}
 
 export function normalizeFeaturedWorkerIds(rawIds) {
   if (!Array.isArray(rawIds)) return [];
@@ -106,6 +334,11 @@ export const PLATFORM_CONFIG_BACKUP_KEYS = Object.freeze([
   "featuredWorkerIds",
   "minStartingRate",
   "maxStartingRate",
+  "sponsorAds",
+  "sponsorTrackingEnabled",
+  "sponsoredWorkers",
+  "activeSeasonalPreset",
+  "emergencyFilterEnabled",
   "services",
   "districts"
 ]);
@@ -157,6 +390,29 @@ export function validateImportedPlatformConfig(rawInput, currentConfig = null) {
     }
     if (source.featuredWorkerIds.some((id) => typeof id !== "string" || !SAFE_FEATURED_UID_RE.test(id.trim()))) {
       return { valid: false, error: "featuredWorkerIds contains an invalid worker UID.", sanitizedConfig: null, changedKeys: [] };
+    }
+  }
+
+  if (source.sponsorAds !== undefined) {
+    if (!Array.isArray(source.sponsorAds) || source.sponsorAds.length > MAX_SPONSOR_ADS) {
+      return { valid: false, error: `sponsorAds must be an array of at most ${MAX_SPONSOR_ADS} items.`, sanitizedConfig: null, changedKeys: [] };
+    }
+    for (const ad of source.sponsorAds) {
+      if (!ad || !SAFE_SPONSOR_ID_RE.test(String(ad.id || ""))) {
+        return { valid: false, error: "sponsorAds contains an invalid sponsor id.", sanitizedConfig: null, changedKeys: [] };
+      }
+      if (!ISO_DATE_KEY_RE.test(String(ad.expiresAt || ""))) {
+        return { valid: false, error: `sponsorAds '${ad.id}' requires a valid YYYY-MM-DD expiresAt date.`, sanitizedConfig: null, changedKeys: [] };
+      }
+      if (ad.mapUrl && !sanitizeHttpsOnlyUrl(ad.mapUrl)) {
+        return { valid: false, error: `sponsorAds '${ad.id}' mapUrl must use https://.`, sanitizedConfig: null, changedKeys: [] };
+      }
+    }
+  }
+
+  if (source.sponsoredWorkers !== undefined) {
+    if (!Array.isArray(source.sponsoredWorkers) || source.sponsoredWorkers.length > MAX_SPONSORED_WORKERS) {
+      return { valid: false, error: `sponsoredWorkers must be an array of at most ${MAX_SPONSORED_WORKERS} slots.`, sanitizedConfig: null, changedKeys: [] };
     }
   }
 
@@ -355,6 +611,11 @@ export function buildDefaultPlatformConfig() {
     featuredWorkerIds: [],
     minStartingRate: DEFAULT_MIN_STARTING_RATE,
     maxStartingRate: DEFAULT_MAX_STARTING_RATE,
+    sponsorAds: [],
+    sponsorTrackingEnabled: true,
+    sponsoredWorkers: [],
+    activeSeasonalPreset: { id: "default", label: "Default / Normal", bannerText: "", bannerTone: "info", quickChips: [], expiresAt: "" },
+    emergencyFilterEnabled: true,
     defaultLaunchDistrict: "Shopian",
     quickServices: [...DEFAULT_QUICK_SERVICES],
     services: DEFAULT_SERVICES.map((s) => ({ ...s })),
@@ -487,6 +748,11 @@ export function normalizePlatformConfig(raw) {
     deleteAccountUrl: sanitizeConfigUrl(raw.deleteAccountUrl || "", { allowMailto: false, allowRelative: true }),
     featuredWorkerIds: normalizeFeaturedWorkerIds(raw.featuredWorkerIds),
     ...normalizeStartingRateBounds(raw.minStartingRate, raw.maxStartingRate),
+    sponsorAds: normalizeSponsorAds(raw.sponsorAds),
+    sponsorTrackingEnabled: raw.sponsorTrackingEnabled !== false,
+    sponsoredWorkers: normalizeSponsoredWorkers(raw.sponsoredWorkers),
+    activeSeasonalPreset: normalizeSeasonalPreset(raw.activeSeasonalPreset),
+    emergencyFilterEnabled: raw.emergencyFilterEnabled !== false,
     defaultLaunchDistrict,
     quickServices,
     services,
@@ -1272,9 +1538,39 @@ export function syncSiteContentFromConfig(config = cachedPlatformConfig) {
     }
   }
 
-  // 4. Quick Services chips in Search view & Customer Smart Home category visibility
-  const quickServices = Array.isArray(config.quickServices) ? config.quickServices : [];
+  // 4. Quick Services chips in Search view (seasonal preset overrides when active & unexpired)
+  const preset = normalizeSeasonalPreset(config.activeSeasonalPreset);
+  const presetActive = isSeasonalPresetActive(preset);
+  const quickServices = presetActive && preset.quickChips.length > 0
+    ? preset.quickChips
+    : (Array.isArray(config.quickServices) ? config.quickServices : []);
   const quickSetLower = new Set(quickServices.map((s) => normalizeService(s).toLowerCase()));
+
+  // Show seasonal advisory inside public notice banner when manual public banner is not overriding
+  const noticeBanner = document.getElementById("publicNoticeBanner");
+  if (noticeBanner && !config.publicBannerEnabled) {
+    if (presetActive && preset.bannerText) {
+      noticeBanner.hidden = false;
+      noticeBanner.dataset.tone = preset.bannerTone || "info";
+      noticeBanner.replaceChildren();
+      const inner = document.createElement("div");
+      inner.className = "public-notice-inner";
+      const txt = document.createElement("span");
+      txt.className = "public-notice-text";
+      setTextContent(txt, preset.bannerText);
+      inner.appendChild(txt);
+      noticeBanner.appendChild(inner);
+    } else if (noticeBanner.dataset.tone) {
+      delete noticeBanner.dataset.tone;
+      noticeBanner.hidden = true;
+    }
+  }
+
+  // Emergency "Aaj Chahiye / Urgent" filter toggle visibility
+  const urgentRow = document.getElementById("searchUrgentRow");
+  if (urgentRow) {
+    urgentRow.hidden = config.emergencyFilterEnabled === false;
+  }
 
   document.querySelectorAll(".smart-categories-grid .smart-category-card[data-service]").forEach((card) => {
     const rawSvc = card.getAttribute("data-service") || "";

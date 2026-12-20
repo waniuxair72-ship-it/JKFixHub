@@ -117,7 +117,9 @@ export function setTheme(newMode, persist = true) {
       themeMeta.name = "theme-color";
       document.head.appendChild(themeMeta);
     }
-    themeMeta.content = resolved === "dark" ? "#090A0D" : "#F4EFE6";
+    const darkCol = themeMeta.getAttribute("data-dark-color") || "#090A0D";
+    const lightCol = themeMeta.getAttribute("data-light-color") || "#F4EFE6";
+    themeMeta.content = resolved === "dark" ? darkCol : lightCol;
 
     // Sync 3-way segmented controls ([data-theme-choice="system|light|dark"])
     const themeButtons = document.querySelectorAll("[data-theme-choice]");

@@ -9,121 +9,129 @@
 }
 
 /* ----------------------------------------------------------------------------
-   LIGHT THEME TOKENS (Default / [data-theme="light"])
+   LIGHT THEME TOKENS — Calm Slate & Indigo SaaS (Default / [data-theme="light"])
    ---------------------------------------------------------------------------- */
 :root,
 [data-theme="light"] {
-  --admin-topbar-height: 62px;
+  --admin-topbar-height: 56px;
   --admin-sidebar-width: 248px;
 
-  --admin-bg-deep: #eef3f0;
-  --admin-bg-base: #f4f7f5;
-  --admin-bg-surface: #ffffff;
-  --admin-bg-surface-raised: #f8faf9;
-  --admin-bg-surface-hover: #edf5f0;
-  --admin-bg-topbar: rgba(255, 255, 255, 0.94);
-  --admin-bg-sidebar: #fbfdfc;
-  --admin-bg-input: #ffffff;
-  --admin-bg-table-head: #f1f6f3;
-  --admin-bg-table-hover: rgba(16, 128, 78, 0.05);
-  --admin-bg-backdrop: rgba(15, 23, 20, 0.55);
+  --admin-bg-deep: #EDF1F6;
+  --admin-bg-base: #F5F7FA;
+  --admin-bg-surface: #FFFFFF;
+  --admin-bg-surface-raised: #F9FAFB;
+  --admin-bg-surface-hover: #F1F4F9;
+  --admin-bg-topbar: rgba(255, 255, 255, 0.96);
+  --admin-bg-sidebar: #FFFFFF;
+  --admin-bg-input: #FFFFFF;
+  --admin-bg-table-head: #F9FAFB;
+  --admin-bg-table-hover: rgba(59, 91, 219, 0.04);
+  --admin-bg-backdrop: rgba(17, 24, 39, 0.48);
 
-  --admin-border-subtle: rgba(15, 42, 29, 0.09);
-  --admin-border-medium: rgba(15, 42, 29, 0.16);
-  --admin-border-strong: rgba(15, 42, 29, 0.28);
-  --admin-border-glow: rgba(16, 133, 81, 0.42);
+  --admin-border-subtle: #E3E8EF;
+  --admin-border-medium: #D0D7E2;
+  --admin-border-strong: #B4BFCF;
+  --admin-border-glow: rgba(59, 91, 219, 0.42);
 
-  --admin-accent-emerald: #0f8a53;
-  --admin-accent-emerald-soft: rgba(15, 138, 83, 0.11);
-  --admin-accent-forest: #0a6b40;
-  --admin-accent-glow: rgba(15, 138, 83, 0.22);
+  --admin-accent-emerald: #3B5BDB;
+  --admin-accent-emerald-soft: #EEF2FF;
+  --admin-accent-forest: #2F4AC0;
+  --admin-accent-glow: rgba(59, 91, 219, 0.22);
 
-  --admin-status-ok: #0d7c49;
-  --admin-status-ok-bg: rgba(16, 185, 129, 0.12);
-  --admin-status-ok-border: rgba(16, 185, 129, 0.35);
+  --admin-status-ok: #0F766E;
+  --admin-status-ok-bg: #E6F7F5;
+  --admin-status-ok-border: rgba(15, 118, 110, 0.26);
 
-  --admin-status-warn: #b45309;
-  --admin-status-warn-bg: rgba(245, 158, 11, 0.14);
-  --admin-status-warn-border: rgba(217, 119, 6, 0.36);
+  --admin-status-warn: #B45309;
+  --admin-status-warn-bg: #FEF3C7;
+  --admin-status-warn-border: rgba(180, 83, 9, 0.28);
 
-  --admin-status-alert: #b91c1c;
-  --admin-status-alert-bg: rgba(239, 68, 68, 0.11);
-  --admin-status-alert-border: rgba(220, 38, 38, 0.32);
+  --admin-status-alert: #B91C1C;
+  --admin-status-alert-bg: #FEE2E2;
+  --admin-status-alert-border: rgba(185, 28, 28, 0.26);
 
-  --admin-status-info: #1d4ed8;
-  --admin-status-info-bg: rgba(37, 99, 235, 0.11);
-  --admin-status-info-border: rgba(37, 99, 235, 0.3);
+  --admin-status-info: #3B5BDB;
+  --admin-status-info-bg: #EEF2FF;
+  --admin-status-info-border: rgba(59, 91, 219, 0.25);
 
-  --admin-ink-primary: #102119;
-  --admin-ink-secondary: #435a4e;
-  --admin-ink-muted: #667b70;
-  --admin-ink-inverse: #ffffff;
+  --admin-sponsored-ink: #9A3412;
+  --admin-sponsored-bg: #FFEDD5;
+  --admin-sponsored-border: rgba(154, 52, 18, 0.28);
 
-  --admin-shadow-sm: 0 2px 10px rgba(15, 34, 24, 0.06);
-  --admin-shadow-md: 0 10px 28px rgba(15, 34, 24, 0.09);
-  --admin-shadow-lg: 0 22px 54px rgba(15, 34, 24, 0.18);
+  --admin-ink-primary: #111827;
+  --admin-ink-secondary: #5A6577;
+  --admin-ink-muted: #6B7280;
+  --admin-ink-inverse: #FFFFFF;
 
-  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Iowan Old Style", Palatino, "Book Antiqua", Georgia, serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --admin-shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.05);
+  --admin-shadow-md: 0 8px 24px rgba(17, 24, 39, 0.08);
+  --admin-shadow-lg: 0 20px 48px rgba(17, 24, 39, 0.16);
 
-  --radius-xs: 8px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
   --radius-pill: 999px;
 }
 
 /* ----------------------------------------------------------------------------
-   DARK THEME TOKENS ([data-theme="dark"])
+   DARK THEME TOKENS — Calm Slate & Indigo SaaS ([data-theme="dark"])
    ---------------------------------------------------------------------------- */
 [data-theme="dark"] {
-  --admin-bg-deep: #070c09;
-  --admin-bg-base: #0c130f;
-  --admin-bg-surface: rgba(16, 24, 19, 0.96);
-  --admin-bg-surface-raised: rgba(22, 33, 27, 0.98);
-  --admin-bg-surface-hover: rgba(29, 44, 35, 0.98);
-  --admin-bg-topbar: rgba(12, 19, 15, 0.92);
-  --admin-bg-sidebar: rgba(14, 21, 17, 0.95);
-  --admin-bg-input: rgba(12, 19, 15, 0.85);
-  --admin-bg-table-head: rgba(20, 31, 24, 0.95);
-  --admin-bg-table-hover: rgba(63, 185, 128, 0.08);
-  --admin-bg-backdrop: rgba(4, 8, 6, 0.76);
+  --admin-bg-deep: #090D12;
+  --admin-bg-base: #0D1117;
+  --admin-bg-surface: #161B22;
+  --admin-bg-surface-raised: #1C222B;
+  --admin-bg-surface-hover: #222934;
+  --admin-bg-topbar: rgba(22, 27, 34, 0.96);
+  --admin-bg-sidebar: #12171E;
+  --admin-bg-input: #0D1117;
+  --admin-bg-table-head: #1C222B;
+  --admin-bg-table-hover: rgba(108, 140, 255, 0.08);
+  --admin-bg-backdrop: rgba(1, 4, 9, 0.72);
 
-  --admin-border-subtle: rgba(74, 138, 104, 0.16);
-  --admin-border-medium: rgba(74, 138, 104, 0.28);
-  --admin-border-strong: rgba(74, 138, 104, 0.48);
-  --admin-border-glow: rgba(63, 185, 128, 0.45);
+  --admin-border-subtle: #262D38;
+  --admin-border-medium: #303846;
+  --admin-border-strong: #424C5E;
+  --admin-border-glow: rgba(108, 140, 255, 0.45);
 
-  --admin-accent-emerald: #3fb980;
-  --admin-accent-emerald-soft: rgba(63, 185, 128, 0.14);
-  --admin-accent-forest: #246344;
-  --admin-accent-glow: rgba(63, 185, 128, 0.28);
+  --admin-accent-emerald: #6C8CFF;
+  --admin-accent-emerald-soft: rgba(108, 140, 255, 0.14);
+  --admin-accent-forest: #5574E8;
+  --admin-accent-glow: rgba(108, 140, 255, 0.28);
 
-  --admin-status-ok: #34d399;
-  --admin-status-ok-bg: rgba(52, 211, 153, 0.14);
-  --admin-status-ok-border: rgba(52, 211, 153, 0.34);
+  --admin-status-ok: #4FD1C5;
+  --admin-status-ok-bg: rgba(79, 209, 197, 0.14);
+  --admin-status-ok-border: rgba(79, 209, 197, 0.32);
 
-  --admin-status-warn: #fbbf24;
+  --admin-status-warn: #FBBF24;
   --admin-status-warn-bg: rgba(251, 191, 36, 0.14);
-  --admin-status-warn-border: rgba(251, 191, 36, 0.36);
+  --admin-status-warn-border: rgba(251, 191, 36, 0.32);
 
-  --admin-status-alert: #f87171;
+  --admin-status-alert: #F87171;
   --admin-status-alert-bg: rgba(248, 113, 113, 0.14);
-  --admin-status-alert-border: rgba(248, 113, 113, 0.36);
+  --admin-status-alert-border: rgba(248, 113, 113, 0.32);
 
-  --admin-status-info: #60a5fa;
-  --admin-status-info-bg: rgba(96, 165, 250, 0.14);
-  --admin-status-info-border: rgba(96, 165, 250, 0.34);
+  --admin-status-info: #8FA8FF;
+  --admin-status-info-bg: rgba(108, 140, 255, 0.14);
+  --admin-status-info-border: rgba(108, 140, 255, 0.32);
 
-  --admin-ink-primary: #f2f7f3;
-  --admin-ink-secondary: #a9bdb0;
-  --admin-ink-muted: #768e7f;
-  --admin-ink-inverse: #09110c;
+  --admin-sponsored-ink: #FDBA74;
+  --admin-sponsored-bg: rgba(251, 146, 60, 0.16);
+  --admin-sponsored-border: rgba(251, 146, 60, 0.36);
 
-  --admin-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.32);
-  --admin-shadow-md: 0 14px 36px rgba(0, 0, 0, 0.5);
-  --admin-shadow-lg: 0 28px 68px rgba(0, 0, 0, 0.72);
+  --admin-ink-primary: #F0F3F8;
+  --admin-ink-secondary: #8B949E;
+  --admin-ink-muted: #7D8590;
+  --admin-ink-inverse: #0D1117;
+
+  --admin-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --admin-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.44);
+  --admin-shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.62);
 }
 
 /* ----------------------------------------------------------------------------
@@ -167,11 +175,11 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: radial-gradient(circle at 20% 0%, rgba(15, 138, 83, 0.06) 0%, var(--admin-bg-base) 55%, var(--admin-bg-deep) 100%);
+  background: var(--admin-bg-base);
 }
 
 [data-theme="dark"] .admin-bg-stage {
-  background: radial-gradient(circle at 50% 12%, rgba(20, 31, 24, 0.95) 0%, #0c130f 55%, #070b09 100%);
+  background: var(--admin-bg-base);
 }
 
 .admin-3d-canvas {
@@ -180,28 +188,19 @@
   width: 100%;
   height: 100%;
   z-index: 1;
-  opacity: 0.22;
+  opacity: 0.04;
 }
 
 [data-theme="dark"] .admin-3d-canvas {
-  opacity: 0.9;
+  opacity: 0.14;
 }
 
 .admin-signature-layer {
-  position: absolute;
-  right: 3%;
-  bottom: 4%;
-  width: 440px;
-  height: 300px;
-  max-width: 48vw;
-  max-height: 40vh;
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0.06;
+  display: none;
 }
 
 [data-theme="dark"] .admin-signature-layer {
-  opacity: 0.18;
+  display: none;
 }
 
 .admin-signature-img {
@@ -523,16 +522,16 @@
 .admin-btn-subtle.active,
 .admin-btn-subtle[aria-pressed="true"],
 .admin-btn-subtle[aria-checked="true"] {
-  background: #D9381E;
-  border-color: #D9381E;
+  background: var(--admin-accent-emerald);
+  border-color: var(--admin-accent-emerald);
   color: #FFFFFF;
 }
 
 .admin-btn-subtle.active:hover:not(:disabled),
 .admin-btn-subtle[aria-pressed="true"]:hover:not(:disabled),
 .admin-btn-subtle[aria-checked="true"]:hover:not(:disabled) {
-  background: #E5482E;
-  border-color: #E5482E;
+  background: var(--admin-accent-forest);
+  border-color: var(--admin-accent-forest);
 }
 
 .admin-btn-danger {
@@ -2593,6 +2592,225 @@
 }
 
 [data-theme="dark"] .admin-alert-banner.info {
-  background: rgba(217, 56, 30, 0.16);
-  color: #F4EFE6;
+  background: var(--admin-accent-emerald-soft);
+  color: var(--admin-ink-primary);
+}
+
+/* ============================================================================
+   PHASE 4 — CALM SLATE & INDIGO SAAS COMPONENTS + GROWTH & SPONSORS VIEWS
+   ============================================================================ */
+.admin-kpi-value,
+.admin-num-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-sidebar-filter-wrap {
+  padding: 10px 12px 6px;
+}
+
+.admin-sidebar-filter {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--admin-border-subtle);
+  background: var(--admin-bg-input);
+  color: var(--admin-ink-primary);
+  font-size: 0.82rem;
+}
+
+.admin-sidebar-filter::placeholder {
+  color: var(--admin-ink-muted);
+}
+
+.admin-topbar-breadcrumb {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--admin-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-topbar-refresh-btn {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
+.admin-status-pill.sponsored {
+  background: var(--admin-sponsored-bg);
+  color: var(--admin-sponsored-ink);
+  border-color: var(--admin-sponsored-border);
+}
+
+.admin-featured-pill,
+.admin-table-btn.active {
+  background: var(--admin-accent-emerald) !important;
+  border-color: var(--admin-accent-emerald) !important;
+  color: #FFFFFF !important;
+}
+
+.admin-cell-sub {
+  font-size: 0.78rem;
+  color: var(--admin-ink-secondary);
+  margin-top: 2px;
+}
+
+.admin-cell-sub.is-warn {
+  color: var(--admin-status-warn);
+  font-weight: 600;
+}
+
+.admin-compact-bar {
+  padding: 14px 18px;
+  margin-bottom: 16px;
+}
+
+.admin-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+}
+
+.admin-switch-row strong {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--admin-ink-primary);
+}
+
+.admin-switch-row small {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--admin-ink-secondary);
+}
+
+.admin-switch-input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--admin-accent-emerald);
+  flex-shrink: 0;
+}
+
+.admin-quick-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.admin-quick-action-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--admin-border-subtle);
+  background: var(--admin-bg-surface-raised);
+  color: var(--admin-ink-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.admin-quick-action-tile:hover {
+  border-color: var(--admin-accent-emerald);
+  background: var(--admin-accent-emerald-soft);
+}
+
+.admin-quick-action-tile strong {
+  font-size: 0.9rem;
+}
+
+.admin-quick-action-tile small {
+  font-size: 0.78rem;
+  color: var(--admin-ink-secondary);
+}
+
+/* Poster Maker Layout */
+.admin-poster-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin-poster-preview-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: var(--admin-bg-surface-raised);
+}
+
+.admin-poster-canvas {
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--admin-border-subtle);
+  box-shadow: var(--admin-shadow-md);
+  display: block;
+}
+
+/* Seasonal Preset Cards */
+.admin-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.admin-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--admin-border-subtle);
+  background: var(--admin-bg-surface);
+  color: var(--admin-ink-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.admin-preset-card:hover,
+.admin-preset-card.is-selected {
+  border-color: var(--admin-accent-emerald);
+  background: var(--admin-accent-emerald-soft);
+}
+
+.admin-preset-card.is-active {
+  border-color: var(--admin-status-ok);
+}
+
+.admin-preset-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.admin-preset-card small {
+  font-size: 0.78rem;
+  color: var(--admin-ink-secondary);
+  line-height: 1.4;
+}
+
+@media (max-width: 960px) {
+  .admin-poster-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-topbar-breadcrumb,
+  .admin-topbar-refresh-btn {
+    display: none;
+  }
 }

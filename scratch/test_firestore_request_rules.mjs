@@ -1252,6 +1252,97 @@ if (!emulatorLive) {
     }, ["featuredWorkerIds", "minStartingRate", "maxStartingRate"], "admin-1");
     assert.equal(adminCfg.status, 200);
   });
+
+  // -------------------------------------------------------------
+  // 8. Admin Panel Phase 4 Rules Verification (/sponsorClicks + Config)
+  // -------------------------------------------------------------
+  async function commitSponsorClick(sponsorId, clicksVal, { uid = null, extraFields = {} } = {}) {
+    const docName = `projects/${PROJECT_ID}/databases/(default)/documents/sponsorClicks/${sponsorId}`;
+    const fields = {
+      clicks: { integerValue: String(clicksVal) },
+      ...toFirestoreFields(extraFields)
+    };
+    const commitUrl = `http://${EMULATOR_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents:commit`;
+    return await fetch(commitUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(uid ? makeAuthHeader(uid) : {})
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: { name: docName, fields },
+            updateMask: { fieldPaths: Object.keys(fields) },
+            updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }]
+          }
+        ]
+      })
+    });
+  }
+
+  await runAsyncTest("8a. Phase 4: /sponsorClicks create=1 & update=+1 allowed; jumps/negatives/extra/badId/non-admin read-delete DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+
+    const badId = await commitSponsorClick("a!", 1, { uid: null });
+    assert.equal(badId.status, 403);
+
+    const badCreateJump = await commitSponsorClick("shop-bad-1", 5, { uid: null });
+    assert.equal(badCreateJump.status, 403);
+
+    const extraFieldCreate = await commitSponsorClick("shop-extra-1", 1, { uid: null, extraFields: { spoof: "x" } });
+    assert.equal(extraFieldCreate.status, 403);
+
+    const goodCreate = await commitSponsorClick("shopian-elec", 1, { uid: null });
+    assert.equal(goodCreate.status, 200);
+
+    const goodInc = await commitSponsorClick("shopian-elec", 2, { uid: "cust-1" });
+    assert.equal(goodInc.status, 200);
+
+    const badJump = await commitSponsorClick("shopian-elec", 7, { uid: "cust-1" });
+    assert.equal(badJump.status, 403);
+
+    const badDec = await commitSponsorClick("shopian-elec", 1, { uid: "cust-1" });
+    assert.equal(badDec.status, 403);
+
+    const guestRead = await getDocAsUser("sponsorClicks", "shopian-elec", null);
+    assert.equal(guestRead.status, 403);
+
+    const workerRead = await getDocAsUser("sponsorClicks", "shopian-elec", "worker-1");
+    assert.equal(workerRead.status, 403);
+
+    const workerDelete = await deleteDocAsUser("sponsorClicks", "shopian-elec", "worker-1");
+    assert.equal(workerDelete.status, 403);
+
+    const adminRead = await getDocAsUser("sponsorClicks", "shopian-elec", "admin-1");
+    assert.equal(adminRead.status, 200);
+
+    const adminDelete = await deleteDocAsUser("sponsorClicks", "shopian-elec", "admin-1");
+    assert.equal(adminDelete.status, 200);
+  });
+
+  await runAsyncTest("8b. Phase 4: admin saves sponsorAds, sponsoredWorkers, activeSeasonalPreset, emergencyFilterEnabled (200); non-admin DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+    const phase4Patch = {
+      sponsorTrackingEnabled: true,
+      emergencyFilterEnabled: true,
+      sponsorAds: [],
+      sponsoredWorkers: [],
+      activeSeasonalPreset: {
+        id: "winter_geyser",
+        label: "Winter Geyser & Heater",
+        bannerText: "Winter advisory active",
+        bannerTone: "warning",
+        quickChips: ["Heater Repair", "Electrician"],
+        expiresAt: "2027-03-01"
+      }
+    };
+    const nonAdmin = await updateDocAsUser("platformConfig", "public", phase4Patch, Object.keys(phase4Patch), "worker-1");
+    assert.equal(nonAdmin.status, 403);
+
+    const adminSave = await updateDocAsUser("platformConfig", "public", phase4Patch, Object.keys(phase4Patch), "admin-1");
+    assert.equal(adminSave.status, 200);
+  });
 }
 
 console.log("\n==================================================");

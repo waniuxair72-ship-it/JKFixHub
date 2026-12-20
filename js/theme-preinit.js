@@ -17,7 +17,9 @@
 
     var themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", theme === "dark" ? "#090A0D" : "#F4EFE6");
+      var darkCol = themeMeta.getAttribute("data-dark-color") || "#090A0D";
+      var lightCol = themeMeta.getAttribute("data-light-color") || "#F4EFE6";
+      themeMeta.setAttribute("content", theme === "dark" ? darkCol : lightCol);
     }
 
     var introShown = false;

@@ -1,10 +1,14 @@
 import { getWorkers, setDiscoveredWorkers } from "./store.js";
-import { getPublicWorkers } from "./firestore-service.js";
+import { getPublicWorkers, recordSponsorClick } from "./firestore-service.js";
 import {
   getCachedPlatformConfig,
   isServiceCurrentlyEnabled,
-  isDistrictCurrentlyEnabled
+  isDistrictCurrentlyEnabled,
+  getMatchingSponsors,
+  getActiveSponsoredWorkerMap,
+  MAX_SPONSORED_VISIBLE
 } from "./platform-config.js";
+import { copyTextSafely, formatStartingRate } from "./worker-share.js";
 import {
   setTextContent,
   workerMatchesService,
@@ -13,7 +17,6 @@ import {
 } from "./security.js";
 import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
-import { formatStartingRate } from "./worker-share.js";
 
 // ==========================================
 // #SEARCH_LOGIC
@@ -96,10 +99,15 @@ function buildWorkerCard(worker) {
 
   const badgeGroup = document.createElement("div");
   badgeGroup.className = "worker-card-badges";
-  const featuredIds = Array.isArray(getCachedPlatformConfig()?.featuredWorkerIds)
-    ? getCachedPlatformConfig().featuredWorkerIds
-    : [];
+  const cfg = getCachedPlatformConfig();
   const workerKey = String(worker.workerUid || worker.uid || worker.id || "");
+  if (worker._sponsoredSlot) {
+    const spBadge = document.createElement("span");
+    spBadge.className = "worker-sponsored-badge";
+    setTextContent(spBadge, worker._sponsoredSlot.label || "Sponsored");
+    badgeGroup.append(spBadge);
+  }
+  const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
   if (workerKey && featuredIds.includes(workerKey)) {
     const featuredBadge = document.createElement("span");
     featuredBadge.className = "worker-featured-badge";
@@ -153,7 +161,6 @@ function buildWorkerCard(worker) {
   requestButton.className = "button primary";
   requestButton.type = "button";
   requestButton.dataset.requestWorker = String(worker.id);
-  const cfg = getCachedPlatformConfig();
   const serviceDisabled = worker.service && !isServiceCurrentlyEnabled(worker.service, cfg);
   const districtDisabled = worker.district && !isDistrictCurrentlyEnabled(worker.district, cfg);
   const requestsPaused = cfg.newRequestsEnabled === false;
@@ -254,9 +261,129 @@ export function initializeSearch({ showToast } = {}) {
     results.replaceChildren(errorState);
   }
 
+  function buildSponsorActionLinks(ad, compact = false) {
+    const row = document.createElement("div");
+    row.className = compact ? "sponsor-actions-row is-compact" : "sponsor-actions-row";
+    const fireClick = () => { recordSponsorClick(ad.id).catch(() => {}); };
+
+    if (ad.couponCode) {
+      const couponBtn = document.createElement("button");
+      couponBtn.type = "button";
+      couponBtn.className = "sponsor-coupon-btn";
+      setTextContent(couponBtn, `Code: ${ad.couponCode}`);
+      couponBtn.title = "Copy coupon code";
+      couponBtn.addEventListener("click", async () => {
+        const ok = await copyTextSafely(ad.couponCode);
+        setTextContent(couponBtn, ok ? `Copied ${ad.couponCode}!` : ad.couponCode);
+        setTimeout(() => setTextContent(couponBtn, `Code: ${ad.couponCode}`), 1800);
+      });
+      row.appendChild(couponBtn);
+    }
+
+    if (ad.whatsapp) {
+      const wa = document.createElement("a");
+      wa.className = "button primary sponsor-cta-btn";
+      wa.href = `https://wa.me/${ad.whatsapp}?text=${encodeURIComponent(`Hi ${ad.title}, saw your offer on JKFixHub!`)}`;
+      wa.target = "_blank";
+      wa.rel = "noopener noreferrer";
+      setTextContent(wa, compact ? "WhatsApp" : (ad.ctaLabel || "WhatsApp"));
+      wa.addEventListener("click", fireClick);
+      row.appendChild(wa);
+    }
+
+    if (ad.callNumber) {
+      const tel = document.createElement("a");
+      tel.className = "button subtle sponsor-cta-btn";
+      tel.href = `tel:+${ad.callNumber.replace(/^\+/, "")}`;
+      setTextContent(tel, "Call");
+      tel.addEventListener("click", fireClick);
+      row.appendChild(tel);
+    }
+
+    if (ad.mapUrl && /^https:\/\//i.test(ad.mapUrl)) {
+      const mapA = document.createElement("a");
+      mapA.className = "button subtle sponsor-cta-btn";
+      mapA.href = ad.mapUrl;
+      mapA.target = "_blank";
+      mapA.rel = "noopener noreferrer";
+      setTextContent(mapA, ad.whatsapp ? "Map" : (ad.ctaLabel || "View Offer"));
+      mapA.addEventListener("click", fireClick);
+      row.appendChild(mapA);
+    }
+    return row;
+  }
+
+  function renderPartnerStrip() {
+    const strip = document.getElementById("partnerSponsorStrip");
+    if (!strip) return;
+    const cfg = getCachedPlatformConfig();
+    const matches = getMatchingSponsors(cfg, {
+      service: serviceFilter?.value || "",
+      district: districtFilter?.value || "",
+      placement: "strip"
+    });
+    strip.replaceChildren();
+    if (matches.length === 0) {
+      strip.hidden = true;
+      return;
+    }
+    const ad = matches[0];
+    strip.hidden = false;
+    const left = document.createElement("div");
+    left.className = "partner-strip-info";
+    const lbl = document.createElement("span");
+    lbl.className = "worker-sponsored-badge";
+    setTextContent(lbl, ad.isStoreOfWeek ? "Store of the Week" : "Local Partner");
+    const title = document.createElement("strong");
+    setTextContent(title, ad.title);
+    left.append(lbl, title);
+    if (ad.tagline) {
+      const tag = document.createElement("span");
+      tag.className = "partner-strip-tagline";
+      setTextContent(tag, ad.tagline);
+      left.appendChild(tag);
+    }
+    strip.append(left, buildSponsorActionLinks(ad, true));
+  }
+
+  function buildSponsorGridCard(ad) {
+    const card = document.createElement("article");
+    card.className = "worker-card sponsor-grid-card";
+    card.dataset.sponsorId = ad.id;
+    const badgeRow = document.createElement("div");
+    badgeRow.className = "worker-card-badges";
+    const badge = document.createElement("span");
+    badge.className = "worker-sponsored-badge";
+    setTextContent(badge, ad.isStoreOfWeek ? "Sponsored Partner · Store of the Week" : "Sponsored Partner");
+    badgeRow.appendChild(badge);
+    const title = document.createElement("h3");
+    setTextContent(title, ad.title);
+    card.append(badgeRow, title);
+    if (ad.tagline) {
+      const p = document.createElement("p");
+      p.className = "sponsor-card-tagline";
+      setTextContent(p, ad.tagline);
+      card.appendChild(p);
+    }
+    card.appendChild(buildSponsorActionLinks(ad, false));
+    return card;
+  }
+
   function renderResults(matchingWorkers) {
+    renderPartnerStrip();
     if (matchingWorkers && matchingWorkers.length > 0) {
-      results.replaceChildren(...matchingWorkers.map(buildWorkerCard));
+      const cards = matchingWorkers.map(buildWorkerCard);
+      const gridSponsors = getMatchingSponsors(getCachedPlatformConfig(), {
+        service: serviceFilter?.value || "",
+        district: districtFilter?.value || "",
+        placement: "grid"
+      });
+      if (gridSponsors.length > 0) {
+        const spCard = buildSponsorGridCard(gridSponsors[0]);
+        const insertIdx = cards.length >= 6 ? 6 : (cards.length >= 3 ? 3 : cards.length);
+        cards.splice(insertIdx, 0, spCard);
+      }
+      results.replaceChildren(...cards);
       if (feedback) {
         const count = matchingWorkers.length;
         setTextContent(feedback, `${count} verified professional${count === 1 ? "" : "s"} found`);
@@ -308,43 +435,71 @@ export function initializeSearch({ showToast } = {}) {
     const district = districtFilter?.value || "";
     const keyword = keywordInput?.value.trim().toLowerCase() || "";
     const terms = keyword.split(/\s+/).filter(Boolean);
+    const urgentBtn = document.getElementById("searchUrgentToggle");
+    const urgentOnly = Boolean(urgentBtn && urgentBtn.getAttribute("aria-pressed") === "true");
+    const cfg = getCachedPlatformConfig();
+    const sponsoredMap = getActiveSponsoredWorkerMap(cfg);
+    const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
 
-    return getWorkers()
+    const matched = getWorkers()
       .filter((worker) => {
         if (service && !workerMatchesService(worker, service)) return false;
         if (district && worker.district !== district) return false;
         if (!terms.length) return true;
         const searchableText = getSearchableText(worker);
         return terms.every((term) => searchableText.includes(term));
-      })
-      .sort((first, second) => {
-        const featuredIds = Array.isArray(getCachedPlatformConfig()?.featuredWorkerIds)
-          ? getCachedPlatformConfig().featuredWorkerIds
-          : [];
-        const firstIdx = featuredIds.indexOf(String(first.workerUid || first.uid || first.id || ""));
-        const secondIdx = featuredIds.indexOf(String(second.workerUid || second.uid || second.id || ""));
-        const firstPinned = firstIdx !== -1;
-        const secondPinned = secondIdx !== -1;
-        if (firstPinned !== secondPinned) return firstPinned ? -1 : 1;
-        if (firstPinned && secondPinned && firstIdx !== secondIdx) return firstIdx - secondIdx;
-
-        const availabilityDifference =
-          Number(second.availability === "Available") - Number(first.availability === "Available");
-        if (availabilityDifference) return availabilityDifference;
-
-        const firstCount = typeof first.reviewCount === "number" ? first.reviewCount : 0;
-        const secondCount = typeof second.reviewCount === "number" ? second.reviewCount : 0;
-        const firstEffectiveRating = (firstCount > 0 && Number(first.rating) >= 1 && Number(first.rating) <= 5) ? Number(first.rating) : 0;
-        const secondEffectiveRating = (secondCount > 0 && Number(second.rating) >= 1 && Number(second.rating) <= 5) ? Number(second.rating) : 0;
-        const ratingDifference = secondEffectiveRating - firstEffectiveRating;
-        if (ratingDifference) return ratingDifference;
-
-        const relevanceDifference =
-          getRelevance(second, keyword) - getRelevance(first, keyword);
-        if (relevanceDifference) return relevanceDifference;
-
-        return String(first.id).localeCompare(String(second.id));
       });
+
+    const pool = urgentOnly
+      ? (matched.some((w) => w.availability === "Available") ? matched.filter((w) => w.availability === "Available") : matched)
+      : matched;
+
+    const decorated = pool.map((w) => {
+      const key = String(w.workerUid || w.uid || w.id || "");
+      return { ...w, _sponsoredSlot: sponsoredMap.get(key) || null };
+    });
+
+    decorated.sort((first, second) => {
+      const aSp = Boolean(first._sponsoredSlot);
+      const bSp = Boolean(second._sponsoredSlot);
+      if (aSp !== bSp) return aSp ? -1 : 1;
+
+      const firstIdx = featuredIds.indexOf(String(first.workerUid || first.uid || first.id || ""));
+      const secondIdx = featuredIds.indexOf(String(second.workerUid || second.uid || second.id || ""));
+      const firstPinned = firstIdx !== -1;
+      const secondPinned = secondIdx !== -1;
+      if (firstPinned !== secondPinned) return firstPinned ? -1 : 1;
+      if (firstPinned && secondPinned && firstIdx !== secondIdx) return firstIdx - secondIdx;
+
+      const availabilityDifference =
+        Number(second.availability === "Available") - Number(first.availability === "Available");
+      if (availabilityDifference) return availabilityDifference;
+
+      const firstCount = typeof first.reviewCount === "number" ? first.reviewCount : 0;
+      const secondCount = typeof second.reviewCount === "number" ? second.reviewCount : 0;
+      const firstEffectiveRating = (firstCount > 0 && Number(first.rating) >= 1 && Number(first.rating) <= 5) ? Number(first.rating) : 0;
+      const secondEffectiveRating = (secondCount > 0 && Number(second.rating) >= 1 && Number(second.rating) <= 5) ? Number(second.rating) : 0;
+      const ratingDifference = secondEffectiveRating - firstEffectiveRating;
+      if (ratingDifference) return ratingDifference;
+
+      const relevanceDifference =
+        getRelevance(second, keyword) - getRelevance(first, keyword);
+      if (relevanceDifference) return relevanceDifference;
+
+      return String(first.id).localeCompare(String(second.id));
+    });
+
+    let sponsoredShown = 0;
+    return decorated.map((w) => {
+      if (w._sponsoredSlot) {
+        if (sponsoredShown < MAX_SPONSORED_VISIBLE) {
+          sponsoredShown++;
+          return w;
+        }
+        return { ...w, _sponsoredSlot: null };
+      }
+      return w;
+    });
   }
 
   function updateResults() {
@@ -384,6 +539,13 @@ export function initializeSearch({ showToast } = {}) {
     updateResults();
   });
   keywordInput?.addEventListener("input", updateResults);
+  document.getElementById("searchUrgentToggle")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    const next = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", next ? "true" : "false");
+    btn.classList.toggle("active", next);
+    if (hasActiveSearch()) renderResults(getMatchingWorkers());
+  });
 
   searchPanel?.addEventListener("click", (event) => {
     const target = event.target;

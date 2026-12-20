@@ -778,6 +778,24 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------------
+    // 14. Sponsor Click Counters: /sponsorClicks/{sponsorId}
+    // ------------------------------------------------------------------------
+    // - Zero impression writes; incremented strictly by +1 on real user clicks.
+    // - Reads and deletes strictly restricted to active administrators.
+    // ------------------------------------------------------------------------
+    match /sponsorClicks/{sponsorId} {
+      allow read, delete: if isAdmin();
+      allow create: if sponsorId.matches('^[a-zA-Z0-9_-]{2,48}$') &&
+        request.resource.data.keys().hasOnly(['clicks', 'updatedAt']) &&
+        request.resource.data.clicks == 1 &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if sponsorId.matches('^[a-zA-Z0-9_-]{2,48}$') &&
+        request.resource.data.keys().hasOnly(['clicks', 'updatedAt']) &&
+        request.resource.data.clicks == resource.data.clicks + 1 &&
+        request.resource.data.updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------------
     // Default Fallback: Deny Everything Else
     // ------------------------------------------------------------------------
     match /{document=**} {
