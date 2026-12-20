@@ -30,13 +30,18 @@ import {
   sanitizeConfigUrl,
   sanitizeSupportEmail,
   normalizeSupportWhatsapp,
+  buildPlatformConfigBackupPayload,
+  validateImportedPlatformConfig,
   DEFAULT_HERO_HEADLINE,
   DEFAULT_HERO_SUBTITLE,
   DEFAULT_HERO_COVERAGE,
   DEFAULT_HERO_CTA_LABEL,
   DEFAULT_SUPPORT_EMAIL,
   DEFAULT_SUPPORT_INSTAGRAM_URL,
-  DEFAULT_SUPPORT_HELP_NOTE
+  DEFAULT_SUPPORT_HELP_NOTE,
+  DEFAULT_MIN_STARTING_RATE,
+  DEFAULT_MAX_STARTING_RATE,
+  MAX_FEATURED_WORKERS
 } from "./platform-config.js";
 
 function toDatetimeLocalValue(isoStr) {
@@ -1149,6 +1154,347 @@ export async function renderPlatformControlsView(container, ctx) {
   tlActions.appendChild(saveThemeLegalBtn);
   themeLegalCard.append(tlHead, tlDesc, tlRow1, tlRow2, tlActions);
   grid.appendChild(themeLegalCard);
+
+  // ------------------------------------------------------------------
+  // K. FEATURED WORKERS PIN ORDER CARD (Zero Extra Homepage Reads)
+  // ------------------------------------------------------------------
+  const featuredCard = document.createElement("section");
+  featuredCard.className = "admin-control-card full-span";
+  featuredCard.id = "adminFeaturedWorkersCard";
+  featuredCard.setAttribute("aria-label", "Featured Workers Order");
+
+  const featHead = document.createElement("div");
+  featHead.className = "admin-control-card-head";
+  const featTitle = document.createElement("h3");
+  featTitle.textContent = "Featured Workers Order (Homepage Pin)";
+  const initialFeatured = Array.isArray(config.featuredWorkerIds) ? [...config.featuredWorkerIds] : [];
+  const featBadge = createStatusPill(`${initialFeatured.length}/${MAX_FEATURED_WORKERS} PINNED`, initialFeatured.length > 0 ? "active" : "info");
+  featHead.append(featTitle, featBadge);
+
+  const featDesc = document.createElement("p");
+  featDesc.className = "admin-control-card-desc";
+  featDesc.textContent = "Pinned active workers sort first on homepage search with a Featured badge (0 extra Firestore reads). Pin/unpin directly from the Workers tab.";
+
+  const featListWrap = document.createElement("div");
+  featListWrap.className = "admin-featured-list";
+  let draftFeaturedIds = [...initialFeatured];
+  const workerMap = new Map();
+  try {
+    const allWorkers = await getAdminWorkers();
+    allWorkers.forEach((w) => workerMap.set(String(w.id), w));
+  } catch (_) {}
+
+  const renderFeaturedRows = () => {
+    featListWrap.replaceChildren();
+    featBadge.textContent = `${draftFeaturedIds.length}/${MAX_FEATURED_WORKERS} PINNED`;
+    if (draftFeaturedIds.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "admin-control-card-desc";
+      empty.textContent = "No workers pinned yet. Open Workers tab and click 'Pin' on an approved worker.";
+      featListWrap.appendChild(empty);
+      return;
+    }
+    draftFeaturedIds.forEach((uid, idx) => {
+      const w = workerMap.get(String(uid));
+      const item = document.createElement("div");
+      item.className = "admin-featured-row";
+      const label = document.createElement("div");
+      label.className = "admin-featured-label";
+      const pos = document.createElement("span");
+      pos.className = "admin-status-pill info";
+      pos.textContent = `#${idx + 1}`;
+      const nameSpan = document.createElement("strong");
+      nameSpan.textContent = w ? `${w.name || uid} · ${w.service || "—"} (${w.district || "—"})` : `Worker UID: ${uid}`;
+      label.append(pos, nameSpan);
+
+      const btns = document.createElement("div");
+      btns.className = "admin-table-actions";
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "admin-table-btn";
+      upBtn.textContent = "Move Up";
+      upBtn.disabled = idx === 0;
+      upBtn.onclick = () => {
+        if (idx === 0) return;
+        const tmp = draftFeaturedIds[idx - 1];
+        draftFeaturedIds[idx - 1] = draftFeaturedIds[idx];
+        draftFeaturedIds[idx] = tmp;
+        renderFeaturedRows();
+      };
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "admin-table-btn";
+      downBtn.textContent = "Move Down";
+      downBtn.disabled = idx === draftFeaturedIds.length - 1;
+      downBtn.onclick = () => {
+        if (idx >= draftFeaturedIds.length - 1) return;
+        const tmp = draftFeaturedIds[idx + 1];
+        draftFeaturedIds[idx + 1] = draftFeaturedIds[idx];
+        draftFeaturedIds[idx] = tmp;
+        renderFeaturedRows();
+      };
+
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "admin-table-btn suspend";
+      rmBtn.textContent = "Remove";
+      rmBtn.onclick = () => {
+        draftFeaturedIds = draftFeaturedIds.filter((id) => id !== uid);
+        renderFeaturedRows();
+      };
+
+      btns.append(upBtn, downBtn, rmBtn);
+      item.append(label, btns);
+      featListWrap.appendChild(item);
+    });
+  };
+  renderFeaturedRows();
+
+  const featActions = document.createElement("div");
+  featActions.className = "admin-table-actions";
+  const saveFeatBtn = document.createElement("button");
+  saveFeatBtn.type = "button";
+  saveFeatBtn.id = "ctrlSaveFeaturedBtn";
+  saveFeatBtn.className = "admin-btn-primary";
+  saveFeatBtn.textContent = "Save Featured Order";
+  saveFeatBtn.onclick = () => {
+    showConfirmModal({
+      title: "Save Featured Workers Order",
+      body: `Publish ${draftFeaturedIds.length} pinned worker(s) in this exact order on the homepage?`,
+      confirmText: "Save Order",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          { featuredWorkerIds: draftFeaturedIds },
+          currentAdmin.uid,
+          { actionType: "FEATURED_WORKERS_UPDATED", summary: `Featured workers count=${draftFeaturedIds.length}` }
+        );
+        if (res.success) {
+          showToast("Featured workers order saved.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to save featured workers order.");
+        }
+      }
+    });
+  };
+  featActions.appendChild(saveFeatBtn);
+  featuredCard.append(featHead, featDesc, featListWrap, featActions);
+  grid.appendChild(featuredCard);
+
+  // ------------------------------------------------------------------
+  // L. GLOBAL STARTING RATE LIMITS CARD
+  // ------------------------------------------------------------------
+  const rateLimitsCard = document.createElement("section");
+  rateLimitsCard.className = "admin-control-card";
+  rateLimitsCard.id = "adminRateLimitsCard";
+  rateLimitsCard.setAttribute("aria-label", "Global Starting Rate Limits");
+
+  const rlHead = document.createElement("div");
+  rlHead.className = "admin-control-card-head";
+  const rlTitle = document.createElement("h3");
+  rlTitle.textContent = "Global Starting Rate Limits (₹)";
+  const curMin = Number.isInteger(config.minStartingRate) ? config.minStartingRate : DEFAULT_MIN_STARTING_RATE;
+  const curMax = Number.isInteger(config.maxStartingRate) ? config.maxStartingRate : DEFAULT_MAX_STARTING_RATE;
+  const rlBadge = createStatusPill(`₹${curMin} – ₹${curMax}`, "info");
+  rlHead.append(rlTitle, rlBadge);
+
+  const rlDesc = document.createElement("p");
+  rlDesc.className = "admin-control-card-desc";
+  rlDesc.textContent = "Client-side validation bounds within Firestore outer limits (visit fee max ₹5,000, starting rate max ₹50,000).";
+
+  const rlRow = document.createElement("div");
+  rlRow.className = "admin-form-row";
+  const minGrp = document.createElement("div");
+  minGrp.className = "admin-form-group";
+  const minLbl = document.createElement("label");
+  minLbl.htmlFor = "ctrlMinStartingRate";
+  minLbl.textContent = "Minimum Rate (₹)";
+  const minIn = document.createElement("input");
+  minIn.id = "ctrlMinStartingRate";
+  minIn.type = "number";
+  minIn.min = "0";
+  minIn.max = "49999";
+  minIn.step = "1";
+  minIn.value = String(curMin);
+  minGrp.append(minLbl, minIn);
+
+  const maxGrp = document.createElement("div");
+  maxGrp.className = "admin-form-group";
+  const maxLbl = document.createElement("label");
+  maxLbl.htmlFor = "ctrlMaxStartingRate";
+  maxLbl.textContent = "Maximum Rate (₹)";
+  const maxIn = document.createElement("input");
+  maxIn.id = "ctrlMaxStartingRate";
+  maxIn.type = "number";
+  maxIn.min = "1";
+  maxIn.max = "50000";
+  maxIn.step = "1";
+  maxIn.value = String(curMax);
+  maxGrp.append(maxLbl, maxIn);
+  rlRow.append(minGrp, maxGrp);
+
+  const rlActions = document.createElement("div");
+  rlActions.className = "admin-table-actions";
+  const saveRlBtn = document.createElement("button");
+  saveRlBtn.type = "button";
+  saveRlBtn.id = "ctrlSaveRateLimitsBtn";
+  saveRlBtn.className = "admin-btn-primary";
+  saveRlBtn.textContent = "Save Rate Limits";
+  saveRlBtn.onclick = () => {
+    const minVal = Number(minIn.value);
+    const maxVal = Number(maxIn.value);
+    if (!Number.isInteger(minVal) || !Number.isInteger(maxVal) || minVal < 0 || maxVal > DEFAULT_MAX_STARTING_RATE || minVal >= maxVal) {
+      showToast(`Enter whole numbers with 0 <= Min < Max <= ${DEFAULT_MAX_STARTING_RATE}.`);
+      return;
+    }
+    showConfirmModal({
+      title: "Update Starting Rate Limits",
+      body: `Apply global starting rate bounds ₹${minVal.toLocaleString("en-IN")} to ₹${maxVal.toLocaleString("en-IN")}?`,
+      confirmText: "Save Bounds",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          { minStartingRate: minVal, maxStartingRate: maxVal },
+          currentAdmin.uid,
+          { actionType: "RATE_LIMITS_UPDATED", summary: `min=${minVal}, max=${maxVal}` }
+        );
+        if (res.success) {
+          showToast("Global starting rate limits saved.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to update starting rate limits.");
+        }
+      }
+    });
+  };
+  rlActions.appendChild(saveRlBtn);
+  rateLimitsCard.append(rlHead, rlDesc, rlRow, rlActions);
+  grid.appendChild(rateLimitsCard);
+
+  // ------------------------------------------------------------------
+  // M. SETTINGS JSON BACKUP & RESTORE CARD (No User Data / Credentials)
+  // ------------------------------------------------------------------
+  const backupCard = document.createElement("section");
+  backupCard.className = "admin-control-card";
+  backupCard.id = "adminSettingsBackupCard";
+  backupCard.setAttribute("aria-label", "Settings JSON Backup and Restore");
+
+  const bkHead = document.createElement("div");
+  bkHead.className = "admin-control-card-head";
+  const bkTitle = document.createElement("h3");
+  bkTitle.textContent = "Settings JSON Backup & Restore";
+  bkHead.append(bkTitle, createStatusPill("CONFIG ONLY", "info"));
+
+  const bkDesc = document.createElement("p");
+  bkDesc.className = "admin-control-card-desc";
+  bkDesc.textContent = "Export allowlisted platform config JSON (zero user data/credentials), or import with strict schema validation and preview.";
+
+  const exportJsonBtn = document.createElement("button");
+  exportJsonBtn.type = "button";
+  exportJsonBtn.id = "ctrlExportSettingsJsonBtn";
+  exportJsonBtn.className = "admin-btn-subtle";
+  exportJsonBtn.textContent = "Export Settings JSON";
+  exportJsonBtn.onclick = () => {
+    const payload = buildPlatformConfigBackupPayload(config);
+    const jsonStr = JSON.stringify(payload, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `jkfixhub-platform-settings-${new Date().toISOString().slice(0, 10)}.json`;
+    a.hidden = true;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Exported platform settings JSON.");
+  };
+
+  const importGrp = document.createElement("div");
+  importGrp.className = "admin-form-group";
+  const importLbl = document.createElement("label");
+  importLbl.htmlFor = "ctrlImportSettingsFile";
+  importLbl.textContent = "Import Backup File (.json)";
+  const importInput = document.createElement("input");
+  importInput.id = "ctrlImportSettingsFile";
+  importInput.type = "file";
+  importInput.accept = "application/json,.json";
+  importGrp.append(importLbl, importInput);
+
+  const importStatus = document.createElement("div");
+  importStatus.id = "ctrlImportPreviewBox";
+  importStatus.className = "admin-alert-banner";
+  importStatus.hidden = true;
+
+  let pendingImportedConfig = null;
+  let pendingChangedKeys = [];
+
+  const confirmRestoreBtn = document.createElement("button");
+  confirmRestoreBtn.type = "button";
+  confirmRestoreBtn.id = "ctrlConfirmRestoreJsonBtn";
+  confirmRestoreBtn.className = "admin-btn-primary";
+  confirmRestoreBtn.textContent = "Confirm & Restore Settings";
+  confirmRestoreBtn.disabled = true;
+
+  importInput.addEventListener("change", async () => {
+    pendingImportedConfig = null;
+    pendingChangedKeys = [];
+    confirmRestoreBtn.disabled = true;
+    importStatus.hidden = true;
+    const file = importInput.files && importInput.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const check = validateImportedPlatformConfig(parsed, config);
+      if (!check.valid) {
+        importStatus.textContent = `Rejected: ${check.error}`;
+        importStatus.classList.remove("info");
+        importStatus.hidden = false;
+        return;
+      }
+      pendingImportedConfig = check.sanitizedConfig;
+      pendingChangedKeys = check.changedKeys;
+      importStatus.classList.add("info");
+      importStatus.textContent = check.changedKeys.length > 0
+        ? `Valid backup! ${check.changedKeys.length} setting(s) will change: ${check.changedKeys.join(", ")}`
+        : "Valid backup — matches current live settings (0 changes).";
+      importStatus.hidden = false;
+      confirmRestoreBtn.disabled = check.changedKeys.length === 0;
+    } catch (_) {
+      importStatus.textContent = "Rejected: Could not parse valid JSON from file.";
+      importStatus.classList.remove("info");
+      importStatus.hidden = false;
+    }
+  });
+
+  confirmRestoreBtn.onclick = () => {
+    if (!pendingImportedConfig || pendingChangedKeys.length === 0) return;
+    showConfirmModal({
+      title: "Restore Platform Settings JSON",
+      body: `Apply ${pendingChangedKeys.length} validated change(s): ${pendingChangedKeys.join(", ")}?`,
+      confirmText: "Restore Settings",
+      onConfirm: async () => {
+        const res = await updateAdminPlatformConfig(
+          pendingImportedConfig,
+          currentAdmin.uid,
+          { actionType: "SETTINGS_JSON_RESTORED", summary: `Changed keys: ${pendingChangedKeys.join(", ")}` }
+        );
+        if (res.success) {
+          showToast("Platform settings restored from JSON.");
+          await renderPlatformControlsView(container, ctx);
+        } else {
+          showToast(res.error || "Failed to restore settings.");
+        }
+      }
+    });
+  };
+
+  const bkActions = document.createElement("div");
+  bkActions.className = "admin-table-actions";
+  bkActions.append(exportJsonBtn, confirmRestoreBtn);
+  backupCard.append(bkHead, bkDesc, importGrp, importStatus, bkActions);
+  grid.appendChild(backupCard);
 
   container.appendChild(grid);
 }

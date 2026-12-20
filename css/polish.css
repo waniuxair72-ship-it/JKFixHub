@@ -9643,6 +9643,26 @@ button.is-loading {
   border-color: rgba(217, 56, 30, 0.38);
 }
 
+.worker-featured-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: #D9381E;
+  color: #FFFFFF;
+  border: 1px solid #D9381E;
+}
+
+[data-theme="dark"] .worker-featured-badge {
+  background: #D9381E;
+  color: #FFFFFF;
+  border-color: rgba(244, 239, 230, 0.25);
+}
+
 .worker-rating-pill.is-unrated {
   color: var(--muted, #64748b);
   font-weight: 500;

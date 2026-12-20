@@ -2055,6 +2055,9 @@ export async function updateAdminPlatformConfig(patch, adminUid, { actionType = 
       privacyUrl: merged.privacyUrl,
       termsUrl: merged.termsUrl,
       deleteAccountUrl: merged.deleteAccountUrl,
+      featuredWorkerIds: merged.featuredWorkerIds,
+      minStartingRate: merged.minStartingRate,
+      maxStartingRate: merged.maxStartingRate,
       defaultLaunchDistrict: merged.defaultLaunchDistrict,
       quickServices: merged.quickServices,
       services: merged.services,
@@ -2129,7 +2132,11 @@ export async function updateAdminWorkerProfile(workerId, updates, adminUid) {
     return { success: false, error: "Service and district are required." };
   }
 
-  const rateCheck = validateStartingRate(updates?.startingRateType || "none", updates?.startingRateAmount);
+  const cachedCfg = getCachedPlatformConfig();
+  const rateCheck = validateStartingRate(updates?.startingRateType || "none", updates?.startingRateAmount, {
+    minStartingRate: cachedCfg?.minStartingRate,
+    maxStartingRate: cachedCfg?.maxStartingRate
+  });
   if (!rateCheck.valid) {
     return { success: false, error: rateCheck.error || "Invalid starting rate settings." };
   }
@@ -5281,6 +5288,209 @@ export async function updateAdminChatFreezeStatus(chatId, shouldFreeze, adminUid
   } catch (err) {
     console.error("[JKFixHub Admin] Chat freeze update failed:", err?.message || err);
     return { success: false, error: err?.message || "Failed to update chat moderation status." };
+  }
+}
+
+/**
+ * Reassigns a Pending/Accepted service request to another approved active worker.
+ * Always scrubs previous worker contact-sharing fields so old phone info never leaks.
+ */
+export async function reassignAdminRequest(requestId, targetWorker, adminUid, { keepStatus = false, reason = "" } = {}) {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const cleanReqId = String(requestId || "").trim();
+  const newWorkerUid = String(targetWorker?.workerUid || targetWorker?.uid || targetWorker?.id || "").trim();
+  const newWorkerName = String(targetWorker?.name || "").trim();
+  if (!cleanReqId || !newWorkerUid) {
+    return { success: false, error: "Request ID and target worker are required." };
+  }
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.updateDoc !== "function") {
+      return { success: false, error: "Firestore client unavailable." };
+    }
+
+    const requestRef = methods.doc(db, "requests", cleanReqId);
+    let prev = {};
+    if (typeof methods.getDoc === "function") {
+      try {
+        const snap = await methods.getDoc(requestRef);
+        if (snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists)) {
+          prev = (typeof snap.data === "function" ? snap.data() : snap.data) || {};
+        }
+      } catch (_) {}
+    }
+
+    const nowIso = new Date().toISOString();
+    const clearVal = typeof methods.deleteField === "function" ? methods.deleteField() : null;
+    const nextStatus = keepStatus && ["Pending", "Accepted"].includes(prev.status) ? prev.status : "Pending";
+    const cleanReason = String(reason || "Admin reassigned request").trim().slice(0, 300);
+
+    const updates = {
+      workerUid: newWorkerUid,
+      workerId: newWorkerUid,
+      workerName: newWorkerName || prev.workerName || "Assigned Worker",
+      status: nextStatus,
+      workerContactShared: false,
+      workerSharedPhone: clearVal,
+      contactSharedAt: clearVal,
+      adminNotes: cleanReason,
+      updatedAt: nowIso,
+      lastModeratedBy: adminUid
+    };
+
+    await methods.updateDoc(requestRef, updates);
+    invalidateAdminStatsCache();
+
+    await recordAdminAuditLog({
+      adminUid,
+      action: "REQUEST_REASSIGNED",
+      targetType: "request",
+      targetId: cleanReqId,
+      result: "success",
+      details: {
+        previousWorkerUid: prev.workerUid || null,
+        previousWorkerName: prev.workerName || null,
+        newWorkerUid,
+        newWorkerName: updates.workerName,
+        previousStatus: prev.status || "Unknown",
+        newStatus: nextStatus,
+        reason: cleanReason
+      }
+    });
+
+    return {
+      success: true,
+      error: null,
+      updates: {
+        workerUid: newWorkerUid,
+        workerId: newWorkerUid,
+        workerName: updates.workerName,
+        status: nextStatus,
+        workerContactShared: false,
+        workerSharedPhone: null,
+        contactSharedAt: null,
+        adminNotes: cleanReason,
+        updatedAt: nowIso
+      }
+    };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Request reassign failed:", err?.message || err);
+    return { success: false, error: err?.message || "Failed to reassign request." };
+  }
+}
+
+/**
+ * Fetches admin-only private worker notes & strikes from /adminWorkerNotes (up to 100).
+ * Never called on public pages.
+ */
+export async function getAdminWorkerNotes(options = {}) {
+  return runCachedAdminListFetch("adminWorkerNotes", async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+        return null;
+      }
+      const colRef = methods.collection(db, "adminWorkerNotes");
+      const q = typeof methods.query === "function" && typeof methods.limit === "function"
+        ? methods.query(colRef, methods.limit(100))
+        : colRef;
+      const snap = await methods.getDocs(q);
+      const list = [];
+      snap.forEach((doc) => {
+        const d = typeof doc.data === "function" ? doc.data() : doc;
+        if (d) {
+          list.push({
+            id: doc.id,
+            note: typeof d.note === "string" ? d.note : "",
+            strikes: Number.isInteger(d.strikes) ? d.strikes : 0,
+            lastReason: typeof d.lastReason === "string" ? d.lastReason : "",
+            updatedAt: d.updatedAt || null,
+            updatedBy: d.updatedBy || null
+          });
+        }
+      });
+      return list;
+    } catch (err) {
+      console.warn("[JKFixHub Admin] Worker notes fetch failed:", err?.message || err);
+      return [];
+    }
+  }, options);
+}
+
+/**
+ * Creates or updates strictly admin-only private notes & strike counter (0–3) for a worker.
+ * Never writes private notes or strikes to public /workers/{workerId}.
+ */
+export async function upsertAdminWorkerNote(workerId, payload, adminUid) {
+  if (!isSessionAuthorizedAdmin()) {
+    return { success: false, error: "Access unavailable. This area is restricted to authorized administrators." };
+  }
+  const targetId = String(workerId || "").trim();
+  if (!targetId) {
+    return { success: false, error: "Worker ID is required." };
+  }
+
+  const rawStrikes = Number(payload?.strikes ?? 0);
+  if (!Number.isInteger(rawStrikes) || rawStrikes < 0 || rawStrikes > 3) {
+    return { success: false, error: "Strikes must be a whole number between 0 and 3." };
+  }
+
+  const note = String(payload?.note || "").trim().slice(0, 2000);
+  const lastReason = String(payload?.lastReason || "").trim().slice(0, 400);
+  const nowIso = new Date().toISOString();
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.doc !== "function" || typeof methods.setDoc !== "function") {
+      return { success: false, error: "Firestore unavailable." };
+    }
+
+    const ref = methods.doc(db, "adminWorkerNotes", targetId);
+    let prevStrikes = 0;
+    if (typeof methods.getDoc === "function") {
+      try {
+        const snap = await methods.getDoc(ref);
+        if (snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists)) {
+          const prev = (typeof snap.data === "function" ? snap.data() : snap.data) || {};
+          if (Number.isInteger(prev.strikes)) prevStrikes = prev.strikes;
+        }
+      } catch (_) {}
+    }
+
+    const docData = {
+      note,
+      strikes: rawStrikes,
+      lastReason,
+      updatedAt: nowIso,
+      updatedBy: adminUid
+    };
+
+    await methods.setDoc(ref, docData, { merge: false });
+    invalidateAdminStatsCache();
+
+    await recordAdminAuditLog({
+      adminUid,
+      action: prevStrikes !== rawStrikes ? "WORKER_STRIKE_UPDATED" : "WORKER_NOTE_UPDATED",
+      targetType: "worker_note",
+      targetId,
+      result: "success",
+      details: {
+        previousStrikes: prevStrikes,
+        newStrikes: rawStrikes,
+        ...(lastReason ? { reason: lastReason } : {})
+      }
+    });
+
+    return { success: true, error: null, record: { id: targetId, ...docData } };
+  } catch (err) {
+    console.error("[JKFixHub Admin] Worker note save failed:", err?.message || err);
+    return { success: false, error: err?.message || "Failed to save private note." };
   }
 }
 

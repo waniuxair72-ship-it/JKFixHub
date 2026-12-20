@@ -758,6 +758,26 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------------
+    // 13. Admin-Only Private Worker Notes & Strikes: /adminWorkerNotes/{workerId}
+    // ------------------------------------------------------------------------
+    // - Strictly invisible to guests, customers, and workers (even the worker's own UID).
+    // - Never stored on public /workers/{workerId} documents.
+    // ------------------------------------------------------------------------
+    match /adminWorkerNotes/{workerId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['note', 'strikes', 'lastReason', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.get('note', '') is string &&
+        request.resource.data.get('note', '').size() <= 2000 &&
+        request.resource.data.get('strikes', 0) is int &&
+        request.resource.data.get('strikes', 0) >= 0 &&
+        request.resource.data.get('strikes', 0) <= 3 &&
+        request.resource.data.get('lastReason', '') is string &&
+        request.resource.data.get('lastReason', '').size() <= 400;
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
     // Default Fallback: Deny Everything Else
     // ------------------------------------------------------------------------
     match /{document=**} {

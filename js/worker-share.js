@@ -43,7 +43,7 @@ export function isValidWorkerShareUid(workerId) {
  * @param {unknown} rawAmount
  * @returns {{ valid: boolean, type: string, amount: number|null, error: string }}
  */
-export function validateStartingRate(rawType = "none", rawAmount = null) {
+export function validateStartingRate(rawType = "none", rawAmount = null, limits = null) {
   const type = typeof rawType === "string" && rawType.trim() ? rawType.trim() : "none";
   if (!STARTING_RATE_TYPES.includes(type)) {
     return {
@@ -63,7 +63,11 @@ export function validateStartingRate(rawType = "none", rawAmount = null) {
     };
   }
 
-  const maxLimit = type === "visit_fee" ? VISIT_FEE_MAX : STARTING_AT_MAX;
+  const outerMax = type === "visit_fee" ? VISIT_FEE_MAX : STARTING_AT_MAX;
+  const cfgMin = limits && Number.isInteger(limits.minStartingRate) ? Math.max(1, limits.minStartingRate) : 1;
+  const cfgMax = limits && Number.isInteger(limits.maxStartingRate) ? Math.min(outerMax, limits.maxStartingRate) : outerMax;
+  const minLimit = Math.min(cfgMin, cfgMax);
+  const maxLimit = Math.max(minLimit, cfgMax);
   const label = type === "visit_fee" ? "Visit fee" : "Starting rate";
 
   if (rawAmount === null || rawAmount === undefined || String(rawAmount).trim() === "") {
@@ -71,7 +75,7 @@ export function validateStartingRate(rawType = "none", rawAmount = null) {
       valid: false,
       type,
       amount: null,
-      error: `Enter a whole ₹ amount between ₹1 and ₹${maxLimit.toLocaleString("en-IN")} for ${label.toLowerCase()}.`
+      error: `Enter a whole ₹ amount between ₹${minLimit.toLocaleString("en-IN")} and ₹${maxLimit.toLocaleString("en-IN")} for ${label.toLowerCase()}.`
     };
   }
 
@@ -86,12 +90,12 @@ export function validateStartingRate(rawType = "none", rawAmount = null) {
   }
 
   const num = Number(strAmount);
-  if (!Number.isSafeInteger(num) || num < 1 || num > maxLimit) {
+  if (!Number.isSafeInteger(num) || num < minLimit || num > maxLimit) {
     return {
       valid: false,
       type,
       amount: null,
-      error: `${label} must be between ₹1 and ₹${maxLimit.toLocaleString("en-IN")}.`
+      error: `${label} must be between ₹${minLimit.toLocaleString("en-IN")} and ₹${maxLimit.toLocaleString("en-IN")}.`
     };
   }
 
@@ -187,7 +191,7 @@ export function buildWorkerProfileUrl(workerId, baseHref = null) {
  * @param {string} [baseHref]
  * @returns {string|null}
  */
-export function buildWorkerShareWhatsAppUrl(worker, baseHref = null) {
+export function buildWorkerShareMessageText(worker, baseHref = null) {
   if (!worker || typeof worker !== "object") return null;
   const uid = worker.workerUid || worker.uid || worker.id;
   const profileUrl = buildWorkerProfileUrl(uid, baseHref);
@@ -208,9 +212,14 @@ export function buildWorkerShareWhatsAppUrl(worker, baseHref = null) {
   if (rateTag) {
     parts.push(`Rate: ${rateTag}`);
   }
-  parts.push(`View profile & request service on JKFixHub: ${profileUrl}`);
+  parts.push(`Profile dekhein aur request bhejein JKFixHub par: ${profileUrl}`);
+  return parts.join("\n");
+}
 
-  return `https://wa.me/?text=${encodeURIComponent(parts.join("\n"))}`;
+export function buildWorkerShareWhatsAppUrl(worker, baseHref = null) {
+  const text = buildWorkerShareMessageText(worker, baseHref);
+  if (!text) return null;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
 /**

@@ -878,7 +878,11 @@ async function handleProfileSave(event) {
   const rawRateAmount = ["visit_fee", "starting_at"].includes(selectedRateType)
     ? (rateAmountInput?.value ?? "").trim()
     : null;
-  const rateCheck = validateStartingRate(selectedRateType, rawRateAmount);
+  const liveCfgForRate = getCachedPlatformConfig();
+  const rateCheck = validateStartingRate(selectedRateType, rawRateAmount, {
+    minStartingRate: liveCfgForRate?.minStartingRate,
+    maxStartingRate: liveCfgForRate?.maxStartingRate
+  });
 
   setEditError(name, nameValid ? "" : getSafeErrorMessage("invalidName"), document.getElementById("editWorkerNameError"));
   if (email) setEditError(email, emailValid ? "" : getSafeErrorMessage("invalidEmail"), document.getElementById("editWorkerEmailError"));

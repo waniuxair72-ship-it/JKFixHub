@@ -2519,3 +2519,80 @@
   border-color: rgba(217, 56, 30, 0.45);
   color: #F4EFE6;
 }
+
+/* Phase 3 Admin Controls: Featured Pin, Stale Pending, Private Strikes, & Backup Preview */
+.admin-featured-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.admin-featured-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 10px);
+  border: 1px solid var(--admin-border-medium);
+  background: var(--admin-bg-surface-raised);
+}
+
+.admin-featured-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.admin-featured-pill {
+  background: #D9381E !important;
+  color: #FFFFFF !important;
+  border-color: #D9381E !important;
+}
+
+.admin-strike-pill,
+.admin-stale-pill {
+  margin-left: 6px;
+}
+
+.admin-row-stale {
+  background: rgba(217, 56, 30, 0.06);
+}
+
+[data-theme="dark"] .admin-row-stale {
+  background: rgba(217, 56, 30, 0.12);
+}
+
+.admin-full-span {
+  grid-column: 1 / -1;
+}
+
+.admin-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--admin-ink-primary);
+  cursor: pointer;
+}
+
+.admin-table-btn.active {
+  background: #D9381E;
+  border-color: #D9381E;
+  color: #FFFFFF;
+}
+
+.admin-alert-banner.info {
+  border-color: rgba(217, 56, 30, 0.35);
+  background: rgba(217, 56, 30, 0.08);
+  color: var(--admin-ink-primary);
+}
+
+[data-theme="dark"] .admin-alert-banner.info {
+  background: rgba(217, 56, 30, 0.16);
+  color: #F4EFE6;
+}

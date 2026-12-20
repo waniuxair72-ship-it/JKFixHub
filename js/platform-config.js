@@ -31,6 +31,158 @@ export const DEFAULT_SUPPORT_HELP_NOTE =
 export const DEFAULT_PRIVACY_URL = "./privacy.html";
 export const DEFAULT_TERMS_URL = "./terms.html";
 export const DEFAULT_DELETE_ACCOUNT_URL = "./delete-account.html";
+export const DEFAULT_MIN_STARTING_RATE = 1;
+export const DEFAULT_MAX_STARTING_RATE = 50000;
+export const MAX_FEATURED_WORKERS = 10;
+
+const SAFE_FEATURED_UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+export function normalizeFeaturedWorkerIds(rawIds) {
+  if (!Array.isArray(rawIds)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawIds) {
+    const id = typeof item === "string" || typeof item === "number" ? String(item).trim() : "";
+    if (!id || !SAFE_FEATURED_UID_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= MAX_FEATURED_WORKERS) break;
+  }
+  return out;
+}
+
+export function normalizeStartingRateBounds(rawMin, rawMax) {
+  let minVal = Number.isInteger(Number(rawMin)) && rawMin !== "" && rawMin !== null && rawMin !== undefined
+    ? Number(rawMin)
+    : DEFAULT_MIN_STARTING_RATE;
+  let maxVal = Number.isInteger(Number(rawMax)) && rawMax !== "" && rawMax !== null && rawMax !== undefined
+    ? Number(rawMax)
+    : DEFAULT_MAX_STARTING_RATE;
+
+  if (!Number.isSafeInteger(minVal) || minVal < 0 || minVal >= DEFAULT_MAX_STARTING_RATE) {
+    minVal = DEFAULT_MIN_STARTING_RATE;
+  }
+  if (!Number.isSafeInteger(maxVal) || maxVal < 1 || maxVal > DEFAULT_MAX_STARTING_RATE) {
+    maxVal = DEFAULT_MAX_STARTING_RATE;
+  }
+  if (minVal >= maxVal) {
+    minVal = DEFAULT_MIN_STARTING_RATE;
+    maxVal = DEFAULT_MAX_STARTING_RATE;
+  }
+  return { minStartingRate: minVal, maxStartingRate: maxVal };
+}
+
+export const PLATFORM_CONFIG_BACKUP_KEYS = Object.freeze([
+  "maintenanceMode",
+  "maintenanceMessage",
+  "maintenanceStart",
+  "maintenanceEnd",
+  "customerRegistrationEnabled",
+  "workerRegistrationEnabled",
+  "newRequestsEnabled",
+  "newRequestsPauseMessage",
+  "publicBannerEnabled",
+  "publicBannerMessage",
+  "publicBannerLinkUrl",
+  "publicBannerLinkLabel",
+  "heroHeadline",
+  "heroSubtitle",
+  "heroCoverageText",
+  "heroCtaLabel",
+  "supportEmail",
+  "supportInstagramUrl",
+  "supportWhatsapp",
+  "supportHelpNote",
+  "bookingCustomerPhoneOptInEnabled",
+  "workerContactHandoffEnabled",
+  "reviewsEnabled",
+  "reportsEnabled",
+  "defaultTheme",
+  "privacyUrl",
+  "termsUrl",
+  "deleteAccountUrl",
+  "defaultLaunchDistrict",
+  "quickServices",
+  "featuredWorkerIds",
+  "minStartingRate",
+  "maxStartingRate",
+  "services",
+  "districts"
+]);
+
+export function buildPlatformConfigBackupPayload(config) {
+  const norm = normalizePlatformConfig(config || {});
+  const payload = {
+    schema: "jkfixhub.platformConfig",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    config: {}
+  };
+  for (const key of PLATFORM_CONFIG_BACKUP_KEYS) {
+    payload.config[key] = norm[key];
+  }
+  return payload;
+}
+
+export function validateImportedPlatformConfig(rawInput, currentConfig = null) {
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    return { valid: false, error: "Invalid JSON structure: expected a settings object.", sanitizedConfig: null, changedKeys: [] };
+  }
+  const source = rawInput.schema === "jkfixhub.platformConfig" && rawInput.config && typeof rawInput.config === "object" && !Array.isArray(rawInput.config)
+    ? rawInput.config
+    : rawInput;
+
+  const knownKeys = new Set(PLATFORM_CONFIG_BACKUP_KEYS);
+  const presentKeys = Object.keys(source).filter((k) => knownKeys.has(k));
+  if (presentKeys.length === 0) {
+    return { valid: false, error: "No valid JKFixHub platform setting keys found in file.", sanitizedConfig: null, changedKeys: [] };
+  }
+
+  if (source.defaultTheme !== undefined && !["system", "light", "dark"].includes(source.defaultTheme)) {
+    return { valid: false, error: "defaultTheme must be 'system', 'light', or 'dark'.", sanitizedConfig: null, changedKeys: [] };
+  }
+
+  if (source.minStartingRate !== undefined || source.maxStartingRate !== undefined) {
+    const base = currentConfig ? normalizePlatformConfig(currentConfig) : buildDefaultPlatformConfig();
+    const minTest = source.minStartingRate !== undefined ? Number(source.minStartingRate) : base.minStartingRate;
+    const maxTest = source.maxStartingRate !== undefined ? Number(source.maxStartingRate) : base.maxStartingRate;
+    if (!Number.isInteger(minTest) || !Number.isInteger(maxTest) || minTest < 0 || maxTest > DEFAULT_MAX_STARTING_RATE || minTest >= maxTest) {
+      return { valid: false, error: `Invalid rate bounds: require whole numbers with 0 <= min < max <= ${DEFAULT_MAX_STARTING_RATE}.`, sanitizedConfig: null, changedKeys: [] };
+    }
+  }
+
+  if (source.featuredWorkerIds !== undefined) {
+    if (!Array.isArray(source.featuredWorkerIds) || source.featuredWorkerIds.length > MAX_FEATURED_WORKERS) {
+      return { valid: false, error: `featuredWorkerIds must be an array of at most ${MAX_FEATURED_WORKERS} UIDs.`, sanitizedConfig: null, changedKeys: [] };
+    }
+    if (source.featuredWorkerIds.some((id) => typeof id !== "string" || !SAFE_FEATURED_UID_RE.test(id.trim()))) {
+      return { valid: false, error: "featuredWorkerIds contains an invalid worker UID.", sanitizedConfig: null, changedKeys: [] };
+    }
+  }
+
+  for (const urlKey of ["publicBannerLinkUrl", "supportInstagramUrl", "privacyUrl", "termsUrl", "deleteAccountUrl"]) {
+    if (source[urlKey] !== undefined && source[urlKey] !== "") {
+      const cleaned = sanitizeConfigUrl(source[urlKey], { allowMailto: urlKey === "publicBannerLinkUrl", allowRelative: urlKey !== "supportInstagramUrl" });
+      if (!cleaned) {
+        return { valid: false, error: `Invalid or unsafe URL in '${urlKey}'.`, sanitizedConfig: null, changedKeys: [] };
+      }
+    }
+  }
+
+  const baseNorm = currentConfig ? normalizePlatformConfig(currentConfig) : buildDefaultPlatformConfig();
+  const patch = {};
+  for (const k of presentKeys) patch[k] = source[k];
+  const sanitizedConfig = normalizePlatformConfig({ ...baseNorm, ...patch });
+
+  const changedKeys = [];
+  for (const k of PLATFORM_CONFIG_BACKUP_KEYS) {
+    if (JSON.stringify(baseNorm[k]) !== JSON.stringify(sanitizedConfig[k])) {
+      changedKeys.push(k);
+    }
+  }
+
+  return { valid: true, error: "", sanitizedConfig, changedKeys };
+}
 export const DEFAULT_QUICK_SERVICES = Object.freeze([
   "Electrician",
   "Washing Machine Repair",
@@ -200,6 +352,9 @@ export function buildDefaultPlatformConfig() {
     privacyUrl: "",
     termsUrl: "",
     deleteAccountUrl: "",
+    featuredWorkerIds: [],
+    minStartingRate: DEFAULT_MIN_STARTING_RATE,
+    maxStartingRate: DEFAULT_MAX_STARTING_RATE,
     defaultLaunchDistrict: "Shopian",
     quickServices: [...DEFAULT_QUICK_SERVICES],
     services: DEFAULT_SERVICES.map((s) => ({ ...s })),
@@ -330,6 +485,8 @@ export function normalizePlatformConfig(raw) {
     privacyUrl: sanitizeConfigUrl(raw.privacyUrl || "", { allowMailto: false, allowRelative: true }),
     termsUrl: sanitizeConfigUrl(raw.termsUrl || "", { allowMailto: false, allowRelative: true }),
     deleteAccountUrl: sanitizeConfigUrl(raw.deleteAccountUrl || "", { allowMailto: false, allowRelative: true }),
+    featuredWorkerIds: normalizeFeaturedWorkerIds(raw.featuredWorkerIds),
+    ...normalizeStartingRateBounds(raw.minStartingRate, raw.maxStartingRate),
     defaultLaunchDistrict,
     quickServices,
     services,

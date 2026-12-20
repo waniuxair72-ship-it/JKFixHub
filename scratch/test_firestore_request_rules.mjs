@@ -1115,6 +1115,143 @@ if (!emulatorLive) {
     }, "worker-1");
     assert.equal(msgAfterUnfreeze.status, 200);
   });
+
+  // -------------------------------------------------------------
+  // 7. Admin Panel Phase 3 Rules Verification
+  // -------------------------------------------------------------
+  await runAsyncTest("7a. Phase 3: /adminWorkerNotes strictly admin-only (guest, customer, and own worker DENIED 403; admin ALLOWED 200)", async () => {
+    await seedAdminUser("admin-1");
+    const adminCreate = await createDocAsUser("adminWorkerNotes", "worker-1", {
+      note: "Verified phone on call",
+      strikes: 1,
+      lastReason: "Late arrival warning",
+      updatedAt: "2026-12-20T10:00:00.000Z",
+      updatedBy: "admin-1"
+    }, "admin-1");
+    assert.equal(adminCreate.status, 200);
+
+    const adminRead = await getDocAsUser("adminWorkerNotes", "worker-1", "admin-1");
+    assert.equal(adminRead.status, 200);
+
+    const guestRead = await getDocAsUser("adminWorkerNotes", "worker-1", null);
+    assert.equal(guestRead.status, 403);
+
+    const custRead = await getDocAsUser("adminWorkerNotes", "worker-1", "cust-1");
+    assert.equal(custRead.status, 403);
+
+    const ownWorkerRead = await getDocAsUser("adminWorkerNotes", "worker-1", "worker-1");
+    assert.equal(ownWorkerRead.status, 403);
+
+    const ownWorkerWrite = await updateDocAsUser("adminWorkerNotes", "worker-1", {
+      strikes: 0,
+      note: "Cleared myself"
+    }, ["strikes", "note"], "worker-1");
+    assert.equal(ownWorkerWrite.status, 403);
+
+    const custWrite = await createDocAsUser("adminWorkerNotes", "worker-2", {
+      note: "Spoof",
+      strikes: 3
+    }, "cust-1");
+    assert.equal(custWrite.status, 403);
+  });
+
+  await runAsyncTest("7b. Phase 3: /adminWorkerNotes rejects invalid strikes (-1, 4, string) and extra fields even for admin (403)", async () => {
+    await seedAdminUser("admin-1");
+    const negStrike = await createDocAsUser("adminWorkerNotes", "worker-neg", {
+      note: "test",
+      strikes: -1,
+      lastReason: "neg"
+    }, "admin-1");
+    assert.equal(negStrike.status, 403);
+
+    const highStrike = await createDocAsUser("adminWorkerNotes", "worker-high", {
+      note: "test",
+      strikes: 4,
+      lastReason: "too high"
+    }, "admin-1");
+    assert.equal(highStrike.status, 403);
+
+    const strStrike = await createDocAsUser("adminWorkerNotes", "worker-str", {
+      note: "test",
+      strikes: "2",
+      lastReason: "wrong type"
+    }, "admin-1");
+    assert.equal(strStrike.status, 403);
+
+    const extraField = await createDocAsUser("adminWorkerNotes", "worker-extra", {
+      note: "test",
+      strikes: 1,
+      lastReason: "ok",
+      sneaky: true
+    }, "admin-1");
+    assert.equal(extraField.status, 403);
+
+    const maxValid = await createDocAsUser("adminWorkerNotes", "worker-max", {
+      note: "Final warning",
+      strikes: 3,
+      lastReason: "3rd complaint",
+      updatedAt: "2026-12-20T10:05:00.000Z",
+      updatedBy: "admin-1"
+    }, "admin-1");
+    assert.equal(maxValid.status, 200);
+  });
+
+  await runAsyncTest("7c. Phase 3: admin reassigns /requests/{id} and scrubs contact sharing (200); non-admin reassign DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+    await seedDocument("requests", "req-reassign-1", {
+      ...baseRequest,
+      id: "req-reassign-1",
+      status: "Accepted",
+      workerContactShared: true,
+      workerSharedPhone: "+919876543210",
+      contactSharedAt: "2026-12-20T09:00:00.000Z"
+    });
+
+    const custReassign = await updateDocAsUser("requests", "req-reassign-1", {
+      workerUid: "worker-2",
+      workerId: "worker-2",
+      workerName: "Other Worker"
+    }, ["workerUid", "workerId", "workerName"], "cust-1");
+    assert.equal(custReassign.status, 403);
+
+    const workerReassign = await updateDocAsUser("requests", "req-reassign-1", {
+      workerUid: "worker-2",
+      workerId: "worker-2",
+      workerName: "Other Worker"
+    }, ["workerUid", "workerId", "workerName"], "worker-1");
+    assert.equal(workerReassign.status, 403);
+
+    const adminReassign = await updateDocAsUser("requests", "req-reassign-1", {
+      workerUid: "worker-2",
+      workerId: "worker-2",
+      workerName: "Worker Two",
+      status: "Pending",
+      workerContactShared: false,
+      workerSharedPhone: null,
+      contactSharedAt: null,
+      adminNotes: "Reassigned after timeout",
+      updatedAt: "2026-12-20T10:10:00.000Z",
+      lastModeratedBy: "admin-1"
+    }, ["workerUid", "workerId", "workerName", "status", "workerContactShared", "workerSharedPhone", "contactSharedAt", "adminNotes", "updatedAt", "lastModeratedBy"], "admin-1");
+    assert.equal(adminReassign.status, 200);
+  });
+
+  await runAsyncTest("7d. Phase 3: admin saves featuredWorkerIds & min/max rate limits on /platformConfig/public (200); non-admin DENIED (403)", async () => {
+    await seedAdminUser("admin-1");
+    const nonAdminCfg = await updateDocAsUser("platformConfig", "public", {
+      featuredWorkerIds: ["worker-1"],
+      minStartingRate: 100,
+      maxStartingRate: 10000
+    }, ["featuredWorkerIds", "minStartingRate", "maxStartingRate"], "worker-1");
+    assert.equal(nonAdminCfg.status, 403);
+
+    const adminCfg = await updateDocAsUser("platformConfig", "public", {
+      featuredWorkerIds: ["worker-1", "worker-2"],
+      minStartingRate: 50,
+      maxStartingRate: 15000
+    }, ["featuredWorkerIds", "minStartingRate", "maxStartingRate"], "admin-1");
+    assert.equal(adminCfg.status, 200);
+  });
 }
 
 console.log("\n==================================================");

@@ -96,6 +96,16 @@ function buildWorkerCard(worker) {
 
   const badgeGroup = document.createElement("div");
   badgeGroup.className = "worker-card-badges";
+  const featuredIds = Array.isArray(getCachedPlatformConfig()?.featuredWorkerIds)
+    ? getCachedPlatformConfig().featuredWorkerIds
+    : [];
+  const workerKey = String(worker.workerUid || worker.uid || worker.id || "");
+  if (workerKey && featuredIds.includes(workerKey)) {
+    const featuredBadge = document.createElement("span");
+    featuredBadge.className = "worker-featured-badge";
+    setTextContent(featuredBadge, "Featured");
+    badgeGroup.append(featuredBadge);
+  }
   badgeGroup.append(badgeEl);
   if (!hasGenuineRating) {
     const newBadge = document.createElement("span");
@@ -308,6 +318,16 @@ export function initializeSearch({ showToast } = {}) {
         return terms.every((term) => searchableText.includes(term));
       })
       .sort((first, second) => {
+        const featuredIds = Array.isArray(getCachedPlatformConfig()?.featuredWorkerIds)
+          ? getCachedPlatformConfig().featuredWorkerIds
+          : [];
+        const firstIdx = featuredIds.indexOf(String(first.workerUid || first.uid || first.id || ""));
+        const secondIdx = featuredIds.indexOf(String(second.workerUid || second.uid || second.id || ""));
+        const firstPinned = firstIdx !== -1;
+        const secondPinned = secondIdx !== -1;
+        if (firstPinned !== secondPinned) return firstPinned ? -1 : 1;
+        if (firstPinned && secondPinned && firstIdx !== secondIdx) return firstIdx - secondIdx;
+
         const availabilityDifference =
           Number(second.availability === "Available") - Number(first.availability === "Available");
         if (availabilityDifference) return availabilityDifference;
