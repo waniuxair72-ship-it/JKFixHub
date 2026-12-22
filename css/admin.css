@@ -3598,3 +3598,280 @@
     font-size: 1.65rem;
   }
 }
+
+/* ============================================================================
+   Admin Reviews Command View ("Review Receipts" — Calm Emerald-Teal / Graphite)
+   ============================================================================ */
+.admin-home-kpi.is-clickable {
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.admin-home-kpi.is-clickable:hover {
+  border-color: var(--admin-accent-emerald);
+  transform: translateY(-1px);
+}
+
+.rv-admin-insights {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.85fr) minmax(240px, 1.4fr) minmax(200px, 1fr);
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.rv-insight-card {
+  border-radius: 14px;
+  border: 1px solid var(--admin-border-subtle);
+  background: var(--admin-bg-surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rv-insight-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--admin-ink-secondary);
+}
+
+.rv-insight-big {
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--admin-ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-insight-sub {
+  font-size: 0.8rem;
+  color: var(--admin-ink-secondary);
+}
+
+.rv-dist-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 4px;
+  border: none;
+  background: transparent;
+  color: var(--admin-ink-primary);
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+.rv-dist-row:hover,
+.rv-dist-row.is-active {
+  background: var(--admin-accent-emerald-soft);
+}
+
+.rv-dist-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--admin-border-subtle);
+  overflow: hidden;
+}
+
+.rv-dist-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--admin-accent-emerald);
+}
+
+.rv-dist-fill.is-low {
+  background: var(--admin-status-alert);
+}
+
+.rv-pct-0 { width: 0%; }
+.rv-pct-5 { width: 5%; }
+.rv-pct-10 { width: 10%; }
+.rv-pct-15 { width: 15%; }
+.rv-pct-20 { width: 20%; }
+.rv-pct-25 { width: 25%; }
+.rv-pct-30 { width: 30%; }
+.rv-pct-35 { width: 35%; }
+.rv-pct-40 { width: 40%; }
+.rv-pct-45 { width: 45%; }
+.rv-pct-50 { width: 50%; }
+.rv-pct-55 { width: 55%; }
+.rv-pct-60 { width: 60%; }
+.rv-pct-65 { width: 65%; }
+.rv-pct-70 { width: 70%; }
+.rv-pct-75 { width: 75%; }
+.rv-pct-80 { width: 80%; }
+.rv-pct-85 { width: 85%; }
+.rv-pct-90 { width: 90%; }
+.rv-pct-95 { width: 95%; }
+.rv-pct-100 { width: 100%; }
+
+.rv-chip-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 2px;
+}
+
+.rv-chip-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.rv-filter-chip {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid var(--admin-border-medium);
+  background: var(--admin-bg-surface);
+  color: var(--admin-ink-primary);
+  cursor: pointer;
+}
+
+.rv-filter-chip.is-active {
+  background: var(--admin-accent-emerald);
+  border-color: var(--admin-accent-emerald);
+  color: var(--admin-ink-inverse);
+}
+
+.rv-filter-chip.is-alert {
+  border-color: var(--admin-status-alert-border);
+  background: var(--admin-status-alert-bg);
+  color: var(--admin-status-alert);
+}
+
+.rv-receipt-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.rv-receipt-card {
+  border-radius: 14px;
+  border: 1px solid var(--admin-border-subtle);
+  background: var(--admin-bg-surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rv-receipt-card.is-low-rating {
+  border-left: 3px solid var(--admin-status-alert);
+}
+
+.rv-who-whom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+
+.rv-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--admin-accent-emerald);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rv-arrow {
+  color: var(--admin-ink-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.rv-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--admin-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-stars-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rv-star-meter {
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  color: var(--admin-status-warn);
+}
+
+.rv-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rv-receipt-tag {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--admin-accent-emerald-soft);
+  color: var(--admin-accent-emerald);
+}
+
+.rv-receipt-comment {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--admin-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.rv-receipt-reply {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border-left: 2px solid var(--admin-accent-emerald);
+  background: var(--admin-bg-surface-raised);
+  font-size: 0.8rem;
+  color: var(--admin-ink-secondary);
+}
+
+.rv-receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--admin-border-subtle);
+}
+
+@media (max-width: 960px) {
+  .rv-admin-insights {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .rv-receipt-list {
+    grid-template-columns: 1fr;
+  }
+}

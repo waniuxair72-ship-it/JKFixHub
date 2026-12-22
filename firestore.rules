@@ -296,8 +296,8 @@ service cloud.firestore {
         (!('editHistory' in request.resource.data) || (request.resource.data.editHistory is list && request.resource.data.editHistory.size() == 0)) &&
         (!('createdAtMs' in request.resource.data) || (
           request.resource.data.createdAtMs is int &&
-          request.resource.data.createdAtMs <= request.time.toMillis() + 60000 &&
-          request.resource.data.createdAtMs >= request.time.toMillis() - 60000
+          request.resource.data.createdAtMs <= request.time.toMillis() + 600000 &&
+          request.resource.data.createdAtMs >= request.time.toMillis() - 600000
         )) &&
         request.resource.data.status == "published" &&
         (!('workerReply' in request.resource.data) || request.resource.data.workerReply == null);
@@ -332,8 +332,8 @@ service cloud.firestore {
         (!('editHistory' in request.resource.data) || (request.resource.data.editHistory is list && request.resource.data.editHistory.size() == 0)) &&
         (!('createdAtMs' in request.resource.data) || (
           request.resource.data.createdAtMs is int &&
-          request.resource.data.createdAtMs <= request.time.toMillis() + 60000 &&
-          request.resource.data.createdAtMs >= request.time.toMillis() - 60000
+          request.resource.data.createdAtMs <= request.time.toMillis() + 600000 &&
+          request.resource.data.createdAtMs >= request.time.toMillis() - 600000
         )) &&
         request.resource.data.status == "published" &&
         (!('workerReply' in request.resource.data) || request.resource.data.workerReply == null);

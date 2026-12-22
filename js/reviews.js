@@ -46,6 +46,8 @@ import {
   validateReview,
   validateText,
   REVIEW_RATING_LABELS,
+  REVIEW_POSITIVE_TAGS,
+  REVIEW_CRITICAL_TAGS,
   REVIEW_EDIT_WINDOW_MS,
   sanitizeReviewTags
 } from "./security.js";
@@ -184,9 +186,116 @@ function formatReviewDate(raw) {
   }
 }
 
+function renderQuickTagButtonsForRating(ratingVal, preserveTags = []) {
+  const group = document.getElementById("reviewTagsGroup");
+  if (!group) return;
+  const isCritical = Number(ratingVal) >= 1 && Number(ratingVal) <= 2;
+  const baseTags = isCritical ? REVIEW_CRITICAL_TAGS : REVIEW_POSITIVE_TAGS;
+  const keepSet = new Set(sanitizeReviewTags(preserveTags));
+  const chips = baseTags.map((tagName) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const active = keepSet.has(tagName);
+    btn.className = `review-tag-chip${isCritical ? " is-critical-chip" : ""}${active ? " is-selected" : ""}`;
+    btn.dataset.reviewTag = tagName;
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    setTextContent(btn, tagName);
+    return btn;
+  });
+  group.replaceChildren(...chips);
+}
+
+function getReviewInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "JK";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function isKashmirWinterSeason(date = new Date()) {
+  const m = date.getMonth(); // 0=Jan, 1=Feb, 11=Dec (Chillai Kalan & Chillai Khurd)
+  return m === 11 || m === 0 || m === 1;
+}
+
+let activeWinterOverlay = null;
+let winterDismissTimer = null;
+
+function dismissChillaiKalanOverlay() {
+  if (winterDismissTimer) {
+    clearTimeout(winterDismissTimer);
+    winterDismissTimer = null;
+  }
+  if (activeWinterOverlay) {
+    activeWinterOverlay.remove();
+    activeWinterOverlay = null;
+  }
+}
+
+export function triggerChillaiKalanCelebration({ rating = 5, isEdit = false } = {}) {
+  if (typeof document === "undefined") return;
+  dismissChillaiKalanOverlay();
+  const winterMode = isKashmirWinterSeason();
+  const reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  const overlay = document.createElement("div");
+  overlay.id = "chillaiKalanOverlay";
+  overlay.className = `ck-winter-overlay${winterMode ? " is-winter" : " is-warm"}${reduced ? " is-reduced" : ""}`;
+  overlay.setAttribute("role", "status");
+  overlay.setAttribute("aria-live", "polite");
+
+  if (winterMode && !reduced) {
+    const field = document.createElement("div");
+    field.className = "ck-snow-field";
+    field.setAttribute("aria-hidden", "true");
+    for (let i = 1; i <= 20; i++) {
+      const flake = document.createElement("span");
+      flake.className = `ck-snow-flake ck-snow-${i}`;
+      flake.textContent = i % 5 === 0 ? "✦" : "❄";
+      field.appendChild(flake);
+    }
+    overlay.appendChild(field);
+  }
+
+  const card = document.createElement("div");
+  card.className = "ck-winter-card";
+
+  const glow = document.createElement("div");
+  glow.className = "ck-kangri-glow";
+  glow.setAttribute("aria-hidden", "true");
+
+  const crest = document.createElement("div");
+  crest.className = "ck-star-crest";
+  crest.setAttribute("aria-hidden", "true");
+  crest.textContent = "★";
+
+  const heading = document.createElement("strong");
+  heading.className = "ck-title";
+  setTextContent(heading, isEdit ? "Review update ho gaya!" : "Shukriya! Review mil gaya");
+
+  const sub = document.createElement("p");
+  sub.className = "ck-subtitle";
+  setTextContent(
+    sub,
+    winterMode
+      ? "Chillai Kalan ki sardi mein aapka feedback garam-joshi lata hai."
+      : "Aapka honest feedback Shopian ke genuine workers ko madad karta hai."
+  );
+
+  const pill = document.createElement("span");
+  pill.className = "ck-rating-pill";
+  setTextContent(pill, `${rating}★ · Saved`);
+
+  card.append(glow, crest, heading, sub, pill);
+  overlay.appendChild(card);
+  overlay.addEventListener("click", dismissChillaiKalanOverlay);
+  document.body.appendChild(overlay);
+  activeWinterOverlay = overlay;
+  winterDismissTimer = setTimeout(dismissChillaiKalanOverlay, 2800);
+}
+
 function updateStarSelectionUI(selectedValue) {
   const ratingVal = Math.max(1, Math.min(5, Number(selectedValue) || 5));
-  const labelText = REVIEW_RATING_LABELS[ratingVal] || "Excellent";
+  const labelText = REVIEW_RATING_LABELS[ratingVal] || "Zabardast!";
   const labelEl = document.getElementById("reviewRatingLabel");
   if (labelEl) {
     setTextContent(labelEl, `${ratingVal} / 5 · ${labelText}`);
@@ -197,6 +306,12 @@ function updateStarSelectionUI(selectedValue) {
     lbl.classList.toggle("is-filled", v <= ratingVal);
     lbl.classList.toggle("is-current", v === ratingVal);
   });
+  const group = document.getElementById("reviewTagsGroup");
+  const curIsCritical = Boolean(group?.querySelector(".is-critical-chip"));
+  const nextIsCritical = ratingVal <= 2;
+  if (group && curIsCritical !== nextIsCritical) {
+    renderQuickTagButtonsForRating(ratingVal, getSelectedExperienceTags());
+  }
 }
 
 function getSelectedExperienceTags() {
@@ -334,9 +449,11 @@ export async function openLeaveReviewModal(requestId) {
   setTextContent(document.getElementById("reviewModalTag"), "Verified Work Review");
   setTextContent(document.getElementById("reviewModalTitle"), "Leave a verified review.");
   setTextContent(document.getElementById("reviewModalSubtitle"), "Share honest feedback on your completed service request.");
+  setTextContent(document.getElementById("reviewTargetAvatar"), getReviewInitials(request.workerName));
   setTextContent(document.getElementById("reviewTargetWorker"), request.workerName);
   setTextContent(document.getElementById("reviewTargetService"), request.service);
   setTextContent(document.getElementById("reviewTargetDistrict"), request.district);
+  renderQuickTagButtonsForRating(5, []);
   setTextContent(document.getElementById("reviewSubmitButton"), "Submit Verified Review");
   const editNotice = document.getElementById("reviewEditNotice");
   if (editNotice) editNotice.hidden = true;
@@ -426,9 +543,11 @@ export async function openUnverifiedReviewModal(workerOrId) {
     document.getElementById("reviewModalSubtitle"),
     "This feedback is not linked to a completed JKFixHub request and will be clearly labeled as Unverified Experience."
   );
+  setTextContent(document.getElementById("reviewTargetAvatar"), getReviewInitials(activeUnverifiedWorker.workerName));
   setTextContent(document.getElementById("reviewTargetWorker"), activeUnverifiedWorker.workerName);
   setTextContent(document.getElementById("reviewTargetService"), activeUnverifiedWorker.service);
   setTextContent(document.getElementById("reviewTargetDistrict"), activeUnverifiedWorker.district);
+  renderQuickTagButtonsForRating(5, []);
   setTextContent(document.getElementById("reviewSubmitButton"), "Publish General Feedback");
 
   const editNotice = document.getElementById("reviewEditNotice");
@@ -567,7 +686,9 @@ export async function openEditReviewModal(reviewIdOrRequestId) {
   );
   setTextContent(document.getElementById("reviewModalTitle"), "Edit your review.");
   setTextContent(document.getElementById("reviewModalSubtitle"), "Previous versions are preserved in the audit trail.");
+  setTextContent(document.getElementById("reviewTargetAvatar"), getReviewInitials(review.workerName || "Service Professional"));
   setTextContent(document.getElementById("reviewTargetWorker"), review.workerName || "Service Professional");
+  renderQuickTagButtonsForRating(review.rating || 5, review.tags || []);
   setTextContent(
     document.getElementById("reviewTargetService"),
     review.service || (isVerifiedWork ? "Completed Service" : "General Feedback")
@@ -1159,18 +1280,29 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
 
 async function handleReviewFormSubmit(event) {
   event.preventDefault();
-  if (isSubmittingReview || (!activeReviewRequestId && !activeEditReviewId && !activeUnverifiedWorker)) return;
+  if (isSubmittingReview) return;
+  if (!activeReviewRequestId && !activeEditReviewId && !activeUnverifiedWorker) {
+    setReviewError("Booking details nahi mile. Please close karke dubara kholo.");
+    return;
+  }
 
   const ratingInput = document.querySelector('input[name="reviewRating"]:checked');
   const textInput = document.getElementById("reviewTextInput");
-  if (!ratingInput || !textInput) return;
+  if (!ratingInput) {
+    setReviewError("Pehle 1 se 5 star chuno.");
+    return;
+  }
+  if (!textInput) {
+    setReviewError("Review form load nahi hua. Please page refresh karo.");
+    return;
+  }
 
   const rating = Number(ratingInput.value);
   const text = textInput.value.trim();
   const tags = getSelectedExperienceTags();
 
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    setReviewError(getSafeErrorMessage("invalidRating"));
+    setReviewError("Pehle 1 se 5 star chuno.");
     return;
   }
 
@@ -1195,6 +1327,9 @@ async function handleReviewFormSubmit(event) {
     return;
   }
 
+  const isEditing = Boolean(activeEditReviewId);
+  const submittedMode = activeReviewMode;
+
   if (!isEditing && getCachedPlatformConfig()?.reviewsEnabled === false) {
     setReviewError("Customer reviews are temporarily paused by platform administration.");
     return;
@@ -1202,14 +1337,12 @@ async function handleReviewFormSubmit(event) {
 
   const submitBtn = document.getElementById("reviewSubmitButton") || event.target?.querySelector('button[type="submit"]');
   const originalBtnText = submitBtn ? submitBtn.textContent : "Submit Review";
-  const isEditing = Boolean(activeEditReviewId);
-  const submittedMode = activeReviewMode;
 
   isSubmittingReview = true;
   setReviewError("");
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.textContent = isEditing ? "Saving Changes..." : "Submitting Review...";
+    submitBtn.textContent = isEditing ? "Saving..." : "Submitting...";
   }
 
   const finishedRequestId = activeReviewRequestId;
@@ -1356,6 +1489,7 @@ async function handleReviewFormSubmit(event) {
     activeUnverifiedWorker = null;
     activeEditReviewId = null;
     toggleReviewModalMode(true, { isEdit: isEditing, rating, reviewType: submittedMode });
+    triggerChillaiKalanCelebration({ rating, isEdit: isEditing });
   } catch (err) {
     setReviewError(err?.message || getSafeErrorMessage("invalidRequest"));
   } finally {
@@ -1463,6 +1597,10 @@ export function initializeReviews() {
   if (reviewTextInput) reviewTextInput.addEventListener("input", updateReviewCharCount);
   if (workerReplyInput) workerReplyInput.addEventListener("input", updateReplyCharCount);
 
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && activeWinterOverlay) dismissChillaiKalanOverlay();
+  });
+
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -1470,6 +1608,14 @@ export function initializeReviews() {
     const tagBtn = target.closest("[data-review-tag]");
     if (tagBtn) {
       const pressed = tagBtn.getAttribute("aria-pressed") === "true";
+      if (!pressed) {
+        const curCount = document.querySelectorAll('#reviewTagsGroup [data-review-tag][aria-pressed="true"]').length;
+        if (curCount >= 4) {
+          setReviewError("Max 4 quick tags select kar sakte ho.");
+          return;
+        }
+      }
+      setReviewError("");
       tagBtn.setAttribute("aria-pressed", pressed ? "false" : "true");
       tagBtn.classList.toggle("is-selected", !pressed);
       return;

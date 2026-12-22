@@ -157,20 +157,47 @@ export function validateDescription(value) {
 }
 
 export const REVIEW_EXPERIENCE_TAGS = Object.freeze([
+  // Legacy English tags (kept 100% backward-compatible with existing reviews & tests)
   "Punctual",
   "Professional",
   "Good communication",
   "Quality work",
   "Fair pricing",
-  "Friendly behaviour"
+  "Friendly behaviour",
+  // Friendly positive quick tags
+  "Time par aaya",
+  "Saaf kaam",
+  "Fair rate",
+  "Polite behavior",
+  "Quick fix",
+  // Helpful 1–2★ quick tags
+  "Late aaya",
+  "Price issue",
+  "Kaam adhura",
+  "Behavior issue"
+]);
+
+export const REVIEW_POSITIVE_TAGS = Object.freeze([
+  "Time par aaya",
+  "Saaf kaam",
+  "Fair rate",
+  "Polite behavior",
+  "Quick fix"
+]);
+
+export const REVIEW_CRITICAL_TAGS = Object.freeze([
+  "Late aaya",
+  "Price issue",
+  "Kaam adhura",
+  "Behavior issue"
 ]);
 
 export const REVIEW_RATING_LABELS = Object.freeze({
-  1: "Poor",
-  2: "Fair",
-  3: "Good",
-  4: "Very Good",
-  5: "Excellent"
+  1: "Kharab",
+  2: "Theek-thaak",
+  3: "Sahi",
+  4: "Bahut Achha",
+  5: "Zabardast!"
 });
 
 export const REVIEW_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
