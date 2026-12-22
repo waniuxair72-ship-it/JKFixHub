@@ -755,68 +755,95 @@
             </div>
             <h2 class="section-title">Find a Verified Specialist</h2>
             <div class="search-panel reveal">
-              <form class="search-form" id="searchForm">
-                <div class="field">
-                  <label for="serviceFilter">Service</label>
-                  <select id="serviceFilter">
-                    <option value="">All services</option>
-                    <option value="Electrician">Electrician</option>
-                    <option value="Plumbing">Plumbing</option>
-                    <option value="Carpentry">Carpentry</option>
-                    <option value="Appliance repair">Appliance repair</option>
-                    <option value="Washing Machine Repair">Washing Machine Repair</option>
-                    <option value="Refrigerator Repair">Refrigerator Repair</option>
-                    <option value="Heater Repair">Heater Repair</option>
-                    <option value="TV / Electronics Repair">TV / Electronics Repair</option>
-                  </select>
+              <form class="search-form p6-search-form" id="searchForm" role="search">
+                <div class="p6-search-bar-row">
+                  <div class="p6-keyword-wrap">
+                    <label for="keyword" class="sr-only">Describe your problem or worker name</label>
+                    <input id="keyword" type="search" placeholder="Kya kaam hai? e.g. geyser, nal leak, electrician..." aria-describedby="smartMatchBar" />
+                    <button type="button" class="p6-keyword-clear" id="keywordClearBtn" aria-label="Clear search text" hidden>×</button>
+                    <span class="p6-kbd-hint p6-kbd-inline" aria-hidden="true">/</span>
+                  </div>
+                  <button class="button primary p6-search-submit" type="submit" id="searchSubmitButton">Search</button>
                 </div>
-                <div class="field">
-                  <label for="districtFilter">District</label>
-                  <select id="districtFilter">
-                    <option value="">All districts</option>
-                    <option value="Shopian">Shopian</option>
-                    <option value="Anantnag">Anantnag</option>
-                    <option value="Bandipora">Bandipora</option>
-                    <option value="Baramulla">Baramulla</option>
-                    <option value="Budgam">Budgam</option>
-                    <option value="Doda">Doda</option>
-                    <option value="Ganderbal">Ganderbal</option>
-                    <option value="Jammu">Jammu</option>
-                    <option value="Kathua">Kathua</option>
-                    <option value="Kishtwar">Kishtwar</option>
-                    <option value="Kulgam">Kulgam</option>
-                    <option value="Kupwara">Kupwara</option>
-                    <option value="Poonch">Poonch</option>
-                    <option value="Pulwama">Pulwama</option>
-                    <option value="Rajouri">Rajouri</option>
-                    <option value="Ramban">Ramban</option>
-                    <option value="Reasi">Reasi</option>
-                    <option value="Samba">Samba</option>
-                    <option value="Srinagar">Srinagar</option>
-                    <option value="Udhampur">Udhampur</option>
-                  </select>
+                <div class="p6-filter-row">
+                  <div class="field p6-filter-field">
+                    <label for="serviceFilter" class="sr-only">Trade</label>
+                    <select id="serviceFilter" aria-label="Filter by trade">
+                      <option value="">All Trades</option>
+                      <option value="Electrician">Electrician</option>
+                      <option value="Plumbing">Plumbing</option>
+                      <option value="Carpentry">Carpentry</option>
+                      <option value="Appliance repair">Appliance repair</option>
+                      <option value="Washing Machine Repair">Washing Machine Repair</option>
+                      <option value="Refrigerator Repair">Refrigerator Repair</option>
+                      <option value="Heater Repair">Heater Repair</option>
+                      <option value="TV / Electronics Repair">TV / Electronics Repair</option>
+                    </select>
+                  </div>
+                  <div class="field p6-filter-field">
+                    <label for="districtFilter" class="sr-only">District</label>
+                    <select id="districtFilter" aria-label="Filter by district">
+                      <option value="">All Districts</option>
+                      <option value="Shopian">Shopian</option>
+                      <option value="Anantnag">Anantnag</option>
+                      <option value="Bandipora">Bandipora</option>
+                      <option value="Baramulla">Baramulla</option>
+                      <option value="Budgam">Budgam</option>
+                      <option value="Doda">Doda</option>
+                      <option value="Ganderbal">Ganderbal</option>
+                      <option value="Jammu">Jammu</option>
+                      <option value="Kathua">Kathua</option>
+                      <option value="Kishtwar">Kishtwar</option>
+                      <option value="Kulgam">Kulgam</option>
+                      <option value="Kupwara">Kupwara</option>
+                      <option value="Poonch">Poonch</option>
+                      <option value="Pulwama">Pulwama</option>
+                      <option value="Rajouri">Rajouri</option>
+                      <option value="Ramban">Ramban</option>
+                      <option value="Reasi">Reasi</option>
+                      <option value="Samba">Samba</option>
+                      <option value="Srinagar">Srinagar</option>
+                      <option value="Udhampur">Udhampur</option>
+                    </select>
+                  </div>
+                  <button type="button" class="button subtle p6-filters-toggle" id="searchFiltersToggle" aria-expanded="false" aria-controls="searchFiltersDrawer">
+                    <span>Filters</span>
+                    <span class="p6-filters-badge" id="searchFiltersCount" hidden>0</span>
+                  </button>
                 </div>
-                <div class="field">
-                  <label for="keyword">Keyword <span class="p6-kbd-hint" aria-hidden="true">/</span></label>
-                  <input id="keyword" type="search" placeholder="Describe problem (e.g. geyser garam nahi) or worker name" />
+                <div class="p6-filters-drawer" id="searchFiltersDrawer" role="region" aria-label="More search filters" hidden>
+                  <div class="p6-filters-drawer-grid">
+                    <div class="p6-drawer-item" id="searchUrgentRow">
+                      <button type="button" class="button subtle search-urgent-toggle" id="searchUrgentToggle" aria-pressed="false">Aaj Chahiye (Urgent)</button>
+                    </div>
+                    <div class="field p6-drawer-sort">
+                      <label for="searchSortSelect">Sort</label>
+                      <select id="searchSortSelect">
+                        <option value="best">Best Match</option>
+                        <option value="top_rated">Top Rated</option>
+                        <option value="lowest_rate">Lowest Rate</option>
+                      </select>
+                    </div>
+                    <div class="p6-drawer-links">
+                      <button type="button" class="button subtle fx-rate-guide-trigger" id="openFairRateGuideBtn">Rate Guide (₹)</button>
+                      <button type="button" class="p6-reset-link" data-clear-filters>Reset All</button>
+                    </div>
+                  </div>
                 </div>
-                <button class="button primary" type="submit" id="searchSubmitButton">🔍 Find Help</button>
               </form>
               <div class="p6-smart-match-bar" id="smartMatchBar" role="status" aria-live="polite" hidden></div>
-              <div class="search-quick-chips" id="searchQuickChips" role="group" aria-label="Quick services" hidden></div>
-              <div class="search-urgent-row" id="searchUrgentRow"><button type="button" class="button subtle search-urgent-toggle" id="searchUrgentToggle" aria-pressed="false">⚡ Aaj Chahiye / Urgent</button><button type="button" class="button subtle fx-rate-guide-trigger" id="openFairRateGuideBtn">₹ Rate Guide</button></div>
-              <div class="fx-live-pulse-chip" id="liveDirectoryPulse" hidden><span class="fx-pulse-dot" aria-hidden="true"></span><span id="liveDirectoryPulseText">Live directory</span></div>
               <div class="fx-recent-row" id="recentSearchesRow" hidden></div>
+              <div class="search-quick-chips" id="searchQuickChips" role="group" aria-label="Quick services" hidden></div>
               <div class="partner-sponsor-strip" id="partnerSponsorStrip" role="region" aria-label="Local partner" hidden></div>
-              <div class="search-feedback-row">
-                <div class="search-feedback" id="searchFeedback" aria-live="polite">Select a service to view verified specialists</div>
-                <button class="button subtle" type="button" data-clear-filters>Clear Filters</button>
+              <div class="p6-result-bar">
+                <span class="fx-pulse-dot" id="livePulseDot" aria-hidden="true" hidden></span>
+                <div class="search-feedback" id="searchFeedback" aria-live="polite">Search or pick a trade to view helpers near you</div>
               </div>
               <div id="results" class="results-grid">
                 <div class="search-prompt-state" role="status">
                   <div class="search-prompt-icon" aria-hidden="true">🔍</div>
-                  <h3>Select a service to find verified specialists</h3>
-                  <p>Choose a repair service from the dropdown above to view local professionals available in your district.</p>
+                  <h3>Find a helper in Shopian &amp; J&amp;K</h3>
+                  <p>Type your problem above or pick a trade and area to see verified local specialists.</p>
                 </div>
               </div>
             </div>

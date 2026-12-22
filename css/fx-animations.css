@@ -166,7 +166,7 @@
 
 .fx-chip-btn.is-rebook {
   border-color: rgba(217, 56, 30, 0.42);
-  color: #D9381E;
+  color: #B82D16;
 }
 
 [data-theme="dark"] .fx-chip-btn.is-rebook {
@@ -212,7 +212,7 @@
   font-size: 1.75rem;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: #D9381E;
+  color: #B82D16;
 }
 
 [data-theme="dark"] .fx-rate-range-num {

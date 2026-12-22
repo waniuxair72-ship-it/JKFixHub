@@ -136,28 +136,27 @@ function buildWorkerCard(worker) {
     badgeGroup.append(attachTrustTrigger(spBadge, "sponsored"));
   }
   const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
-  if (workerKey && featuredIds.includes(workerKey)) {
+  const isFeatured = Boolean(workerKey && featuredIds.includes(workerKey));
+  const isVerified = isWorkerOfficiallyVerified(worker);
+  if (isFeatured) {
     card.classList.add("fx-has-sheen");
+  }
+  // Calm worker cards: cap top pills to Sponsored (if paid) + 1 highest trust pill.
+  // Secondary badges remain accessible inside Worker Profile & Trust Popover.
+  if (isFeatured) {
     const featuredBadge = document.createElement("span");
     featuredBadge.className = "worker-featured-badge";
-    setTextContent(featuredBadge, "Featured");
+    setTextContent(featuredBadge, "Top Trusted");
     badgeGroup.append(attachTrustTrigger(featuredBadge, "featured"));
-  }
-  if (isWorkerOfficiallyVerified(worker)) {
+  } else if (isVerified) {
     badgeGroup.append(attachTrustTrigger(badgeEl, "verified"));
-  } else {
-    badgeGroup.append(badgeEl);
-  }
-  if (hasGenuineRating && parsedRating >= 4.7) {
+  } else if (hasGenuineRating && parsedRating >= 4.7) {
     const topBadge = document.createElement("span");
     topBadge.className = "worker-top-rated-badge";
     setTextContent(topBadge, "Top Rated");
     badgeGroup.append(attachTrustTrigger(topBadge, "top_rated"));
-  } else if (!hasGenuineRating) {
-    const newBadge = document.createElement("span");
-    newBadge.className = "worker-new-badge";
-    setTextContent(newBadge, "New Worker");
-    badgeGroup.append(newBadge);
+  } else {
+    badgeGroup.append(badgeEl);
   }
 
   identity.append(name, service, badgeGroup);
@@ -265,9 +264,7 @@ export function initializeSearch({ showToast } = {}) {
   }
 
   function renderPrompt() {
-    if (feedback) {
-      setTextContent(feedback, "Select a service to view verified specialists");
-    }
+    updateLivePulse();
     const promptState = document.createElement("div");
     promptState.className = "search-prompt-state";
     promptState.setAttribute("role", "status");
@@ -278,10 +275,10 @@ export function initializeSearch({ showToast } = {}) {
     setTextContent(icon, "🔍");
 
     const heading = document.createElement("h3");
-    setTextContent(heading, "Select a service to find verified specialists");
+    setTextContent(heading, "Find a helper in Shopian & J&K");
 
     const message = document.createElement("p");
-    setTextContent(message, "Choose a repair service from the dropdown above to view local professionals available in your district.");
+    setTextContent(message, "Type your problem above or pick a trade and area to see verified local specialists.");
 
     promptState.append(icon, heading, message);
     results.replaceChildren(promptState);
@@ -427,24 +424,19 @@ export function initializeSearch({ showToast } = {}) {
   }
 
   function updateLivePulse() {
-    const chip = document.getElementById("liveDirectoryPulse");
-    const textEl = document.getElementById("liveDirectoryPulseText");
-    if (!chip || !textEl) return;
+    const dot = document.getElementById("livePulseDot");
     const all = getWorkers().filter((w) => w.status !== "suspended" && w.status !== "rejected");
     const dist = districtFilter?.value || "";
     const scoped = dist ? all.filter((w) => w.district === dist) : all;
-    const tradeSet = new Set(scoped.map((w) => w.service).filter(Boolean));
-    if (all.length === 0) {
-      chip.hidden = true;
-      return;
+    if (dot) dot.hidden = all.length === 0;
+    if (feedback && !hasActiveSearch()) {
+      setTextContent(
+        feedback,
+        all.length > 0
+          ? `${scoped.length} worker${scoped.length === 1 ? "" : "s"} ${dist ? `in ${dist}` : "across J&K"} · search or pick a trade`
+          : "Search or pick a trade to view helpers near you"
+      );
     }
-    chip.hidden = false;
-    setTextContent(
-      textEl,
-      dist
-        ? `${scoped.length} active helper${scoped.length === 1 ? "" : "s"} in ${dist} · ${tradeSet.size} trade${tradeSet.size === 1 ? "" : "s"}`
-        : `${all.length} active helper${all.length === 1 ? "" : "s"} across J&K · ${tradeSet.size} trade${tradeSet.size === 1 ? "" : "s"}`
-    );
   }
 
   function saveRecentSearch() {
@@ -491,8 +483,9 @@ export function initializeSearch({ showToast } = {}) {
       });
       row.appendChild(rebookBtn);
     }
+    const maxRecent = lastBooked?.uid && lastBooked?.name ? 2 : 3;
     if (Array.isArray(recents)) {
-      recents.slice(0, 3).forEach((item) => {
+      recents.slice(0, maxRecent).forEach((item) => {
         const label = [item.svc, item.dist, item.kw].filter(Boolean).join(" · ");
         if (!label) return;
         const b = document.createElement("button");
@@ -503,6 +496,7 @@ export function initializeSearch({ showToast } = {}) {
           if (serviceFilter) serviceFilter.value = item.svc || "";
           if (districtFilter) { districtFilter.dataset.userTouched = "true"; districtFilter.value = item.dist || ""; }
           if (keywordInput) keywordInput.value = item.kw || "";
+          syncKeywordClearBtn();
           renderResults(getMatchingWorkers());
         });
         row.appendChild(b);
@@ -549,7 +543,11 @@ export function initializeSearch({ showToast } = {}) {
       refreshCompareUi();
       if (feedback) {
         const count = matchingWorkers.length;
-        setTextContent(feedback, `${count} verified professional${count === 1 ? "" : "s"} found`);
+        const dist = districtFilter?.value || "";
+        const svc = serviceFilter?.value || "";
+        const whereTxt = dist ? ` in ${dist}` : "";
+        const tradeTxt = svc ? ` · ${svc}` : "";
+        setTextContent(feedback, `${count} worker${count === 1 ? "" : "s"}${whereTxt}${tradeTxt}`);
       }
       return;
     }
@@ -587,10 +585,11 @@ export function initializeSearch({ showToast } = {}) {
         const allInDist = document.createElement("button");
         allInDist.className = "button primary";
         allInDist.type = "button";
-        setTextContent(allInDist, `All Trades in ${curDist}`);
+        setTextContent(allInDist, "Show All Trades");
         allInDist.addEventListener("click", () => {
           if (serviceFilter) serviceFilter.value = "";
           if (keywordInput) keywordInput.value = "";
+          syncKeywordClearBtn();
           renderResults(getMatchingWorkers());
         });
         rescue.appendChild(allInDist);
@@ -599,10 +598,11 @@ export function initializeSearch({ showToast } = {}) {
         const allDists = document.createElement("button");
         allDists.className = "button subtle";
         allDists.type = "button";
-        setTextContent(allDists, `Search ${curSvc} in All Districts`);
+        setTextContent(allDists, "All Districts");
         allDists.addEventListener("click", () => {
           if (districtFilter) { districtFilter.dataset.userTouched = "true"; districtFilter.value = ""; }
           if (keywordInput) keywordInput.value = "";
+          syncKeywordClearBtn();
           renderResults(getMatchingWorkers());
         });
         rescue.appendChild(allDists);
@@ -651,10 +651,32 @@ export function initializeSearch({ showToast } = {}) {
       return { ...w, _sponsoredSlot: sponsoredMap.get(key) || null };
     });
 
+    const sortMode = document.getElementById("searchSortSelect")?.value || "best";
+    const getNumericRate = (w) => {
+      if (w.startingRateType === "free_estimate") return 0;
+      if ((w.startingRateType === "visit_fee" || w.startingRateType === "starting_at") && Number(w.startingRateAmount) > 0) {
+        return Number(w.startingRateAmount);
+      }
+      return Number.POSITIVE_INFINITY;
+    };
+
     decorated.sort((first, second) => {
       const aSp = Boolean(first._sponsoredSlot);
       const bSp = Boolean(second._sponsoredSlot);
       if (aSp !== bSp) return aSp ? -1 : 1;
+
+      if (sortMode === "lowest_rate") {
+        const rateDiff = getNumericRate(first) - getNumericRate(second);
+        if (rateDiff) return rateDiff;
+      }
+
+      if (sortMode === "top_rated") {
+        const fc = typeof first.reviewCount === "number" ? first.reviewCount : 0;
+        const sc = typeof second.reviewCount === "number" ? second.reviewCount : 0;
+        const fr = (fc > 0 && Number(first.rating) >= 1 && Number(first.rating) <= 5) ? Number(first.rating) : 0;
+        const sr = (sc > 0 && Number(second.rating) >= 1 && Number(second.rating) <= 5) ? Number(second.rating) : 0;
+        if (sr - fr) return sr - fr;
+      }
 
       const firstIdx = featuredIds.indexOf(String(first.workerUid || first.uid || first.id || ""));
       const secondIdx = featuredIds.indexOf(String(second.workerUid || second.uid || second.id || ""));
@@ -758,9 +780,8 @@ export function initializeSearch({ showToast } = {}) {
     const strong = document.createElement("strong");
     setTextContent(strong, match.trade);
     text.append(
-      document.createTextNode("Looks like "),
       strong,
-      document.createTextNode(`${match.urgent ? " · Urgent detected" : ""} · Est. ${match.rateRangeHint}`)
+      document.createTextNode(` match${match.urgent ? " · Urgent" : ""} · ${match.rateRangeHint}`)
     );
 
     const acts = document.createElement("div");
@@ -769,7 +790,7 @@ export function initializeSearch({ showToast } = {}) {
       type: "button",
       id: "p6ApplySmartMatchBtn",
       className: "button primary",
-      textContent: "Apply Filter"
+      textContent: "Apply"
     });
     applyBtn.addEventListener("click", () => {
       if (serviceFilter) {
@@ -786,24 +807,67 @@ export function initializeSearch({ showToast } = {}) {
         }
       }
       if (keywordInput) keywordInput.value = "";
+      syncKeywordClearBtn();
+      syncFiltersBadge();
       bar.hidden = true;
       renderResults(getMatchingWorkers());
     });
 
-    const guideBtn = Object.assign(document.createElement("button"), {
-      type: "button",
-      className: "button subtle",
-      textContent: "Rate Guide"
-    });
-    guideBtn.addEventListener("click", () => {
-      document.getElementById("openFairRateGuideBtn")?.click();
-    });
-
-    acts.append(applyBtn, guideBtn);
+    acts.append(applyBtn);
     bar.append(text, acts);
   }
 
+  const keywordClearBtn = document.getElementById("keywordClearBtn");
+  const filtersToggle = document.getElementById("searchFiltersToggle");
+  const filtersDrawer = document.getElementById("searchFiltersDrawer");
+  const filtersCount = document.getElementById("searchFiltersCount");
+  const sortSelect = document.getElementById("searchSortSelect");
+
+  function syncKeywordClearBtn() {
+    if (keywordClearBtn) {
+      keywordClearBtn.hidden = !(keywordInput && keywordInput.value.length > 0);
+    }
+  }
+
+  function syncFiltersBadge() {
+    let active = 0;
+    const uBtn = document.getElementById("searchUrgentToggle");
+    if (uBtn && uBtn.getAttribute("aria-pressed") === "true") active++;
+    if (sortSelect && sortSelect.value !== "best") active++;
+    if (filtersCount) {
+      filtersCount.textContent = String(active);
+      filtersCount.hidden = active === 0;
+    }
+    if (filtersToggle) {
+      filtersToggle.classList.toggle("has-active", active > 0);
+    }
+  }
+
+  keywordClearBtn?.addEventListener("click", () => {
+    if (keywordInput) {
+      keywordInput.value = "";
+      keywordInput.focus();
+    }
+    syncKeywordClearBtn();
+    const bar = document.getElementById("smartMatchBar");
+    if (bar) { bar.hidden = true; bar.replaceChildren(); }
+    updateResults();
+  });
+
+  filtersToggle?.addEventListener("click", () => {
+    if (!filtersDrawer) return;
+    const open = filtersDrawer.hidden;
+    filtersDrawer.hidden = !open;
+    filtersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+
+  sortSelect?.addEventListener("change", () => {
+    syncFiltersBadge();
+    if (hasActiveSearch()) renderResults(getMatchingWorkers());
+  });
+
   keywordInput?.addEventListener("input", () => {
+    syncKeywordClearBtn();
     window.clearTimeout(smartMatchTimer);
     smartMatchTimer = window.setTimeout(updateSmartMatchSuggestion, 150);
   });
@@ -836,6 +900,16 @@ export function initializeSearch({ showToast } = {}) {
       districtFilter.value = "";
     }
     if (keywordInput) keywordInput.value = "";
+    const uBtn = document.getElementById("searchUrgentToggle");
+    if (uBtn) {
+      uBtn.setAttribute("aria-pressed", "false");
+      uBtn.classList.remove("active");
+    }
+    if (sortSelect) sortSelect.value = "best";
+    const bar = document.getElementById("smartMatchBar");
+    if (bar) { bar.hidden = true; bar.replaceChildren(); }
+    syncKeywordClearBtn();
+    syncFiltersBadge();
     renderPrompt();
   }
 
@@ -861,6 +935,7 @@ export function initializeSearch({ showToast } = {}) {
     const next = btn.getAttribute("aria-pressed") !== "true";
     btn.setAttribute("aria-pressed", next ? "true" : "false");
     btn.classList.toggle("active", next);
+    syncFiltersBadge();
     if (hasActiveSearch()) renderResults(getMatchingWorkers());
   });
 

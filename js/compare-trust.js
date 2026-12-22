@@ -136,8 +136,10 @@ export function syncCompareTray(loadedWorkers, { onOpenCompare, onClear } = {}) 
   let tray = document.getElementById("p6CompareTray");
   if (ids.length === 0) {
     if (tray) tray.remove();
+    document.body.classList.remove("has-compare-tray");
     return;
   }
+  document.body.classList.add("has-compare-tray");
   if (!tray) {
     tray = document.createElement("div");
     tray.id = "p6CompareTray";

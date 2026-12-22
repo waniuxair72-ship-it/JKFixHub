@@ -216,6 +216,12 @@ function initializeApp() {
       }
     } else if (ev.key === "Escape") {
       closeTrustPopover();
+      const fd = document.getElementById("searchFiltersDrawer");
+      const ft = document.getElementById("searchFiltersToggle");
+      if (fd && !fd.hidden) {
+        fd.hidden = true;
+        ft?.setAttribute("aria-expanded", "false");
+      }
       ["fairRateModal", "compareModal", "iosInstallHintModal"].forEach((id) => {
         const m = document.getElementById(id);
         if (m && m.classList.contains("open")) {
