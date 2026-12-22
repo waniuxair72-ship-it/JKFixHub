@@ -18,6 +18,14 @@ import {
 import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
 import { initScrollReveals } from "./fx-celebrations.js";
+import { matchProblemToTrade } from "./smart-match.js";
+import {
+  getCompareIds,
+  toggleCompareId,
+  syncCompareTray,
+  buildCompareSheetNode,
+  openTrustPopover
+} from "./compare-trust.js";
 
 // ==========================================
 // #SEARCH_LOGIC
@@ -102,12 +110,30 @@ function buildWorkerCard(worker) {
   badgeGroup.className = "worker-card-badges";
   const cfg = getCachedPlatformConfig();
   const workerKey = String(worker.workerUid || worker.uid || worker.id || "");
+  const attachTrustTrigger = (el, badgeType) => {
+    el.classList.add("p6-trust-trigger");
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("aria-expanded", "false");
+    el.title = "Tap to see what this badge means";
+    const handler = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      openTrustPopover(badgeType, el, worker);
+    };
+    el.addEventListener("click", handler);
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") handler(ev);
+    });
+    return el;
+  };
+
   if (worker._sponsoredSlot) {
     card.classList.add("fx-has-sheen");
     const spBadge = document.createElement("span");
     spBadge.className = "worker-sponsored-badge";
     setTextContent(spBadge, worker._sponsoredSlot.label || "Sponsored");
-    badgeGroup.append(spBadge);
+    badgeGroup.append(attachTrustTrigger(spBadge, "sponsored"));
   }
   const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
   if (workerKey && featuredIds.includes(workerKey)) {
@@ -115,14 +141,18 @@ function buildWorkerCard(worker) {
     const featuredBadge = document.createElement("span");
     featuredBadge.className = "worker-featured-badge";
     setTextContent(featuredBadge, "Featured");
-    badgeGroup.append(featuredBadge);
+    badgeGroup.append(attachTrustTrigger(featuredBadge, "featured"));
   }
-  badgeGroup.append(badgeEl);
+  if (isWorkerOfficiallyVerified(worker)) {
+    badgeGroup.append(attachTrustTrigger(badgeEl, "verified"));
+  } else {
+    badgeGroup.append(badgeEl);
+  }
   if (hasGenuineRating && parsedRating >= 4.7) {
     const topBadge = document.createElement("span");
     topBadge.className = "worker-top-rated-badge";
     setTextContent(topBadge, "Top Rated");
-    badgeGroup.append(topBadge);
+    badgeGroup.append(attachTrustTrigger(topBadge, "top_rated"));
   } else if (!hasGenuineRating) {
     const newBadge = document.createElement("span");
     newBadge.className = "worker-new-badge";
@@ -182,7 +212,14 @@ function buildWorkerCard(worker) {
   } else {
     requestButton.textContent = "Request Service";
   }
-  actions.append(profileButton, requestButton);
+  const compareBtn = document.createElement("button");
+  compareBtn.type = "button";
+  const inCompare = workerKey && getCompareIds().includes(workerKey);
+  compareBtn.className = `p6-compare-toggle${inCompare ? " active" : ""}`;
+  compareBtn.dataset.compareWorker = workerKey;
+  compareBtn.setAttribute("aria-pressed", inCompare ? "true" : "false");
+  setTextContent(compareBtn, inCompare ? "✓ Comparing" : "+ Compare");
+  actions.append(profileButton, requestButton, compareBtn);
   card.append(top, metadata, actions);
   return card;
 }
@@ -203,16 +240,28 @@ export function initializeSearch({ showToast } = {}) {
     if (feedback) {
       setTextContent(feedback, "Loading verified professionals...");
     }
-    const loadingState = document.createElement("div");
-    loadingState.className = "search-loading";
-    loadingState.setAttribute("role", "status");
-    const spinner = document.createElement("div");
-    spinner.className = "search-loading-spinner";
-    spinner.setAttribute("aria-hidden", "true");
-    const message = document.createElement("p");
-    setTextContent(message, "Finding verified professionals across Jammu & Kashmir...");
-    loadingState.append(spinner, message);
-    results.replaceChildren(loadingState);
+    const skels = [];
+    for (let i = 0; i < 4; i++) {
+      const card = document.createElement("div");
+      card.className = "p6-skeleton-card";
+      card.setAttribute("aria-hidden", "true");
+      const row = document.createElement("div");
+      row.className = "p6-skel-row";
+      const circ = document.createElement("div");
+      circ.className = "p6-skel-circle";
+      const col = document.createElement("div");
+      col.className = "p6-skel-line w-65";
+      row.append(circ, col);
+      const l1 = document.createElement("div");
+      l1.className = "p6-skel-line w-85";
+      const l2 = document.createElement("div");
+      l2.className = "p6-skel-line w-40";
+      const btn = document.createElement("div");
+      btn.className = "p6-skel-btn";
+      card.append(row, l1, l2, btn);
+      skels.push(card);
+    }
+    results.replaceChildren(...skels);
   }
 
   function renderPrompt() {
@@ -497,6 +546,7 @@ export function initializeSearch({ showToast } = {}) {
       }
       results.replaceChildren(...cards);
       initScrollReveals(results);
+      refreshCompareUi();
       if (feedback) {
         const count = matchingWorkers.length;
         setTextContent(feedback, `${count} verified professional${count === 1 ? "" : "s"} found`);
@@ -643,6 +693,130 @@ export function initializeSearch({ showToast } = {}) {
       return w;
     });
   }
+
+  const refreshCompareUi = () => {
+    const allW = getWorkers();
+    const selSet = new Set(getCompareIds());
+    results.querySelectorAll("[data-compare-worker]").forEach((btn) => {
+      const on = selSet.has(btn.dataset.compareWorker);
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      setTextContent(btn, on ? "✓ Comparing" : "+ Compare");
+    });
+    syncCompareTray(allW, {
+      onClear: () => {
+        results.querySelectorAll("[data-compare-worker]").forEach((btn) => {
+          btn.classList.remove("active");
+          btn.setAttribute("aria-pressed", "false");
+          setTextContent(btn, "+ Compare");
+        });
+      },
+      onOpenCompare: (ids) => {
+        const picked = ids.map((id) => allW.find((w) => String(w.workerUid || w.uid || w.id || "") === id)).filter(Boolean);
+        const modal = document.getElementById("compareModal");
+        const body = document.getElementById("compareModalBody");
+        if (!modal || !body || picked.length < 2) return;
+        const cfg = getCachedPlatformConfig();
+        body.replaceChildren(
+          buildCompareSheetNode(picked, {
+            featuredIds: Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [],
+            sponsoredMap: getActiveSponsoredWorkerMap(cfg),
+            onViewProfile: (w) => {
+              modal.classList.remove("open");
+              modal.setAttribute("aria-hidden", "true");
+              document.body.classList.remove("modal-open");
+              results.querySelector(`[data-profile="${w.id}"]`)?.click();
+            },
+            onRequestWorker: (w) => {
+              modal.classList.remove("open");
+              modal.setAttribute("aria-hidden", "true");
+              document.body.classList.remove("modal-open");
+              results.querySelector(`[data-request-worker="${w.id}"]`)?.click();
+            }
+          })
+        );
+        modal.classList.add("open");
+        modal.setAttribute("aria-hidden", "false");
+        document.body.classList.add("modal-open");
+      }
+    });
+  };
+
+  let smartMatchTimer = null;
+  function updateSmartMatchSuggestion() {
+    const bar = document.getElementById("smartMatchBar");
+    if (!bar) return;
+    const raw = keywordInput?.value || "";
+    const match = matchProblemToTrade(raw, getWorkers());
+    bar.replaceChildren();
+    if (!match) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    const text = document.createElement("span");
+    const strong = document.createElement("strong");
+    setTextContent(strong, match.trade);
+    text.append(
+      document.createTextNode("Looks like "),
+      strong,
+      document.createTextNode(`${match.urgent ? " · Urgent detected" : ""} · Est. ${match.rateRangeHint}`)
+    );
+
+    const acts = document.createElement("div");
+    acts.className = "p6-smart-match-actions";
+    const applyBtn = Object.assign(document.createElement("button"), {
+      type: "button",
+      id: "p6ApplySmartMatchBtn",
+      className: "button primary",
+      textContent: "Apply Filter"
+    });
+    applyBtn.addEventListener("click", () => {
+      if (serviceFilter) {
+        const opt = Array.from(serviceFilter.options).find(
+          (o) => o.value.toLowerCase() === match.filterVal.toLowerCase() || areServicesEquivalent(o.value, match.filterVal)
+        );
+        serviceFilter.value = opt ? opt.value : match.filterVal;
+      }
+      if (match.urgent) {
+        const uBtn = document.getElementById("searchUrgentToggle");
+        if (uBtn) {
+          uBtn.setAttribute("aria-pressed", "true");
+          uBtn.classList.add("active");
+        }
+      }
+      if (keywordInput) keywordInput.value = "";
+      bar.hidden = true;
+      renderResults(getMatchingWorkers());
+    });
+
+    const guideBtn = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "button subtle",
+      textContent: "Rate Guide"
+    });
+    guideBtn.addEventListener("click", () => {
+      document.getElementById("openFairRateGuideBtn")?.click();
+    });
+
+    acts.append(applyBtn, guideBtn);
+    bar.append(text, acts);
+  }
+
+  keywordInput?.addEventListener("input", () => {
+    window.clearTimeout(smartMatchTimer);
+    smartMatchTimer = window.setTimeout(updateSmartMatchSuggestion, 150);
+  });
+
+  results.addEventListener("click", (ev) => {
+    const t = ev.target;
+    if (!(t instanceof Element)) return;
+    const cmpBtn = t.closest("[data-compare-worker]");
+    if (!cmpBtn) return;
+    ev.stopPropagation();
+    toggleCompareId(cmpBtn.dataset.compareWorker, { showToast });
+    refreshCompareUi();
+  });
 
   function updateResults() {
     window.clearTimeout(searchTimer);

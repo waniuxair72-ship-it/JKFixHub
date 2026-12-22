@@ -24,6 +24,7 @@ import {
   subscribeToFirestoreRequest
 } from "./firestore-service.js";
 import { triggerCelebration } from "./fx-celebrations.js";
+import { renderJobPassCanvas, downloadCanvasPng } from "./pass-cards.js";
 import {
   loadPlatformConfig,
   getCachedPlatformConfig,
@@ -302,6 +303,32 @@ function showRequestSuccess(request) {
   const reqId = request.requestId || request.id;
   if (reqId && status === "Pending") {
     startRequestSuccessSubscription(reqId);
+  }
+
+  // Phase 6: Digital Job Pass PNG (1080×1350) download button
+  document.getElementById("p6JobPassRow")?.remove();
+  const doneBtn = document.getElementById("requestDone");
+  if (doneBtn && doneBtn.parentElement) {
+    const passRow = document.createElement("div");
+    passRow.id = "p6JobPassRow";
+    passRow.className = "p6-visiting-card-actions";
+    const passBtn = document.createElement("button");
+    passBtn.type = "button";
+    passBtn.id = "p6DownloadJobPassBtn";
+    passBtn.className = "button subtle";
+    setTextContent(passBtn, "Download Job Pass PNG");
+    passBtn.addEventListener("click", async () => {
+      const c = document.createElement("canvas");
+      renderJobPassCanvas(c, request);
+      try {
+        await downloadCanvasPng(c, `jkfixhub-job-pass-${String(reqId || "booking").slice(0, 12)}.png`);
+        setTextContent(passBtn, "Pass Downloaded!");
+      } catch (_) {
+        setTextContent(passBtn, "Download failed");
+      }
+    });
+    passRow.appendChild(passBtn);
+    doneBtn.parentElement.insertBefore(passRow, doneBtn);
   }
 }
 

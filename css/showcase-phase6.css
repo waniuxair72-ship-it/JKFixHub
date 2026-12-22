@@ -1,0 +1,435 @@
+/* ============================================================================
+   #SHOWCASE_PHASE6 — Storefront Smart UX, Skeletons, Compare, Trust, 404
+   ============================================================================
+   Strictly JKFixHub Darkroom Vermilion (#D9381E) / Obsidian (#090A0D) / Ivory (#F4EFE6).
+   Light & Dark safe, GPU-only motion, strict prefers-reduced-motion compliance.
+   ============================================================================ */
+
+/* --- Smart Problem Matcher Suggestion Bar --- */
+.p6-smart-match-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-top: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(217, 56, 30, 0.36);
+  background: rgba(217, 56, 30, 0.08);
+  font-size: 0.86rem;
+}
+
+[data-theme="dark"] .p6-smart-match-bar {
+  background: rgba(217, 56, 30, 0.14);
+  color: #F4EFE6;
+}
+
+.p6-smart-match-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* --- Card-Shaped Shimmer Skeletons --- */
+.p6-skeleton-card {
+  border-radius: 16px;
+  border: 1px solid var(--line, rgba(17, 18, 21, 0.1));
+  background: var(--surface, #FFFFFF);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 200px;
+  overflow: hidden;
+  position: relative;
+}
+
+[data-theme="dark"] .p6-skeleton-card {
+  background: #12151C;
+  border-color: rgba(244, 239, 230, 0.1);
+}
+
+.p6-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.p6-skel-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgba(120, 125, 135, 0.18);
+}
+
+.p6-skel-line {
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(120, 125, 135, 0.18);
+  width: 100%;
+}
+
+.p6-skel-line.w-40 { width: 40%; }
+.p6-skel-line.w-65 { width: 65%; }
+.p6-skel-line.w-85 { width: 85%; }
+.p6-skel-btn { height: 38px; border-radius: 10px; background: rgba(120, 125, 135, 0.16); margin-top: auto; }
+
+.p6-skeleton-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, 0.25) 50%, transparent 75%);
+  transform: translate3d(-100%, 0, 0);
+  animation: p6Shimmer 1.35s infinite;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .p6-skeleton-card::after {
+  background: linear-gradient(100deg, transparent 25%, rgba(244, 239, 230, 0.08) 50%, transparent 75%);
+}
+
+@keyframes p6Shimmer {
+  to { transform: translate3d(100%, 0, 0); }
+}
+
+/* --- Compare Toggle Pill on Cards & Bottom Tray --- */
+.p6-compare-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  border: 1px solid var(--line-bright, rgba(17, 18, 21, 0.2));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.p6-compare-toggle.active {
+  background: #D9381E;
+  border-color: #D9381E;
+  color: #FFFFFF;
+}
+
+.p6-compare-tray {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom, 14px));
+  transform: translateX(-50%);
+  z-index: 120;
+  width: min(520px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: #090A0D;
+  color: #F4EFE6;
+  border: 1px solid rgba(217, 56, 30, 0.55);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+}
+
+.p6-compare-tray-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.p6-compare-tray-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.p6-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.p6-compare-col {
+  border-radius: 14px;
+  border: 1px solid var(--line, rgba(17, 18, 21, 0.14));
+  background: var(--surface-2, #F6F4EF);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-theme="dark"] .p6-compare-col {
+  background: #141820;
+  border-color: rgba(244, 239, 230, 0.14);
+}
+
+.p6-compare-col h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.p6-compare-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line, rgba(17, 18, 21, 0.08));
+}
+
+.p6-compare-row span {
+  opacity: 0.72;
+}
+
+.p6-compare-col-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* --- Explainable Trust Badge Popover --- */
+.p6-trust-trigger {
+  cursor: pointer;
+}
+
+.p6-trust-popover {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom, 20px));
+  transform: translateX(-50%);
+  z-index: 220;
+  width: min(380px, calc(100vw - 24px));
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #090A0D;
+  color: #F4EFE6;
+  border: 1px solid rgba(217, 56, 30, 0.55);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
+}
+
+.p6-trust-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.p6-trust-close {
+  border: none;
+  background: transparent;
+  color: #F4EFE6;
+  font-size: 1.25rem;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.p6-trust-popover-body {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  opacity: 0.9;
+}
+
+/* --- Worker Visiting Card Preview in Dashboard --- */
+.p6-visiting-card-section {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line, rgba(17, 18, 21, 0.14));
+  background: var(--surface-2, #F6F4EF);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-theme="dark"] .p6-visiting-card-section {
+  background: #12151C;
+  border-color: rgba(244, 239, 230, 0.14);
+}
+
+.p6-visiting-card-canvas {
+  width: 100%;
+  max-width: 440px;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(217, 56, 30, 0.25);
+  display: block;
+}
+
+.p6-visiting-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* --- Desktop-Only "/" Shortcut Hint --- */
+.p6-kbd-hint {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  .p6-kbd-hint {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line-bright, rgba(17, 18, 21, 0.2));
+    font-size: 0.72rem;
+    font-weight: 700;
+    opacity: 0.7;
+    margin-left: 6px;
+  }
+}
+
+/* --- Minimal Editorial 3-Step How It Works Strip --- */
+.p6-how-strip {
+  padding: 36px 0;
+  border-top: 1px solid var(--line, rgba(17, 18, 21, 0.08));
+}
+
+.p6-how-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.p6-how-step {
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line, rgba(17, 18, 21, 0.12));
+  background: var(--surface, #FFFFFF);
+}
+
+[data-theme="dark"] .p6-how-step {
+  background: #111319;
+  border-color: rgba(244, 239, 230, 0.12);
+}
+
+.p6-how-num {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #D9381E;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+
+.p6-how-step h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.p6-how-step p {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.p6-footer-trust-line {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  margin-top: 6px;
+}
+
+/* --- Branded 404 Page --- */
+.p6-404-body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #F4EFE6;
+  color: #111215;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+[data-theme="dark"] .p6-404-body {
+  background: #090A0D;
+  color: #F4EFE6;
+}
+
+.p6-404-card {
+  width: min(520px, 100%);
+  padding: 36px 28px;
+  border-radius: 22px;
+  background: #FFFFFF;
+  border: 1px solid rgba(17, 18, 21, 0.12);
+  text-align: center;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="dark"] .p6-404-card {
+  background: #12151C;
+  border-color: rgba(244, 239, 230, 0.14);
+}
+
+.p6-404-code {
+  font-size: 3.4rem;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: #D9381E;
+  margin: 8px 0 4px;
+  line-height: 1;
+}
+
+.p6-404-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.p6-404-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  text-decoration: none;
+  border: 1px solid rgba(17, 18, 21, 0.18);
+  color: inherit;
+}
+
+[data-theme="dark"] .p6-404-btn {
+  border-color: rgba(244, 239, 230, 0.22);
+}
+
+.p6-404-btn.primary {
+  background: #D9381E;
+  border-color: #D9381E;
+  color: #FFFFFF;
+}
+
+/* --- Offline / Slow Connection Pill Enhancement --- */
+.connection-status-banner.is-online-toast {
+  background: #0E7C66 !important;
+  color: #FFFFFF !important;
+}
+
+@media (max-width: 720px) {
+  .p6-how-grid {
+    grid-template-columns: 1fr;
+  }
+  .p6-compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p6-skeleton-card::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

@@ -77,6 +77,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredInstallPrompt = event;
+    window.__jkHasInstallPrompt = true;
     syncInstallButtonsVisibility();
   });
 

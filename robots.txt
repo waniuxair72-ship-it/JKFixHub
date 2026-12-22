@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /JKFixHub/admin.html
+
+Sitemap: https://waniuxair72-ship-it.github.io/JKFixHub/sitemap.xml

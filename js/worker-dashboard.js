@@ -27,6 +27,7 @@ import {
 } from "./firestore-service.js";
 import { buildWorkerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
 import { triggerCelebration } from "./fx-celebrations.js";
+import { renderWorkerVisitingCardCanvas, buildVisitingCardCaption, downloadCanvasPng } from "./pass-cards.js";
 import {
   buildWorkerProfileUrl,
   buildWorkerShareWhatsAppUrl,
@@ -747,6 +748,47 @@ function renderWorkerShareCard(worker) {
       ? "Share your public profile link"
       : "Public share becomes active after verification";
   }
+
+  // Phase 6: Worker QR Visiting Card PNG (1050×600) — Brand Dark / Print Light
+  card.querySelector("#p6VisitingCardBox")?.remove();
+  const vcBox = document.createElement("div");
+  vcBox.id = "p6VisitingCardBox";
+  vcBox.className = "p6-visiting-card-section";
+  const vcHeading = document.createElement("strong");
+  setTextContent(vcHeading, "My Visiting Card PNG (1050×600)");
+  const vcCanvas = document.createElement("canvas");
+  vcCanvas.id = "p6VisitingCardCanvas";
+  vcCanvas.className = "p6-visiting-card-canvas";
+  let vcTheme = "dark";
+  const drawVc = () => {
+    renderWorkerVisitingCardCanvas(vcCanvas, { ...worker, id: workerUid, uid: workerUid }, { theme: vcTheme });
+  };
+  drawVc();
+
+  const vcActs = document.createElement("div");
+  vcActs.className = "p6-visiting-card-actions";
+  const darkBtn = Object.assign(document.createElement("button"), { type: "button", className: "button subtle", textContent: "Brand Dark" });
+  const lightBtn = Object.assign(document.createElement("button"), { type: "button", className: "button subtle", textContent: "Print Light" });
+  darkBtn.addEventListener("click", () => { vcTheme = "dark"; drawVc(); });
+  lightBtn.addEventListener("click", () => { vcTheme = "light"; drawVc(); });
+  const dlBtn = Object.assign(document.createElement("button"), { type: "button", id: "p6DownloadVisitingCardBtn", className: "button primary", textContent: "Download PNG" });
+  dlBtn.addEventListener("click", async () => {
+    drawVc();
+    try {
+      await downloadCanvasPng(vcCanvas, `jkfixhub-card-${String(workerUid).slice(0, 12)}.png`);
+      setTextContent(dlBtn, "Downloaded!");
+      setTimeout(() => setTextContent(dlBtn, "Download PNG"), 1800);
+    } catch (_) {}
+  });
+  const capBtn = Object.assign(document.createElement("button"), { type: "button", id: "p6CopyCardCaptionBtn", className: "button subtle", textContent: "Copy Share Caption" });
+  capBtn.addEventListener("click", async () => {
+    const ok = await copyTextSafely(buildVisitingCardCaption({ ...worker, id: workerUid, uid: workerUid }));
+    setTextContent(capBtn, ok ? "Copied!" : "Copy failed");
+    setTimeout(() => setTextContent(capBtn, "Copy Share Caption"), 1800);
+  });
+  vcActs.append(darkBtn, lightBtn, dlBtn, capBtn);
+  vcBox.append(vcHeading, vcCanvas, vcActs);
+  card.appendChild(vcBox);
 }
 
 const ALL_DISTRICTS = Object.freeze([

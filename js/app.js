@@ -2,7 +2,7 @@
 // Normal JKFixHub UI and application interactions live here.
 // Three.js/WebGL rendering remains in scene.js.
 import { initializeModalHandlers, openWorkerProfile } from "./modals.js";
-import { initializeNavigation } from "./navigation.js";
+import { initializeNavigation, setView } from "./navigation.js";
 import { initializeSearch } from "./search.js";
 import { initializeRequestFlow } from "./request.js";
 import { initializeStore, getWorkerById } from "./store.js";
@@ -21,6 +21,7 @@ import { initializeSmartHome } from "./smart-home.js";
 import { initializePwa } from "./pwa.js";
 import { initScrollReveals, triggerCelebration, bindBrandTapEasterEgg } from "./fx-celebrations.js";
 import { buildFairRateEstimatorNode } from "./fair-rate.js";
+import { closeTrustPopover } from "./compare-trust.js";
 import {
   loadPlatformConfig,
   renderPlatformMaintenanceBanner,
@@ -185,6 +186,101 @@ function initializeApp() {
         closeFairRate();
       }
     });
+  }
+
+  // Close Compare & iOS Install modals cleanly
+  ["compareModal", "iosInstallHintModal"].forEach((id) => {
+    const m = document.getElementById(id);
+    if (!m) return;
+    m.addEventListener("click", (ev) => {
+      if (ev.target === m || (ev.target instanceof Element && ev.target.closest(`[data-close="${id}"]`))) {
+        m.classList.remove("open");
+        m.setAttribute("aria-hidden", "true");
+        document.body.classList.remove("modal-open");
+      }
+    });
+  });
+
+  // Keyboard Power-User UX: "/" focuses search, "Esc" closes overlays/popovers
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const tag = document.activeElement?.tagName?.toLowerCase() || "";
+      if (tag === "input" || tag === "textarea" || tag === "select" || document.activeElement?.isContentEditable) return;
+      const kw = document.getElementById("keyword");
+      if (kw) {
+        ev.preventDefault();
+        const sv = document.getElementById("searchView");
+        if (sv && sv.hidden) setView("search");
+        document.getElementById("find-worker")?.scrollIntoView({ behavior: "smooth" });
+        kw.focus();
+      }
+    } else if (ev.key === "Escape") {
+      closeTrustPopover();
+      ["fairRateModal", "compareModal", "iosInstallHintModal"].forEach((id) => {
+        const m = document.getElementById(id);
+        if (m && m.classList.contains("open")) {
+          m.classList.remove("open");
+          m.setAttribute("aria-hidden", "true");
+          document.body.classList.remove("modal-open");
+        }
+      });
+    }
+  });
+
+  // Click outside closes Trust Popover
+  document.addEventListener("click", (ev) => {
+    if (!(ev.target instanceof Element)) return;
+    if (ev.target.closest("#p6TrustPopover") || ev.target.closest(".p6-trust-trigger")) return;
+    closeTrustPopover();
+  });
+
+  // Offline / Online & Slow-Connection Pill (zero extra reads/polling)
+  const connBanner = document.getElementById("connectionStatusBanner");
+  const connMsg = document.getElementById("connectionStatusMessage");
+  let onlineHideTimer = null;
+  const syncNetworkPill = (mode) => {
+    if (!connBanner || !connMsg) return;
+    window.clearTimeout(onlineHideTimer);
+    if (mode === "offline") {
+      connBanner.classList.remove("is-online-toast");
+      setTextContent(connMsg, "Offline mode · showing saved view");
+      connBanner.hidden = false;
+    } else if (mode === "online") {
+      connBanner.classList.add("is-online-toast");
+      setTextContent(connMsg, "Back online");
+      connBanner.hidden = false;
+      onlineHideTimer = window.setTimeout(() => {
+        connBanner.hidden = true;
+        connBanner.classList.remove("is-online-toast");
+      }, 2500);
+    } else if (mode === "slow") {
+      connBanner.classList.remove("is-online-toast");
+      setTextContent(connMsg, "Slow network detected · pages may load slower");
+      connBanner.hidden = false;
+      onlineHideTimer = window.setTimeout(() => { connBanner.hidden = true; }, 3500);
+    }
+  };
+  if (typeof navigator !== "undefined" && navigator.onLine === false) syncNetworkPill("offline");
+  window.addEventListener("offline", () => syncNetworkPill("offline"));
+  window.addEventListener("online", () => syncNetworkPill("online"));
+  const effType = navigator?.connection?.effectiveType;
+  if (effType === "2g" || effType === "slow-2g") syncNetworkPill("slow");
+
+  // iOS Safari Add-to-Home-Screen hint when beforeinstallprompt is unavailable
+  const isIosSafari = /iphone|ipad|ipod/i.test(navigator.userAgent || "") && !window.matchMedia?.("(display-mode: standalone)").matches;
+  const iosModal = document.getElementById("iosInstallHintModal");
+  if (isIosSafari && iosModal) {
+    const pwaBtn = document.getElementById("pwaInstallBtn");
+    if (pwaBtn) {
+      pwaBtn.hidden = false;
+      pwaBtn.addEventListener("click", () => {
+        if (!window.__jkHasInstallPrompt) {
+          iosModal.classList.add("open");
+          iosModal.setAttribute("aria-hidden", "false");
+          document.body.classList.add("modal-open");
+        }
+      });
+    }
   }
 
   resolveInitialWorkerDeepLink(searchHandle).catch(() => {

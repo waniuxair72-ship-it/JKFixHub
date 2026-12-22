@@ -7,7 +7,7 @@
 // - Firebase Auth, Firestore, Google APIs, non-GET requests, & admin.html: Bypassed
 // ============================================================================
 
-const CACHE_VERSION = "jkfixhub-shell-v21";
+const CACHE_VERSION = "jkfixhub-shell-v22";
 const CACHE_PREFIX = "jkfixhub-shell-";
 
 const SHELL_ASSET_PATHS = [
@@ -24,11 +24,15 @@ const SHELL_ASSET_PATHS = [
   "./css/brand-reveal.css",
   "./css/legal.css",
   "./css/fx-animations.css",
+  "./css/showcase-phase6.css",
   "./js/theme-preinit.js",
   "./js/theme.js",
   "./js/legal-theme.js",
   "./js/fx-celebrations.js",
   "./js/fair-rate.js",
+  "./js/smart-match.js",
+  "./js/pass-cards.js",
+  "./js/compare-trust.js",
   "./js/admin-cr7.js",
   "./js/app.js",
   "./js/pwa.js",
