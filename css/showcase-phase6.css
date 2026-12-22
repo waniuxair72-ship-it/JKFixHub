@@ -508,7 +508,7 @@ body.has-compare-tray .toast {
   left: 50%;
   bottom: max(14px, env(safe-area-inset-bottom, 14px));
   transform: translateX(-50%);
-  z-index: 120;
+  z-index: 80;
   width: min(520px, calc(100vw - 24px));
   display: flex;
   flex-wrap: wrap;
@@ -521,6 +521,10 @@ body.has-compare-tray .toast {
   color: #F4EFE6;
   border: 1px solid rgba(217, 56, 30, 0.55);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+}
+
+body.modal-open .p6-compare-tray {
+  display: none;
 }
 
 .p6-compare-tray-label {

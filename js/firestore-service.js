@@ -38,6 +38,11 @@ import {
 import { setCachedBadgeStatus, clearCachedBadgeStatus } from "./badges.js";
 import { isActiveJobStatus, normalizeIndianPhone } from "./contact-handoff.js";
 import { isValidWorkerShareUid, normalizeStartingRateFields, validateStartingRate } from "./worker-share.js";
+import {
+  parseAnyTimestampMs,
+  sortChatMessages,
+  buildNextOutgoingTimestamps
+} from "./chat-order.js";
 
 function resolveFirestoreReviewType(r) {
   if (!r || typeof r !== "object") return "verified_work";
@@ -3245,8 +3250,8 @@ export async function getWorkerFirestoreRequests(workerUid) {
     });
 
     requests.sort((a, b) => {
-      const timeA = new Date(a.createdAt || 0).getTime();
-      const timeB = new Date(b.createdAt || 0).getTime();
+      const timeA = parseAnyTimestampMs(a.createdAt);
+      const timeB = parseAnyTimestampMs(b.createdAt);
       return timeB - timeA;
     });
 
@@ -3293,8 +3298,8 @@ export async function getCustomerFirestoreRequests(customerUid) {
     });
 
     requests.sort((a, b) => {
-      const timeA = new Date(a.createdAt || 0).getTime();
-      const timeB = new Date(b.createdAt || 0).getTime();
+      const timeA = parseAnyTimestampMs(a.createdAt);
+      const timeB = parseAnyTimestampMs(b.createdAt);
       return timeB - timeA;
     });
 
@@ -3605,6 +3610,8 @@ export async function updateFirestoreWorkerContactShare(requestId, actorUid, sha
 
 const activeRequestSubscriptions = new Map();
 const activeChatSubscriptions = new Map();
+const chatLastObservedMs = new Map();
+let localChatSeq = 0;
 const activeWorkerSubscriptions = new Map();
 
 /**
@@ -3803,7 +3810,7 @@ export async function subscribeToWorkerFirestoreRequests(workerUid, onUpdate, on
         requests.sort((a, b) => {
           if (a.status === "Pending" && b.status !== "Pending") return -1;
           if (a.status !== "Pending" && b.status === "Pending") return 1;
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+          return parseAnyTimestampMs(b.createdAt) - parseAnyTimestampMs(a.createdAt);
         });
         onUpdate(requests);
       },
@@ -3957,15 +3964,10 @@ export async function sendFirestoreChatMessage({ chatId, text, senderUid, sender
     return { success: false, message: null, error: "Missing required chat message parameters." };
   }
 
-  const messagePayload = {
-    chatId,
-    senderId: senderUid,
-    senderUid: senderUid,
-    senderName: senderName || "User",
-    senderRole: senderRole || "customer",
-    text: text.trim(),
-    createdAt: new Date().toISOString()
-  };
+  const trimmedText = String(text).trim();
+  if (!trimmedText || trimmedText.length > 1000) {
+    return { success: false, message: null, error: "Message must be between 1 and 1,000 characters." };
+  }
 
   try {
     const { db } = await initializeFirestoreClient();
@@ -3987,6 +3989,27 @@ export async function sendFirestoreChatMessage({ chatId, text, senderUid, sender
     } catch (_) {
     }
 
+    const { createdAtIso, clientSeq } = buildNextOutgoingTimestamps({
+      lastObservedMs: chatLastObservedMs.get(chatId) || 0,
+      localSeq: localChatSeq
+    });
+    localChatSeq = clientSeq;
+    chatLastObservedMs.set(chatId, parseAnyTimestampMs(createdAtIso));
+
+    const messagePayload = {
+      chatId,
+      senderId: senderUid,
+      senderUid: senderUid,
+      senderName: senderName || "User",
+      senderRole: senderRole || "customer",
+      text: trimmedText,
+      createdAt: createdAtIso,
+      clientSeq
+    };
+    if (typeof methods.serverTimestamp === "function") {
+      messagePayload.serverCreatedAt = methods.serverTimestamp();
+    }
+
     const messagesCol = methods.collection(db, "chats", chatId, "messages");
     const docRef = await methods.addDoc(messagesCol, messagePayload);
 
@@ -3994,8 +4017,8 @@ export async function sendFirestoreChatMessage({ chatId, text, senderUid, sender
       if (typeof methods.updateDoc === "function") {
         const chatDocRef = methods.doc(db, "chats", chatId);
         await methods.updateDoc(chatDocRef, {
-          updatedAt: new Date().toISOString(),
-          lastMessageText: text.trim()
+          updatedAt: createdAtIso,
+          lastMessageText: trimmedText
         });
       }
     } catch (_) {}
@@ -4080,19 +4103,42 @@ export async function subscribeToFirestoreChatMessages(chatId, onUpdate, onError
       (snapshot) => {
         if (isCleanedUp || !snapshot) return;
         const messages = [];
+        let maxSeenMs = chatLastObservedMs.get(chatId) || 0;
         if (typeof snapshot.forEach === "function") {
           snapshot.forEach((doc) => {
-            const data = typeof doc.data === "function" ? doc.data() : doc;
+            let data = null;
+            if (typeof doc.data === "function") {
+              try {
+                data = doc.data({ serverTimestamps: "estimate" });
+              } catch (_) {
+                data = doc.data();
+              }
+            } else {
+              data = doc;
+            }
             if (data) {
+              const hasPendingWrites = Boolean(doc.metadata && doc.metadata.hasPendingWrites);
+              const canonicalMs =
+                parseAnyTimestampMs(data.serverCreatedAt) ||
+                parseAnyTimestampMs(data.sentAt) ||
+                parseAnyTimestampMs(data.timestamp) ||
+                parseAnyTimestampMs(data.createdAt);
+              if (!hasPendingWrites && canonicalMs > maxSeenMs) {
+                maxSeenMs = canonicalMs;
+              }
               messages.push({
                 id: doc.id,
-                ...data
+                ...data,
+                _hasPendingWrites: hasPendingWrites
               });
             }
           });
         }
-        messages.sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
-        onUpdate(messages);
+        if (maxSeenMs > 0) {
+          chatLastObservedMs.set(chatId, maxSeenMs);
+        }
+        const sorted = sortChatMessages(messages);
+        onUpdate(sorted);
       },
       (err) => {
         console.warn(`[JKFixHub Chat] Error listening to messages for ${chatId}:`, err?.message || err);
@@ -4138,6 +4184,8 @@ export function unsubscribeAllFirestoreListeners() {
     }
   }
   activeChatSubscriptions.clear();
+  chatLastObservedMs.clear();
+  localChatSeq = 0;
 
   for (const [id, unsub] of activeWorkerSubscriptions.entries()) {
     try {

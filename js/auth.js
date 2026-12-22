@@ -2125,6 +2125,7 @@ export async function signOutUser() {
     }
 
     clearPersistedSession();
+    try { sessionStorage.removeItem("jkfixhub_compare_uids"); } catch (_) {}
     demoLogout();
 
     closeModal("authModal");

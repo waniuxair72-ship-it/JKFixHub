@@ -661,6 +661,15 @@ service cloud.firestore {
         allow create: if isAcceptedRequestParticipant(chatId) &&
                       request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
                       request.resource.data.senderId == request.auth.uid &&
+                      (!('senderUid' in request.resource.data) || request.resource.data.senderUid == request.auth.uid) &&
+                      (!('chatId' in request.resource.data) || request.resource.data.chatId == chatId) &&
+                      (!('senderRole' in request.resource.data) ||
+                        (request.resource.data.senderRole == "customer" && get(/databases/$(database)/documents/requests/$(chatId)).data.customerId == request.auth.uid) ||
+                        (request.resource.data.senderRole == "worker" && get(/databases/$(database)/documents/requests/$(chatId)).data.workerUid == request.auth.uid)) &&
+                      request.resource.data.text is string &&
+                      request.resource.data.text.size() >= 1 &&
+                      request.resource.data.text.size() <= 1000 &&
+                      (!('serverCreatedAt' in request.resource.data) || request.resource.data.serverCreatedAt == request.time) &&
                       (!('isArchived' in get(/databases/$(database)/documents/chats/$(chatId)).data) ||
                        get(/databases/$(database)/documents/chats/$(chatId)).data.isArchived != true) &&
                       (!('isFrozen' in get(/databases/$(database)/documents/chats/$(chatId)).data) ||

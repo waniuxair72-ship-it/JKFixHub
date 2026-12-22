@@ -30,6 +30,7 @@ import {
 } from "./platform-config.js";
 import { mountPublicBadgeIfVerified } from "./badges.js";
 import { buildCustomerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
+import { formatSafeDateTimeLabel } from "./chat-order.js";
 
 let initialized = false;
 let pendingCancellationId = null;
@@ -244,7 +245,7 @@ function buildRequestCard(request) {
   setTextContent(description, request.description);
   metadata.className = "customer-request-card-meta";
   setTextContent(district, request.district);
-  setTextContent(timestamp, `Created · ${new Date(request.createdAt).toLocaleString()}`);
+  setTextContent(timestamp, `Created · ${formatSafeDateTimeLabel(request.createdAt, "Recently")}`);
   metadata.append(district, timestamp);
   details.append(workerHeader, service, description, metadata);
   status.className = `customer-request-status status-${request.status.toLowerCase()}`;
@@ -414,7 +415,7 @@ function showRequestDetails(id) {
     ["customerRequestDetailDescription", request.description],
     ["customerRequestDetailLocation", request.customerLocation],
     ["customerRequestDetailStatus", request.status],
-    ["customerRequestDetailCreatedAt", `Created · ${new Date(request.createdAt).toLocaleString()}`]
+    ["customerRequestDetailCreatedAt", `Created · ${formatSafeDateTimeLabel(request.createdAt, "Recently")}`]
   ];
   for (const [id, value] of fields) {
     setTextContent(document.getElementById(id), value);

@@ -28,6 +28,7 @@ import {
 import { buildWorkerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
 import { triggerCelebration } from "./fx-celebrations.js";
 import { renderWorkerVisitingCardCanvas, buildVisitingCardCaption, downloadCanvasPng } from "./pass-cards.js";
+import { parseAnyTimestampMs } from "./chat-order.js";
 import {
   buildWorkerProfileUrl,
   buildWorkerShareWhatsAppUrl,
@@ -404,7 +405,7 @@ export function renderWorkerRequestsList(requests, worker) {
   requests.sort((a, b) => {
     if (a.status === "Pending" && b.status !== "Pending") return -1;
     if (a.status !== "Pending" && b.status === "Pending") return 1;
-    return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    return parseAnyTimestampMs(b.createdAt) - parseAnyTimestampMs(a.createdAt);
   });
 
   requestsContainer.replaceChildren(...requests.map(buildRequestCard));

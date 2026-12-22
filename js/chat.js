@@ -30,6 +30,7 @@ import {
   normalizeIndianPhone
 } from "./contact-handoff.js";
 import { getCachedPlatformConfig } from "./platform-config.js";
+import { parseAnyTimestampMs, formatSafeTimeLabel } from "./chat-order.js";
 
 const MAX_MESSAGE_LENGTH = 1000;
 let initialized = false;
@@ -95,8 +96,9 @@ export function highlightReferencedMessage(targetId) {
   if (!targetId) return;
   const messageList = document.getElementById("chatMessages");
   if (!messageList) return;
-  const targetEl = document.getElementById(`chat-msg-${targetId}`) ||
-    messageList.querySelector(`[data-message-id="${targetId}"]`);
+  const targetStr = String(targetId);
+  const targetEl = document.getElementById(`chat-msg-${targetStr}`) ||
+    Array.from(messageList.querySelectorAll("[data-message-id]")).find((el) => el.dataset.messageId === targetStr);
   if (!targetEl) return;
 
   targetEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -213,7 +215,9 @@ function buildMessage(message, currentUid, isNew = false, allMessages = []) {
   const ownMessage = (message.senderId === currentUid || message.senderUid === currentUid);
   const senderRole = message.senderRole || (ownMessage ? getUserRole() : (getUserRole() === "customer" ? "worker" : "customer"));
 
-  const msgId = message.id || `${message.senderUid || message.senderId || "msg"}_${message.createdAt || ""}_${message.text || ""}`;
+  const canonicalTimeValue = message.serverCreatedAt || message.sentAt || message.timestamp || message.createdAt;
+  const canonicalMs = parseAnyTimestampMs(canonicalTimeValue);
+  const msgId = message.id || `${message.senderUid || message.senderId || "msg"}_${canonicalMs || ""}_${message.text || ""}`;
   article.id = `chat-msg-${msgId}`;
   article.dataset.messageId = String(msgId);
 
@@ -271,14 +275,11 @@ function buildMessage(message, currentUid, isNew = false, allMessages = []) {
   text.className = "chat-message-text";
   setTextContent(text, message.text);
 
-  const dateVal = message.createdAt ? new Date(message.createdAt) : new Date();
-  timestamp.dateTime = message.createdAt || dateVal.toISOString();
+  timestamp.dateTime = canonicalMs ? new Date(canonicalMs).toISOString() : "";
   timestamp.className = "chat-message-time";
   setTextContent(
     timestamp,
-    Number.isNaN(dateVal.getTime())
-      ? "Just now"
-      : dateVal.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    message._hasPendingWrites ? "Sending..." : formatSafeTimeLabel(canonicalTimeValue, "Just now")
   );
 
   metadata.className = "chat-message-meta";
@@ -365,12 +366,18 @@ function renderMessages(messages) {
   const newArticles = [];
   const newlyArrivedReplies = [];
 
+  const wasInitialLoad = !hasLoadedInitialConversation;
+  let latestIsOwn = false;
   for (const m of messages) {
-    const msgKey = m.id || `${m.senderUid || m.senderId || "msg"}_${m.createdAt || ""}_${m.text || ""}`;
+    const mMs = parseAnyTimestampMs(m.serverCreatedAt || m.sentAt || m.timestamp || m.createdAt);
+    const msgKey = m.id || `${m.senderUid || m.senderId || "msg"}_${mMs || ""}_${m.text || ""}`;
     const isNew = hasLoadedInitialConversation && !renderedMessageIds.has(msgKey);
     renderedMessageIds.add(msgKey);
     const article = buildMessage(m, currentUid, isNew, messages);
     newArticles.push(article);
+    if (isNew && (m.senderId === currentUid || m.senderUid === currentUid)) {
+      latestIsOwn = true;
+    }
     if (isNew && article.dataset.replyToId) {
       newlyArrivedReplies.push(article.dataset.replyToId);
     }
@@ -385,7 +392,7 @@ function renderMessages(messages) {
     });
   }
 
-  scrollChatMessagesToBottom({ force: true });
+  scrollChatMessagesToBottom({ force: wasInitialLoad || latestIsOwn });
   const feedbackEl = document.getElementById("chatFeedback");
   const currentFeedback = feedbackEl ? feedbackEl.textContent : "";
   if (!currentFeedback || currentFeedback === "Direct communication channel is open." || currentFeedback === "Connecting to conversation...") {
@@ -671,10 +678,12 @@ export async function openChatForRequest(requestId) {
     loadingState.className = "chat-loading-state";
     loadingState.setAttribute("role", "status");
     loadingState.setAttribute("aria-live", "polite");
-    loadingState.innerHTML = `
-      <span class="btn-spinner" aria-hidden="true"></span>
-      <span>Connecting to secure conversation...</span>
-    `;
+    const spinner = document.createElement("span");
+    spinner.className = "btn-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    const loadingText = document.createElement("span");
+    setTextContent(loadingText, "Connecting to secure conversation...");
+    loadingState.append(spinner, loadingText);
     messageList.replaceChildren(loadingState);
   }
 
