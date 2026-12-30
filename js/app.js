@@ -20,8 +20,10 @@ import { initializeTheme } from "./theme.js";
 import { initializeSmartHome } from "./smart-home.js";
 import { initializePwa } from "./pwa.js";
 import { initScrollReveals, triggerCelebration, bindBrandTapEasterEgg } from "./fx-celebrations.js";
-import { buildFairRateEstimatorNode } from "./fair-rate.js";
+import { buildFairRateEstimatorNode, getFairRateEstimate } from "./fair-rate.js";
 import { closeTrustPopover } from "./compare-trust.js";
+import { hydrateIcons } from "./icons.js";
+import { initializeI18n, getCurrentLang, applyI18n } from "./i18n-lite.js";
 import {
   loadPlatformConfig,
   renderPlatformMaintenanceBanner,
@@ -120,6 +122,13 @@ async function resolveInitialWorkerDeepLink(searchHandle) {
 
 function initializeApp() {
   initializeTheme();
+  hydrateIcons(document);
+  initializeI18n();
+  const previewRateEl = document.getElementById("p7PreviewRate");
+  if (previewRateEl) {
+    const est = getFairRateEstimate("Geyser / Heater", "repair");
+    setTextContent(previewRateEl, `${est.trade} · ${est.label}`);
+  }
   initializeStore();
   initializeNavigation();
   const searchHandle = initializeSearch({ showToast });
@@ -294,18 +303,40 @@ function initializeApp() {
     clearWorkerDeepLinkParam();
   });
 
-  subscribePlatformConfig((cfg) => {
+  const restoreHeroI18n = (lang) => {
+    const hEl = document.querySelector(".hero-headline");
+    if (hEl && !hEl.querySelector("[data-i18n='hero.headline.a']")) {
+      const a = document.createElement("span");
+      a.setAttribute("data-i18n", "hero.headline.a");
+      const b = document.createElement("span");
+      b.className = "hero-headline-accent";
+      b.setAttribute("data-i18n", "hero.headline.b");
+      hEl.replaceChildren(a, document.createTextNode(" "), b);
+    }
+    applyI18n(lang, document);
+  };
+  const applyConfigWithIcons = (cfg) => {
     renderPublicNoticeBanner(cfg);
     renderPlatformMaintenanceBanner(cfg);
     syncPlatformDropdowns(cfg);
     syncSiteContentFromConfig(cfg);
-  });
+    const covBadge = document.querySelector(".hero-location-coverage .coverage-badge");
+    if (covBadge && covBadge.textContent) {
+      covBadge.textContent = covBadge.textContent.replace(/^📍\s*/, "").trim();
+    }
+    const isDefaultHeadline = !cfg?.heroHeadline || cfg.heroHeadline === "The right help. Right around you.";
+    const isDefaultSubtitle = !cfg?.heroSubtitle || cfg.heroSubtitle === "Find trusted local repair services.";
+    if (isDefaultHeadline && isDefaultSubtitle) {
+      restoreHeroI18n(getCurrentLang());
+    } else if (getCurrentLang() === "en") {
+      applyI18n("en", document);
+    }
+    hydrateIcons(document);
+  };
+  subscribePlatformConfig(applyConfigWithIcons);
   loadPlatformConfig().then((cfg) => {
     applyDefaultThemeFromConfig(cfg);
-    renderPublicNoticeBanner(cfg);
-    renderPlatformMaintenanceBanner(cfg);
-    syncPlatformDropdowns(cfg);
-    syncSiteContentFromConfig(cfg);
+    applyConfigWithIcons(cfg);
   }).catch(() => {});
 
   fetchPublicAnnouncements().then((items) => {

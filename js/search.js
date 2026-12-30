@@ -19,6 +19,9 @@ import { createVerifiedWorkerBadge } from "./badges.js";
 import { isWorkerOfficiallyVerified } from "./membership-schema.js";
 import { initScrollReveals } from "./fx-celebrations.js";
 import { matchProblemToTrade } from "./smart-match.js";
+import { createIcon } from "./icons.js";
+import { t } from "./i18n-lite.js";
+import { setView } from "./navigation.js";
 import {
   getCompareIds,
   toggleCompareId,
@@ -39,6 +42,10 @@ function getSearchableText(worker) {
     worker.service,
     servicesList,
     worker.district,
+    worker.area,
+    worker.locality,
+    worker.location,
+    worker.address,
     worker.experience,
     worker.availability,
     worker.about,
@@ -231,7 +238,28 @@ export function initializeSearch({ showToast } = {}) {
   const serviceFilter = document.getElementById("serviceFilter");
   const districtFilter = document.getElementById("districtFilter");
   const keywordInput = document.getElementById("keyword");
+  let activeAreaChip = "";
   let searchTimer = null;
+
+  function syncCategoryTiles() {
+    const currentVal = (serviceFilter?.value || "").trim().toLowerCase();
+    document.querySelectorAll("[data-p7-trade]").forEach((btn) => {
+      const val = (btn.getAttribute("data-p7-trade") || "").trim().toLowerCase();
+      const active = val === currentVal;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function syncAreaChipsUi() {
+    const norm = activeAreaChip.trim().toLowerCase();
+    document.querySelectorAll("[data-p7-area]").forEach((btn) => {
+      const val = (btn.getAttribute("data-p7-area") || "").trim().toLowerCase();
+      const active = Boolean(norm && val === norm);
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
 
   if (!searchForm || !results) return;
 
@@ -272,13 +300,15 @@ export function initializeSearch({ showToast } = {}) {
     const icon = document.createElement("div");
     icon.className = "search-prompt-icon";
     icon.setAttribute("aria-hidden", "true");
-    setTextContent(icon, "🔍");
+    icon.appendChild(createIcon("search", "p7-icon-lg"));
 
     const heading = document.createElement("h3");
-    setTextContent(heading, "Find a helper in Shopian & J&K");
+    heading.setAttribute("data-i18n", "search.promptTitle");
+    setTextContent(heading, t("search.promptTitle"));
 
     const message = document.createElement("p");
-    setTextContent(message, "Type your problem above or pick a trade and area to see verified local specialists.");
+    message.setAttribute("data-i18n", "search.promptBody");
+    setTextContent(message, t("search.promptBody"));
 
     promptState.append(icon, heading, message);
     results.replaceChildren(promptState);
@@ -288,7 +318,7 @@ export function initializeSearch({ showToast } = {}) {
     const service = serviceFilter?.value?.trim() || "";
     const district = districtFilter?.value?.trim() || "";
     const keyword = keywordInput?.value?.trim() || "";
-    return Boolean(service || district || keyword);
+    return Boolean(service || district || keyword || activeAreaChip);
   }
 
   function renderError(err) {
@@ -301,7 +331,7 @@ export function initializeSearch({ showToast } = {}) {
     const icon = document.createElement("div");
     icon.className = "search-error-icon";
     icon.setAttribute("aria-hidden", "true");
-    setTextContent(icon, "⚠️");
+    icon.appendChild(createIcon("alert", "p7-icon-lg"));
     const heading = document.createElement("h3");
     setTextContent(heading, "Unable to load verified professionals");
     const message = document.createElement("p");
@@ -560,35 +590,75 @@ export function initializeSearch({ showToast } = {}) {
     emptyState.className = "empty-state";
     emptyState.setAttribute("role", "status");
 
+    const emptyIcon = document.createElement("div");
+    emptyIcon.className = "p7-empty-icon";
+    emptyIcon.setAttribute("aria-hidden", "true");
+    emptyIcon.appendChild(createIcon("users", "p7-icon-lg"));
+
+    const buildShareInviteBtn = () => {
+      const shareBtn = document.createElement("button");
+      shareBtn.className = "button subtle";
+      shareBtn.type = "button";
+      shareBtn.dataset.p7ShareInvite = "";
+      shareBtn.append(createIcon("share", "p7-icon-sm"));
+      const sp = document.createElement("span");
+      sp.setAttribute("data-i18n", "empty.shareInvite");
+      setTextContent(sp, t("empty.shareInvite"));
+      shareBtn.appendChild(sp);
+      shareBtn.addEventListener("click", async () => {
+        const inviteUrl = "https://waniuxair72-ship-it.github.io/JKFixHub/";
+        const shareText = "Shopian ke trusted mistri aur technicians JKFixHub par jud sakte hain — direct booking, zero commission!";
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: "Join JKFixHub", text: shareText, url: inviteUrl });
+            return;
+          } catch (_) {}
+        }
+        const ok = await copyTextSafely(`${shareText} ${inviteUrl}`);
+        if (showToast) showToast(ok ? "Invite link copied!" : inviteUrl);
+      });
+      return shareBtn;
+    };
+
     if (allWorkers.length === 0) {
       // Platform-wide zero verified workers registered
-      setTextContent(heading, "No verified professionals available");
-      setTextContent(message, "There are currently no verified active professionals in the directory. Please check back soon or register as a worker.");
+      heading.setAttribute("data-i18n", "empty.title");
+      setTextContent(heading, t("empty.title"));
+      message.setAttribute("data-i18n", "empty.body");
+      setTextContent(message, t("empty.body"));
+      const rescue = document.createElement("div");
+      rescue.className = "fx-rescue-actions";
       const joinButton = document.createElement("button");
-      joinButton.className = "button subtle";
+      joinButton.className = "button primary";
       joinButton.type = "button";
       joinButton.dataset.jkAction = "join-worker";
-      setTextContent(joinButton, "Join as a Worker");
-      emptyState.append(heading, message, joinButton);
+      joinButton.setAttribute("data-i18n", "empty.joinWorker");
+      setTextContent(joinButton, t("empty.joinWorker"));
+      rescue.append(joinButton, buildShareInviteBtn());
+      emptyState.append(emptyIcon, heading, message, rescue);
       if (feedback) {
         setTextContent(feedback, "No verified professionals found");
       }
     } else {
-      // Filters active but no workers match — Smart Empty-State Rescue
+      // Filters active but no workers match — Honest Small-Pilot Empty State + Rescue
       const curSvc = serviceFilter?.value || "";
       const curDist = districtFilter?.value || "";
-      setTextContent(heading, "No matching workers found");
-      setTextContent(message, "Try one of these quick recovery options so you never hit a dead end:");
+      heading.setAttribute("data-i18n", "empty.title");
+      setTextContent(heading, t("empty.title"));
+      message.setAttribute("data-i18n", "empty.body");
+      setTextContent(message, t("empty.body"));
       const rescue = document.createElement("div");
       rescue.className = "fx-rescue-actions";
       if (curDist) {
         const allInDist = document.createElement("button");
         allInDist.className = "button primary";
         allInDist.type = "button";
-        setTextContent(allInDist, "Show All Trades");
+        allInDist.setAttribute("data-i18n", "empty.showAllTrades");
+        setTextContent(allInDist, t("empty.showAllTrades"));
         allInDist.addEventListener("click", () => {
           if (serviceFilter) serviceFilter.value = "";
           if (keywordInput) keywordInput.value = "";
+          syncCategoryTiles();
           syncKeywordClearBtn();
           renderResults(getMatchingWorkers());
         });
@@ -598,11 +668,15 @@ export function initializeSearch({ showToast } = {}) {
         const allDists = document.createElement("button");
         allDists.className = "button subtle";
         allDists.type = "button";
-        setTextContent(allDists, "All Districts");
+        allDists.setAttribute("data-i18n", "empty.allDistricts");
+        setTextContent(allDists, t("empty.allDistricts"));
         allDists.addEventListener("click", () => {
           if (districtFilter) { districtFilter.dataset.userTouched = "true"; districtFilter.value = ""; }
           if (keywordInput) keywordInput.value = "";
+          activeAreaChip = "";
+          syncAreaChipsUi();
           syncKeywordClearBtn();
+          syncFiltersBadge();
           renderResults(getMatchingWorkers());
         });
         rescue.appendChild(allDists);
@@ -611,9 +685,16 @@ export function initializeSearch({ showToast } = {}) {
       clearButton.className = "button subtle";
       clearButton.type = "button";
       clearButton.dataset.clearFilters = "";
-      setTextContent(clearButton, "Reset Filters");
-      rescue.appendChild(clearButton);
-      emptyState.append(heading, message, rescue);
+      clearButton.setAttribute("data-i18n", "empty.reset");
+      setTextContent(clearButton, t("empty.reset"));
+      const joinLink = document.createElement("button");
+      joinLink.className = "button subtle";
+      joinLink.type = "button";
+      joinLink.dataset.jkAction = "join-worker";
+      joinLink.setAttribute("data-i18n", "empty.joinWorker");
+      setTextContent(joinLink, t("empty.joinWorker"));
+      rescue.append(clearButton, buildShareInviteBtn(), joinLink);
+      emptyState.append(emptyIcon, heading, message, rescue);
       if (feedback) {
         setTextContent(feedback, "No workers found matching your criteria");
       }
@@ -633,12 +714,18 @@ export function initializeSearch({ showToast } = {}) {
     const sponsoredMap = getActiveSponsoredWorkerMap(cfg);
     const featuredIds = Array.isArray(cfg?.featuredWorkerIds) ? cfg.featuredWorkerIds : [];
 
+    const areaNorm = activeAreaChip.trim().toLowerCase();
     const matched = getWorkers()
       .filter((worker) => {
         if (service && !workerMatchesService(worker, service)) return false;
         if (district && worker.district !== district) return false;
+        const searchableText = (terms.length || areaNorm) ? getSearchableText(worker) : "";
+        if (areaNorm) {
+          const areaTokens = areaNorm === "shopian town" ? ["shopian town", "main town", "shopian"] : [areaNorm];
+          const matchesArea = areaTokens.some((tok) => searchableText.includes(tok));
+          if (!matchesArea) return false;
+        }
         if (!terms.length) return true;
-        const searchableText = getSearchableText(worker);
         return terms.every((term) => searchableText.includes(term));
       });
 
@@ -807,6 +894,7 @@ export function initializeSearch({ showToast } = {}) {
         }
       }
       if (keywordInput) keywordInput.value = "";
+      syncCategoryTiles();
       syncKeywordClearBtn();
       syncFiltersBadge();
       bar.hidden = true;
@@ -834,6 +922,7 @@ export function initializeSearch({ showToast } = {}) {
     const uBtn = document.getElementById("searchUrgentToggle");
     if (uBtn && uBtn.getAttribute("aria-pressed") === "true") active++;
     if (sortSelect && sortSelect.value !== "best") active++;
+    if (activeAreaChip) active++;
     if (filtersCount) {
       filtersCount.textContent = String(active);
       filtersCount.hidden = active === 0;
@@ -900,6 +989,7 @@ export function initializeSearch({ showToast } = {}) {
       districtFilter.value = "";
     }
     if (keywordInput) keywordInput.value = "";
+    activeAreaChip = "";
     const uBtn = document.getElementById("searchUrgentToggle");
     if (uBtn) {
       uBtn.setAttribute("aria-pressed", "false");
@@ -908,6 +998,8 @@ export function initializeSearch({ showToast } = {}) {
     if (sortSelect) sortSelect.value = "best";
     const bar = document.getElementById("smartMatchBar");
     if (bar) { bar.hidden = true; bar.replaceChildren(); }
+    syncCategoryTiles();
+    syncAreaChipsUi();
     syncKeywordClearBtn();
     syncFiltersBadge();
     renderPrompt();
@@ -924,10 +1016,72 @@ export function initializeSearch({ showToast } = {}) {
     }
   });
 
-  serviceFilter?.addEventListener("change", updateResults);
+  serviceFilter?.addEventListener("change", () => {
+    syncCategoryTiles();
+    updateResults();
+  });
   districtFilter?.addEventListener("change", () => {
     if (districtFilter) districtFilter.dataset.userTouched = "true";
     updateResults();
+  });
+
+  // 1-Tap Category Icon Grid (synced across Home + Search views)
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const tile = target.closest("[data-p7-trade]");
+    if (!tile) return;
+
+    const tradeVal = tile.getAttribute("data-p7-trade") || "";
+    const fromHome = Boolean(tile.closest("#homeView"));
+    if (serviceFilter) {
+      serviceFilter.value = tradeVal;
+    }
+    syncCategoryTiles();
+    if (fromHome) {
+      setView("search");
+      if (window.location.hash !== "#find-worker") {
+        if (typeof history.replaceState === "function") {
+          history.replaceState(null, "", "#find-worker");
+        } else {
+          window.location.hash = "#find-worker";
+        }
+      }
+    }
+    if (hasActiveSearch()) {
+      renderResults(getMatchingWorkers());
+    } else {
+      renderResults(getWorkers());
+    }
+    if (fromHome) {
+      document.getElementById("results")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  });
+
+  // Shopian Local Area Quick Chips (inside collapsed Filters drawer)
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const chip = target.closest("[data-p7-area]");
+    if (!chip) return;
+
+    const clickedArea = chip.getAttribute("data-p7-area") || "";
+    if (activeAreaChip.toLowerCase() === clickedArea.toLowerCase()) {
+      activeAreaChip = "";
+    } else {
+      activeAreaChip = clickedArea;
+      if (districtFilter && !districtFilter.value) {
+        districtFilter.dataset.userTouched = "true";
+        districtFilter.value = "Shopian";
+      }
+    }
+    syncAreaChipsUi();
+    syncFiltersBadge();
+    if (hasActiveSearch()) {
+      renderResults(getMatchingWorkers());
+    } else {
+      renderPrompt();
+    }
   });
   keywordInput?.addEventListener("input", updateResults);
   document.getElementById("searchUrgentToggle")?.addEventListener("click", (e) => {
@@ -982,6 +1136,7 @@ export function initializeSearch({ showToast } = {}) {
         serviceFilter.value = canonicalService;
       }
     }
+    syncCategoryTiles();
 
     const workerSection = document.getElementById("find-worker");
     if (workerSection) workerSection.scrollIntoView({ behavior: "smooth" });

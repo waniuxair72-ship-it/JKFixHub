@@ -10,6 +10,8 @@
 
 import { setTextContent } from "./security.js";
 import { getCachedPlatformConfig } from "./platform-config.js";
+import { createIcon } from "./icons.js";
+import { t } from "./i18n-lite.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ACTIVE_STATUS_SET = new Set(["accepted", "in_progress", "in progress"]);
@@ -215,6 +217,13 @@ export function buildCustomerContactHandoffPanel(request, { collapsible = false 
 
     panel.append(header);
     if (linksRow) panel.append(linksRow);
+    const rateTip = document.createElement("p");
+    rateTip.className = "p7-contact-rate-tip";
+    const tipText = document.createElement("span");
+    tipText.setAttribute("data-i18n", "contact.rateTip");
+    setTextContent(tipText, t("contact.rateTip"));
+    rateTip.append(createIcon("shield-check", "p7-icon-sm"), tipText);
+    panel.append(rateTip);
     return panel;
   }
 
