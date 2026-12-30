@@ -265,14 +265,14 @@ export async function renderSponsorCardsView(container, ctx) {
     const sched = getScheduleStatus(ad, todayKey);
     const clicks = clicksMap.get(ad.id) || 0;
     return [
-      `Assalam-o-Alaikum ${ad.title} team,`,
+      `Hello ${ad.title} team,`,
       `JKFixHub Shop Ad update:`,
       `Status: ${sched.label}`,
       `Ends on: ${ad.expiresAt}`,
       `Total recorded clicks: ${clicks}`,
       sched.status === "expired" || (sched.daysLeft !== null && sched.daysLeft <= 5)
-        ? `Reply karke batayein agar aap ad extend karna chahte hain.`
-        : `Shukriya JKFixHub ke saath judne ke liye!`
+        ? `Please reply if you would like to extend this ad.`
+        : `Thank you for partnering with JKFixHub!`
     ].join("\n");
   };
 
@@ -547,7 +547,13 @@ export async function renderSponsorCardsView(container, ctx) {
         if (!isEdit && ads.some((a) => a.id === rawId)) return { error: `An ad with ID '${rawId}' already exists.` };
         if (!/^\d{4}-\d{2}-\d{2}$/.test(expIn.value)) return { error: "Pick a valid End Date." };
         const rawMap = mapIn.value.trim();
-        if (rawMap && !/^https:\/\//i.test(rawMap)) return { error: "Shop link must start with https://." };
+        if (rawMap) {
+          let parsedMap = null;
+          try { parsedMap = new URL(rawMap); } catch (_) { parsedMap = null; }
+          if (!parsedMap || parsedMap.protocol !== "https:") {
+            return { error: "Shop link must be a valid https:// URL (no javascript: or data: links)." };
+          }
+        }
 
         const entry = {
           id: rawId,
@@ -1075,7 +1081,7 @@ export async function renderSponsoredSlotsView(container, ctx) {
       {
         label: "Copy Renewal Message",
         onClick: async () => {
-          const msg = `Assalam-o-Alaikum ${w?.name || "ji"},\nAapka JKFixHub Paid Top Spot (${w?.service || "service"}, ${w?.district || "Shopian"}) ${slot.expiresAt} tak active hai.\nExtend karne ke liye reply karein. Shukriya!`;
+          const msg = `Hello ${w?.name || "there"},\nYour JKFixHub Paid Top Placement (${w?.service || "service"}, ${w?.district || "Shopian"}) is active until ${slot.expiresAt}.\nPlease reply if you would like to extend it. Thank you!`;
           const ok = await copyTextSafely(msg);
           showToast(ok ? "Renewal message copied!" : "Copy failed.");
         }
@@ -1488,7 +1494,7 @@ export async function renderSeasonalPresetsView(container, ctx) {
   emergLbl.htmlFor = "adminEmergencyFilterToggle";
   const et = document.createElement("div");
   et.append(
-    Object.assign(document.createElement("strong"), { textContent: "Show 'Aaj Chahiye / Urgent' Toggle" }),
+    Object.assign(document.createElement("strong"), { textContent: "Show 'Available Today' Toggle" }),
     Object.assign(document.createElement("small"), { textContent: "Helps customers quickly find workers marked available today." })
   );
   const emergChk = document.createElement("input");
@@ -1502,7 +1508,7 @@ export async function renderSeasonalPresetsView(container, ctx) {
       currentAdmin.uid,
       { actionType: "EMERGENCY_FILTER_TOGGLED", summary: `emergencyFilterEnabled=${emergChk.checked}` }
     );
-    showToast(res.success ? `'Aaj Chahiye' toggle ${emergChk.checked ? "ON" : "OFF"}.` : (res.error || "Update failed."));
+    showToast(res.success ? `'Available Today' toggle ${emergChk.checked ? "ON" : "OFF"}.` : (res.error || "Update failed."));
   });
   emergLbl.append(et, emergChk);
   emergCard.appendChild(emergLbl);

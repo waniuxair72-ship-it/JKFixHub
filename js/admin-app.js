@@ -49,8 +49,10 @@ import {
   updateAdminDeletionJobStatus,
   getAdminChats,
   updateAdminChatFreezeStatus,
+  subscribeToFirestoreChatMessages,
   invalidateAdminStatsCache
 } from "./firestore-service.js";
+import { sortChatMessages } from "./chat-order.js";
 import {
   validateStartingRate,
   normalizeStartingRateFields,
@@ -155,6 +157,16 @@ let currentAdmin = null;
 let pendingPosterPrefill = null;
 let pendingOpenWorkerId = null;
 let pendingOpenChatId = null;
+let activeAdminChatUnsub = null;
+let activeAdminChatId = null;
+
+function stopAdminChatListener() {
+  activeAdminChatId = null;
+  if (typeof activeAdminChatUnsub === "function") {
+    try { activeAdminChatUnsub(); } catch (_) {}
+    activeAdminChatUnsub = null;
+  }
+}
 let cachedPaletteWorkers = [];
 let cachedPaletteRequests = [];
 
@@ -684,7 +696,11 @@ function navigateToTab(tabId, filterOptions = null) {
     else if (tabId === "rules-backup") activeSetupSubTab = "rules_backup";
     else activeSetupSubTab = "notice";
   }
+  const targetTabOld = activeTab;
   activeTab = targetTab;
+  if (targetTabOld !== targetTab && targetTab !== "safety" && targetTab !== "chat-moderation") {
+    stopAdminChatListener();
+  }
 
   const sidebar = document.getElementById("adminSidebar");
   const overlay = document.getElementById("adminSidebarOverlay");
@@ -1183,6 +1199,14 @@ async function renderOverviewView(container, options = {}) {
   attHead.appendChild(Object.assign(document.createElement("h3"), { textContent: "What needs attention today" }));
   container.appendChild(attHead);
 
+  const numStat = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const openReportsCount = numStat(stats?.openReports);
+  const totalWorkersCount = numStat(stats?.totalWorkers);
+  const pendingWorkerVerifCount = numStat(stats?.pendingWorkerVerification);
+  const totalCustomersCount = numStat(stats?.totalCustomers);
+  const activeRequestsCount = numStat(stats?.activeRequests);
+  const completedRequestsCount = numStat(stats?.completedRequests);
+
   const attGrid = document.createElement("div");
   attGrid.className = "admin-attention-grid-home";
   [
@@ -1196,10 +1220,10 @@ async function renderOverviewView(container, options = {}) {
     },
     {
       title: "Open Reports",
-      count: stats.openReports,
-      desc: stats.openReports > 0 ? "Safety reports waiting for your review." : "No open safety reports right now.",
+      count: openReportsCount,
+      desc: openReportsCount > 0 ? "Safety reports waiting for your review." : "No open safety reports right now.",
       btn: "Open Reports →",
-      urgent: stats.openReports > 0,
+      urgent: openReportsCount > 0,
       go: () => navigateToTab("reports", { status: "pending" })
     },
     {
@@ -1253,10 +1277,10 @@ async function renderOverviewView(container, options = {}) {
   const kpiGrid = document.createElement("div");
   kpiGrid.className = "admin-home-kpi-grid";
   [
-    { label: "Total Workers", value: stats.totalWorkers, note: `${stats.pendingWorkerVerification} waiting for approval` },
-    { label: "Total Customers", value: stats.totalCustomers, note: "Registered accounts" },
-    { label: "Active Bookings", value: stats.activeRequests, note: "Waiting or accepted" },
-    { label: "Done Bookings", value: stats.completedRequests, note: "Finished jobs" },
+    { label: "Total Workers", value: totalWorkersCount, note: `${pendingWorkerVerifCount} waiting for approval` },
+    { label: "Total Customers", value: totalCustomersCount, note: "Registered accounts" },
+    { label: "Active Bookings", value: activeRequestsCount, note: "Waiting or accepted" },
+    { label: "Done Bookings", value: completedRequestsCount, note: "Finished jobs" },
     {
       label: "Reviews",
       value: reviewCount,
@@ -3219,7 +3243,8 @@ async function renderReviewsView(container, options = {}) {
       whoWhom.className = "rv-who-whom";
       const custBtn = document.createElement("button");
       custBtn.type = "button"; custBtn.className = "rv-link-btn";
-      custBtn.textContent = String(rev.customerName || `Customer ${String(rev.customerId || "").slice(0, 6)}`);
+      const custFallback = rev.customerId ? `Customer ${String(rev.customerId).slice(0, 6)}` : "Deleted / Missing Account";
+      custBtn.textContent = String(rev.customerName || custFallback);
       custBtn.title = `UID: ${rev.customerId || "—"}`;
       custBtn.addEventListener("click", () => {
         searchInput.value = String(rev.customerName || rev.customerId || "");
@@ -3229,10 +3254,11 @@ async function renderReviewsView(container, options = {}) {
       const arrow = Object.assign(document.createElement("span"), { className: "rv-arrow", textContent: "→ rated →" });
       const workBtn = document.createElement("button");
       workBtn.type = "button"; workBtn.className = "rv-link-btn";
-      workBtn.textContent = String(rev.workerName || rev.workerUid || "Worker");
+      const workId = rev.workerUid || rev.workerId || "";
+      workBtn.textContent = String(rev.workerName || (workId ? `Worker ${String(workId).slice(0, 6)}` : "Deleted / Missing Account"));
       workBtn.addEventListener("click", () => {
-        if (rev.workerUid || rev.workerId) {
-          pendingOpenWorkerId = String(rev.workerUid || rev.workerId);
+        if (workId) {
+          pendingOpenWorkerId = String(workId);
           navigateToTab("workers");
         }
       });
@@ -3330,8 +3356,24 @@ async function renderReviewsView(container, options = {}) {
         const pubBtn = document.createElement("button");
         pubBtn.type = "button"; pubBtn.className = "admin-table-btn approve"; pubBtn.textContent = "Restore";
         pubBtn.onclick = async () => {
-          const res = await updateAdminReviewStatus(rev.id, "published", currentAdmin.uid, "Restored by administrator");
-          if (res.success) { showToast("Review restored & worker rating recalculated."); rev.status = "published"; renderTable(); }
+          pubBtn.disabled = true;
+          pubBtn.textContent = "Saving...";
+          try {
+            const res = await updateAdminReviewStatus(rev.id, "published", currentAdmin.uid, "Restored by administrator");
+            if (res && res.success) {
+              showToast("Review restored & worker rating recalculated.");
+              rev.status = "published";
+              renderTable();
+            } else {
+              pubBtn.disabled = false;
+              pubBtn.textContent = "Restore";
+              showToast(res?.error || "Failed to restore review. Please retry.");
+            }
+          } catch (err) {
+            pubBtn.disabled = false;
+            pubBtn.textContent = "Restore";
+            showToast(err?.message || "Failed to restore review. Please retry.");
+          }
         };
         actionsBox.appendChild(pubBtn);
       }
@@ -3339,8 +3381,24 @@ async function renderReviewsView(container, options = {}) {
         const hideBtn = document.createElement("button");
         hideBtn.type = "button"; hideBtn.className = "admin-table-btn suspend"; hideBtn.textContent = "Hide";
         hideBtn.onclick = async () => {
-          const res = await updateAdminReviewStatus(rev.id, "hidden", currentAdmin.uid, "Hidden by administrator");
-          if (res.success) { showToast("Review hidden & worker rating recalculated."); rev.status = "hidden"; renderTable(); }
+          hideBtn.disabled = true;
+          hideBtn.textContent = "Saving...";
+          try {
+            const res = await updateAdminReviewStatus(rev.id, "hidden", currentAdmin.uid, "Hidden by administrator");
+            if (res && res.success) {
+              showToast("Review hidden & worker rating recalculated.");
+              rev.status = "hidden";
+              renderTable();
+            } else {
+              hideBtn.disabled = false;
+              hideBtn.textContent = "Hide";
+              showToast(res?.error || "Failed to hide review. Please retry.");
+            }
+          } catch (err) {
+            hideBtn.disabled = false;
+            hideBtn.textContent = "Hide";
+            showToast(err?.message || "Failed to hide review. Please retry.");
+          }
         };
         actionsBox.appendChild(hideBtn);
       }
@@ -4181,6 +4239,7 @@ async function renderChatModerationView(container, options = {}) {
   };
 
   const renderDetail = (chat) => {
+    stopAdminChatListener();
     detailCol.replaceChildren();
     if (!chat) {
       detailCol.appendChild(Object.assign(document.createElement("p"), { textContent: "Select a chat room on the left to inspect or freeze messaging." }));
@@ -4193,10 +4252,12 @@ async function renderChatModerationView(container, options = {}) {
     detailCol.appendChild(Object.assign(document.createElement("h3"), { textContent: `Chat #${chat.id}` }));
     const grid = document.createElement("div"); grid.className = "admin-detail-grid";
     const parts = Array.isArray(chat.participants) ? chat.participants : [];
+    const targetWorkerUid = String(chat.workerUid || chat.workerId || parts[1] || "");
+    const targetCustomerUid = String(chat.customerUid || chat.customerId || parts[0] || "");
     grid.append(
       createDetailItem("Status", frozen ? "Frozen (Read-Only)" : "Active"),
       createDetailItem("Last Activity", formatDateTime(chat.lastMessageAt || chat.updatedAt || chat.createdAt)),
-      createDetailItem("People in Chat", parts.length > 0 ? parts.join(", ") : "—", true),
+      createDetailItem("Participants", parts.length > 0 ? parts.join(", ") : "—", true),
       createDetailItem("Last Message Preview", chat.lastMessage || "No preview text", true)
     );
     detailCol.appendChild(grid);
@@ -4212,21 +4273,108 @@ async function renderChatModerationView(container, options = {}) {
         required: shouldFreeze, confirmText: shouldFreeze ? "Freeze Chat" : "Unfreeze Chat",
         onConfirm: async (reason) => {
           const res = await updateAdminChatFreezeStatus(chat.id, shouldFreeze, currentAdmin.uid, reason);
-          if (res.success) {
+          if (res && res.success) {
             chat.isFrozen = shouldFreeze; chat.frozenReason = shouldFreeze ? reason : "";
             showToast(shouldFreeze ? "Chat frozen." : "Chat unfrozen.");
             renderSplit();
-          } else showToast(res.error || "Update failed.");
+          } else showToast(res?.error || "Update failed.");
         }
       });
     };
     acts.appendChild(freezeBtn);
-    if (parts[1]) {
+    if (targetWorkerUid) {
       const openWBtn = Object.assign(document.createElement("button"), { type: "button", className: "admin-btn-subtle", textContent: "Open Worker Profile" });
-      openWBtn.onclick = () => { pendingOpenWorkerId = String(parts[1]); navigateToTab("workers"); };
+      openWBtn.onclick = () => { pendingOpenWorkerId = targetWorkerUid; navigateToTab("workers"); };
       acts.appendChild(openWBtn);
     }
     detailCol.appendChild(acts);
+
+    // Live Read-Only Transcript (canonical v25 chat-order.js sorting)
+    const txSection = document.createElement("div");
+    txSection.className = "admin-chat-transcript-wrap";
+    const txHead = document.createElement("div");
+    txHead.className = "admin-chat-transcript-head";
+    txHead.append(
+      Object.assign(document.createElement("strong"), { textContent: "Message Transcript (Read-Only)" }),
+      Object.assign(document.createElement("span"), { className: "admin-cell-sub", textContent: "Ordered chronologically via chat-order.js" })
+    );
+    const txList = document.createElement("div");
+    txList.className = "admin-chat-transcript";
+    txList.setAttribute("role", "log");
+    txList.setAttribute("aria-live", "polite");
+    txList.appendChild(Object.assign(document.createElement("div"), { className: "admin-cell-sub", textContent: "Loading messages..." }));
+    txSection.append(txHead, txList);
+    detailCol.appendChild(txSection);
+
+    const renderMessages = (rawMessages) => {
+      txList.replaceChildren();
+      const sorted = sortChatMessages(Array.isArray(rawMessages) ? rawMessages : []);
+      if (sorted.length === 0) {
+        txList.appendChild(Object.assign(document.createElement("div"), { className: "admin-cell-sub", textContent: "No messages recorded in this thread yet." }));
+        return;
+      }
+      sorted.forEach((msg) => {
+        const sender = String(msg.senderId || msg.senderUid || "");
+        const roleLabel = sender && targetWorkerUid && sender === targetWorkerUid
+          ? "Worker"
+          : (sender && targetCustomerUid && sender === targetCustomerUid ? "Customer" : "Participant");
+        const row = document.createElement("article");
+        row.className = `admin-chat-msg${roleLabel === "Worker" ? " is-worker" : ""}`;
+        const meta = document.createElement("div");
+        meta.className = "admin-chat-msg-meta";
+        const roleSpan = Object.assign(document.createElement("span"), {
+          className: `admin-status-pill ${roleLabel === "Worker" ? "info" : "active"}`,
+          textContent: `${roleLabel}${sender ? ` · ${sender.slice(0, 6)}` : ""}`
+        });
+        const isPending = Boolean(msg._hasPendingWrites === true || (msg.serverCreatedAt === null && Object.prototype.hasOwnProperty.call(msg, "serverCreatedAt")));
+        const timeText = isPending
+          ? "Pending sync"
+          : formatDateTime(msg.serverCreatedAt || msg.sentAt || msg.timestamp || msg.createdAt, "Unknown time");
+        const timeSpan = Object.assign(document.createElement("small"), { textContent: timeText });
+        meta.append(roleSpan, timeSpan);
+        const body = Object.assign(document.createElement("p"), {
+          className: "admin-chat-msg-text",
+          textContent: String(msg.text || msg.message || "")
+        });
+        row.append(meta, body);
+        txList.appendChild(row);
+      });
+    };
+
+    const thisChatId = String(chat.id);
+    activeAdminChatId = thisChatId;
+    const attachListener = () => {
+      txList.replaceChildren(Object.assign(document.createElement("div"), { className: "admin-cell-sub", textContent: "Loading messages..." }));
+      subscribeToFirestoreChatMessages(
+        thisChatId,
+        (msgs) => {
+          if (activeAdminChatId !== thisChatId) return;
+          renderMessages(msgs);
+        },
+        (err) => {
+          if (activeAdminChatId !== thisChatId) return;
+          txList.replaceChildren();
+          const errMsg = Object.assign(document.createElement("div"), {
+            className: "admin-alert-banner",
+            textContent: err?.message || "Unable to load messages for this chat."
+          });
+          const retryBtn = Object.assign(document.createElement("button"), {
+            type: "button",
+            className: "admin-btn-subtle",
+            textContent: "Retry Transcript"
+          });
+          retryBtn.onclick = attachListener;
+          txList.append(errMsg, retryBtn);
+        }
+      ).then((unsub) => {
+        if (activeAdminChatId !== thisChatId) {
+          if (typeof unsub === "function") try { unsub(); } catch (_) {}
+          return;
+        }
+        activeAdminChatUnsub = unsub;
+      }).catch(() => {});
+    };
+    attachListener();
   };
 
   const renderSplit = () => {
@@ -4584,6 +4732,8 @@ function mountAdminShell(adminSession) {
   signOutBtn.className = "admin-btn-subtle";
   signOutBtn.textContent = "Sign Out";
   signOutBtn.addEventListener("click", async () => {
+    stopAdminChatListener();
+    invalidateAdminStatsCache();
     await signOutAdmin();
     showToast("Signed out from administration session.");
   });
@@ -4844,6 +4994,8 @@ function openAdminCommandPalette() {
 }
 
 function unmountAdminShell() {
+  stopAdminChatListener();
+  invalidateAdminStatsCache();
   const appSection = document.getElementById("adminAppSection");
   if (appSection) {
     appSection.replaceChildren();
@@ -5007,7 +5159,7 @@ function initializeAdminApp() {
 
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = "ENTER COMMAND CENTER";
+        submitBtn.textContent = "Open Admin Workspace";
       }
 
       if (!res.success) {

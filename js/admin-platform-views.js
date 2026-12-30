@@ -107,7 +107,7 @@ const SETTING_FRIENDLY_LABELS = Object.freeze({
   sponsorTrackingEnabled: "Count Shop Ad Clicks",
   sponsoredWorkers: "Paid Top Placements",
   activeSeasonalPreset: "Season Banner",
-  emergencyFilterEnabled: "'Aaj Chahiye' Filter",
+  emergencyFilterEnabled: "Available Today Filter",
   services: "Services List",
   districts: "Districts List"
 });
@@ -575,9 +575,13 @@ export async function renderPlatformControlsView(container, ctx, options = {}) {
   const availH3 = document.createElement("h3");
   availH3.textContent = "Service & District Availability Overview";
   const availP = document.createElement("p");
-  const enabledServicesCount = config.services.filter((s) => s.enabled !== false).length;
-  const enabledDistrictsCount = config.districts.filter((d) => d.enabled !== false).length;
-  availP.textContent = `${enabledServicesCount} of ${config.services.length} service categories active · ${enabledDistrictsCount} of ${config.districts.length} Jammu & Kashmir districts active.`;
+  const safeServices = Array.isArray(config?.services) ? config.services : [];
+  const safeDistricts = Array.isArray(config?.districts) ? config.districts : [];
+  const safeDisabledServices = Array.isArray(config?.disabledServices) ? config.disabledServices : [];
+  const safeDisabledDistricts = Array.isArray(config?.disabledDistricts) ? config.disabledDistricts : [];
+  const enabledServicesCount = safeServices.filter((s) => s.enabled !== false).length;
+  const enabledDistrictsCount = safeDistricts.filter((d) => d.enabled !== false).length;
+  availP.textContent = `${enabledServicesCount} of ${safeServices.length} service categories active · ${enabledDistrictsCount} of ${safeDistricts.length} Jammu & Kashmir districts active.`;
   availText.append(availH3, availP);
 
   const manageTaxonomyBtn = document.createElement("button");
@@ -589,13 +593,13 @@ export async function renderPlatformControlsView(container, ctx, options = {}) {
   availHead.append(availText, manageTaxonomyBtn);
   availCard.appendChild(availHead);
 
-  if (config.disabledServices.length > 0 || config.disabledDistricts.length > 0) {
+  if (safeDisabledServices.length > 0 || safeDisabledDistricts.length > 0) {
     const disabledInfo = document.createElement("div");
     disabledInfo.className = "admin-tag-cloud";
-    config.disabledServices.forEach((s) => {
+    safeDisabledServices.forEach((s) => {
       disabledInfo.appendChild(createStatusPill(`Service Disabled: ${s}`, "disabled"));
     });
-    config.disabledDistricts.forEach((d) => {
+    safeDisabledDistricts.forEach((d) => {
       disabledInfo.appendChild(createStatusPill(`District Disabled: ${d}`, "disabled"));
     });
     availCard.appendChild(disabledInfo);
@@ -764,7 +768,7 @@ export async function renderPlatformControlsView(container, ctx, options = {}) {
   const heroH3 = document.createElement("h3");
   heroH3.textContent = "Homepage Hero Text";
   const heroP = document.createElement("p");
-  heroP.textContent = "Customize storefront headline, subtitle, coverage text, and CTA label.";
+  heroP.textContent = "Customize storefront headline, subtitle, coverage text, and CTA label. Keep the default text to preserve the v28 two-line layout and EN/HI switcher.";
   heroTitleWrap.append(heroH3, heroP);
   heroHead.appendChild(heroTitleWrap);
   heroCard.appendChild(heroHead);
