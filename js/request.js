@@ -132,6 +132,107 @@ function startRequestSuccessSubscription(requestId) {
 let isSubmitting = false;
 let savedDraft = null;
 
+const BOOKING_DRAFT_PREFIX = "jkfixhub_draft_booking_";
+let activeBookingDraftWorkerUid = null;
+let bookingDraftSaveTimer = null;
+
+function getBookingDraftKey(workerUid) {
+  const safeId = String(workerUid || "").replace(/[^a-z0-9_-]/gi, "");
+  return safeId ? `${BOOKING_DRAFT_PREFIX}${safeId}` : null;
+}
+
+function readBookingDraft(workerUid) {
+  const key = getBookingDraftKey(workerUid);
+  if (!key) return null;
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const description = typeof parsed.description === "string" ? parsed.description.slice(0, 1200) : "";
+    const location = typeof parsed.location === "string" ? parsed.location.slice(0, 160) : "";
+    const preferredTime = ["As soon as possible", "Today", "Tomorrow", "Flexible"].includes(parsed.preferredTime)
+      ? parsed.preferredTime
+      : "As soon as possible";
+    if (!description.trim() && !location.trim() && preferredTime === "As soon as possible") {
+      return null;
+    }
+    return { description, location, preferredTime };
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearBookingDraft(workerUid = activeBookingDraftWorkerUid) {
+  if (bookingDraftSaveTimer) {
+    clearTimeout(bookingDraftSaveTimer);
+    bookingDraftSaveTimer = null;
+  }
+  const key = getBookingDraftKey(workerUid);
+  if (key) {
+    try {
+      if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(key);
+    } catch (_) {}
+  }
+  const hint = document.getElementById("requestDraftHint");
+  if (hint) hint.hidden = true;
+}
+
+function ensureBookingDraftHint() {
+  let hint = document.getElementById("requestDraftHint");
+  if (hint) return hint;
+  const form = document.getElementById("requestForm");
+  if (!form || !form.parentElement) return null;
+  hint = document.createElement("div");
+  hint.id = "requestDraftHint";
+  hint.className = "v31-draft-hint";
+  hint.hidden = true;
+  const label = document.createElement("span");
+  label.textContent = "Draft restored";
+  const discard = document.createElement("button");
+  discard.type = "button";
+  discard.className = "v31-draft-discard";
+  discard.textContent = "Discard";
+  discard.addEventListener("click", () => {
+    clearBookingDraft(activeBookingDraftWorkerUid);
+    const descField = document.getElementById("requestDescription");
+    const locField = document.getElementById("requestLocation");
+    const prefField = document.getElementById("preferredTime");
+    if (descField) descField.value = "";
+    if (locField) locField.value = "";
+    if (prefField) prefField.value = "As soon as possible";
+  });
+  hint.append(label, discard);
+  form.parentElement.insertBefore(hint, form);
+  return hint;
+}
+
+function scheduleBookingDraftSave() {
+  if (!activeBookingDraftWorkerUid) return;
+  const workerUid = activeBookingDraftWorkerUid;
+  const key = getBookingDraftKey(workerUid);
+  if (!key) return;
+  if (bookingDraftSaveTimer) clearTimeout(bookingDraftSaveTimer);
+  bookingDraftSaveTimer = setTimeout(() => {
+    bookingDraftSaveTimer = null;
+    try {
+      if (typeof sessionStorage === "undefined") return;
+      const description = (document.getElementById("requestDescription")?.value || "").slice(0, 1200);
+      const location = (document.getElementById("requestLocation")?.value || "").slice(0, 160);
+      const prefVal = document.getElementById("preferredTime")?.value || "As soon as possible";
+      const preferredTime = ["As soon as possible", "Today", "Tomorrow", "Flexible"].includes(prefVal)
+        ? prefVal
+        : "As soon as possible";
+      if (!description.trim() && !location.trim() && preferredTime === "As soon as possible") {
+        sessionStorage.removeItem(key);
+        return;
+      }
+      sessionStorage.setItem(key, JSON.stringify({ description, location, preferredTime, savedAt: Date.now() }));
+    } catch (_) {}
+  }, 250);
+}
+
 function setRequestFeedback(message, isError = true, actionMode = false) {
   const feedback = document.getElementById("requestFeedback");
   if (!feedback) return;
@@ -355,6 +456,7 @@ export function initializeRequestFlow() {
     resetRequestForm(form, true);
     setSelectedWorker(worker.id);
     const selectedWorker = getSelectedWorker();
+    activeBookingDraftWorkerUid = selectedWorker ? String(selectedWorker.workerUid || selectedWorker.uid || selectedWorker.id) : null;
     const targetService = trigger.dataset.service || trigger.dataset.requestService || selectedWorker.service;
     const requestServiceSelect = document.getElementById("requestService");
     if (requestServiceSelect && selectedWorker) {
@@ -414,6 +516,32 @@ export function initializeRequestFlow() {
           sharedPhoneField.value = savedDraft.sharedPhone || currentUser?.phone || "";
         }
       }
+    }
+
+    // Restore session-scoped draft for this exact worker (if present and not overridden)
+    const sessionDraft = readBookingDraft(activeBookingDraftWorkerUid);
+    if (sessionDraft) {
+      const descField = document.getElementById("requestDescription");
+      const locField = document.getElementById("requestLocation");
+      const prefField = document.getElementById("preferredTime");
+      let restoredAny = false;
+      if (descField && !descField.value && sessionDraft.description) {
+        descField.value = sessionDraft.description;
+        restoredAny = true;
+      }
+      if (locField && !locField.value && sessionDraft.location) {
+        locField.value = sessionDraft.location;
+        restoredAny = true;
+      }
+      if (prefField && sessionDraft.preferredTime && sessionDraft.preferredTime !== "As soon as possible") {
+        prefField.value = sessionDraft.preferredTime;
+        restoredAny = true;
+      }
+      const hint = restoredAny ? ensureBookingDraftHint() : document.getElementById("requestDraftHint");
+      if (hint) hint.hidden = !restoredAny;
+    } else {
+      const hint = document.getElementById("requestDraftHint");
+      if (hint) hint.hidden = true;
     }
 
     // Surface platform availability notices immediately when opening modal
@@ -574,6 +702,11 @@ export function initializeRequestFlow() {
       setFieldError(sharedPhoneInput, "", sharedPhoneErrEl);
     });
   }
+
+  ["requestDescription", "requestLocation"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", scheduleBookingDraftSave);
+  });
+  document.getElementById("preferredTime")?.addEventListener("change", scheduleBookingDraftSave);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -794,6 +927,7 @@ export function initializeRequestFlow() {
       };
 
       savedDraft = null;
+      clearBookingDraft(activeBookingDraftWorkerUid);
       setCurrentRequest(submittedRequest);
       upsertStoredCustomerRequest(submittedRequest);
       refreshCustomerRequestSummary();

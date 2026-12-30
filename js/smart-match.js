@@ -165,7 +165,7 @@ export function matchProblemToTrade(rawQuery, workers = []) {
   if (!best) return null;
 
   const urgent = URGENT_PHRASES.some((up) => paddedQ.includes(` ${normalizeText(up)} `) || q.includes(normalizeText(up)));
-  const scope = urgent ? "visit" : "repair";
+  const scope = "repair";
   const rateEst = getFairRateEstimate(best.rule.trade, scope);
 
   return {

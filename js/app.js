@@ -19,6 +19,7 @@ import { initializeBrandReveal } from "./brand-reveal.js";
 import { initializeTheme } from "./theme.js";
 import { initializeSmartHome } from "./smart-home.js";
 import { initializePwa } from "./pwa.js";
+import { initCrashGuard } from "./crash-guard.js";
 import { initScrollReveals, triggerCelebration, bindBrandTapEasterEgg } from "./fx-celebrations.js";
 import { buildFairRateEstimatorNode, getFairRateEstimate } from "./fair-rate.js";
 import { closeTrustPopover } from "./compare-trust.js";
@@ -121,6 +122,7 @@ async function resolveInitialWorkerDeepLink(searchHandle) {
 }
 
 function initializeApp() {
+  initCrashGuard();
   initializeTheme();
   hydrateIcons(document);
   initializeI18n();

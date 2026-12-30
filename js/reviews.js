@@ -49,7 +49,8 @@ import {
   REVIEW_POSITIVE_TAGS,
   REVIEW_CRITICAL_TAGS,
   REVIEW_EDIT_WINDOW_MS,
-  sanitizeReviewTags
+  sanitizeReviewTags,
+  getReviewTagDisplayLabel
 } from "./security.js";
 import {
   createFirestoreReview,
@@ -186,6 +187,133 @@ function formatReviewDate(raw) {
   }
 }
 
+const REVIEW_DRAFT_PREFIX = "jkfixhub_draft_review_";
+let activeReviewDraftKey = null;
+let reviewDraftSaveTimer = null;
+
+function getReviewDraftKey(kind, targetId) {
+  const safeKind = String(kind || "verified").replace(/[^a-z0-9_-]/gi, "");
+  const safeId = String(targetId || "").replace(/[^a-z0-9_-]/gi, "");
+  return safeId ? `${REVIEW_DRAFT_PREFIX}${safeKind}_${safeId}` : null;
+}
+
+function readReviewDraft(key) {
+  if (!key) return null;
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const rating = Math.max(1, Math.min(5, Number(parsed.rating) || 5));
+    const tags = sanitizeReviewTags(Array.isArray(parsed.tags) ? parsed.tags : []);
+    const text = typeof parsed.text === "string" ? parsed.text.slice(0, MAX_REVIEW_LENGTH) : "";
+    if (!text.trim() && tags.length === 0 && rating === 5) return null;
+    return { rating, tags, text };
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearReviewDraft(key = activeReviewDraftKey) {
+  if (reviewDraftSaveTimer) {
+    clearTimeout(reviewDraftSaveTimer);
+    reviewDraftSaveTimer = null;
+  }
+  if (key) {
+    try {
+      if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(key);
+    } catch (_) {}
+  }
+  setReviewDraftHintVisible(false);
+}
+
+function ensureReviewDraftHint() {
+  let hint = document.getElementById("reviewDraftNotice");
+  if (hint) return hint;
+  const form = document.getElementById("reviewForm");
+  if (!form || !form.parentElement) return null;
+  hint = document.createElement("div");
+  hint.id = "reviewDraftNotice";
+  hint.className = "v31-draft-hint";
+  hint.hidden = true;
+  const label = document.createElement("span");
+  label.textContent = "Draft restored";
+  const discard = document.createElement("button");
+  discard.type = "button";
+  discard.className = "v31-draft-discard";
+  discard.textContent = "Discard";
+  discard.addEventListener("click", () => {
+    clearReviewDraft(activeReviewDraftKey);
+    const f = document.getElementById("reviewForm");
+    if (f) f.reset();
+    document.querySelectorAll('input[name="reviewRating"]').forEach((input) => {
+      input.checked = input.value === "5";
+    });
+    updateStarSelectionUI(5);
+    renderQuickTagButtonsForRating(5, []);
+    setSelectedExperienceTags([]);
+    updateReviewCharCount();
+    setReviewError("");
+  });
+  hint.append(label, discard);
+  form.parentElement.insertBefore(hint, form);
+  return hint;
+}
+
+function setReviewDraftHintVisible(visible) {
+  const hint = visible ? ensureReviewDraftHint() : document.getElementById("reviewDraftNotice");
+  if (hint) hint.hidden = !visible;
+}
+
+function scheduleReviewDraftSave() {
+  if (!activeReviewDraftKey) return;
+  const key = activeReviewDraftKey;
+  if (reviewDraftSaveTimer) clearTimeout(reviewDraftSaveTimer);
+  reviewDraftSaveTimer = setTimeout(() => {
+    reviewDraftSaveTimer = null;
+    try {
+      if (typeof sessionStorage === "undefined") return;
+      const ratingInput = document.querySelector('input[name="reviewRating"]:checked');
+      const rating = Math.max(1, Math.min(5, Number(ratingInput?.value) || 5));
+      const tags = getSelectedExperienceTags();
+      const text = (document.getElementById("reviewTextInput")?.value || "").slice(0, MAX_REVIEW_LENGTH);
+      if (!text.trim() && tags.length === 0 && rating === 5) {
+        sessionStorage.removeItem(key);
+        return;
+      }
+      sessionStorage.setItem(key, JSON.stringify({ rating, tags, text, savedAt: Date.now() }));
+    } catch (_) {}
+  }, 250);
+}
+
+function applySavedReviewDraftIfPresent(key, baseRating = 5, baseTags = []) {
+  activeReviewDraftKey = key;
+  const draft = readReviewDraft(key);
+  if (!draft) {
+    setReviewDraftHintVisible(false);
+    document.querySelectorAll('input[name="reviewRating"]').forEach((input) => {
+      input.checked = Number(input.value) === Number(baseRating);
+    });
+    renderQuickTagButtonsForRating(baseRating, baseTags);
+    updateStarSelectionUI(baseRating);
+    setSelectedExperienceTags(baseTags);
+    updateReviewCharCount();
+    return false;
+  }
+  document.querySelectorAll('input[name="reviewRating"]').forEach((input) => {
+    input.checked = Number(input.value) === draft.rating;
+  });
+  renderQuickTagButtonsForRating(draft.rating, draft.tags);
+  updateStarSelectionUI(draft.rating);
+  setSelectedExperienceTags(draft.tags);
+  const textInput = document.getElementById("reviewTextInput");
+  if (textInput) textInput.value = draft.text;
+  updateReviewCharCount();
+  setReviewDraftHintVisible(true);
+  return true;
+}
+
 function renderQuickTagButtonsForRating(ratingVal, preserveTags = []) {
   const group = document.getElementById("reviewTagsGroup");
   if (!group) return;
@@ -199,7 +327,7 @@ function renderQuickTagButtonsForRating(ratingVal, preserveTags = []) {
     btn.className = `review-tag-chip${isCritical ? " is-critical-chip" : ""}${active ? " is-selected" : ""}`;
     btn.dataset.reviewTag = tagName;
     btn.setAttribute("aria-pressed", active ? "true" : "false");
-    setTextContent(btn, tagName);
+    setTextContent(btn, getReviewTagDisplayLabel(tagName));
     return btn;
   });
   group.replaceChildren(...chips);
@@ -270,15 +398,15 @@ export function triggerChillaiKalanCelebration({ rating = 5, isEdit = false } = 
 
   const heading = document.createElement("strong");
   heading.className = "ck-title";
-  setTextContent(heading, isEdit ? "Review update ho gaya!" : "Shukriya! Review mil gaya");
+  setTextContent(heading, isEdit ? "Review updated" : "Thank you! Review submitted");
 
   const sub = document.createElement("p");
   sub.className = "ck-subtitle";
   setTextContent(
     sub,
     winterMode
-      ? "Chillai Kalan ki sardi mein aapka feedback garam-joshi lata hai."
-      : "Aapka honest feedback Shopian ke genuine workers ko madad karta hai."
+      ? "Your honest feedback brings warmth through Chillai Kalan."
+      : "Your honest feedback helps genuine workers in Shopian."
   );
 
   const pill = document.createElement("span");
@@ -295,7 +423,7 @@ export function triggerChillaiKalanCelebration({ rating = 5, isEdit = false } = 
 
 function updateStarSelectionUI(selectedValue) {
   const ratingVal = Math.max(1, Math.min(5, Number(selectedValue) || 5));
-  const labelText = REVIEW_RATING_LABELS[ratingVal] || "Zabardast!";
+  const labelText = REVIEW_RATING_LABELS[ratingVal] || "Excellent!";
   const labelEl = document.getElementById("reviewRatingLabel");
   if (labelEl) {
     setTextContent(labelEl, `${ratingVal} / 5 · ${labelText}`);
@@ -458,14 +586,8 @@ export async function openLeaveReviewModal(requestId) {
   const editNotice = document.getElementById("reviewEditNotice");
   if (editNotice) editNotice.hidden = true;
 
-  // Default to 5 stars selected
-  const starInputs = document.querySelectorAll('input[name="reviewRating"]');
-  starInputs.forEach((input) => {
-    input.checked = input.value === "5";
-  });
-  updateStarSelectionUI(5);
-  setSelectedExperienceTags([]);
-  updateReviewCharCount();
+  // Default to 5 stars selected (or restore session draft for this booking)
+  applySavedReviewDraftIfPresent(getReviewDraftKey("verified", requestId), 5, []);
 
   closeModal("customerRequestsModal");
   closeModal("customerRequestDetailsModal");
@@ -559,12 +681,7 @@ export async function openUnverifiedReviewModal(workerOrId) {
     editNotice.hidden = false;
   }
 
-  document.querySelectorAll('input[name="reviewRating"]').forEach((input) => {
-    input.checked = input.value === "5";
-  });
-  updateStarSelectionUI(5);
-  setSelectedExperienceTags([]);
-  updateReviewCharCount();
+  applySavedReviewDraftIfPresent(getReviewDraftKey("unverified", workerUid), 5, []);
 
   closeModal("profileModal");
   openModal("reviewModal");
@@ -706,15 +823,9 @@ export async function openEditReviewModal(reviewIdOrRequestId) {
   }
 
   const currentRating = Number(review.rating) || 5;
-  document.querySelectorAll('input[name="reviewRating"]').forEach((input) => {
-    input.checked = Number(input.value) === currentRating;
-  });
-  updateStarSelectionUI(currentRating);
-  setSelectedExperienceTags(review.tags || []);
-
   const textInput = document.getElementById("reviewTextInput");
   if (textInput) textInput.value = review.text || "";
-  updateReviewCharCount();
+  applySavedReviewDraftIfPresent(getReviewDraftKey("edit", review.id), currentRating, review.tags || []);
 
   closeModal("reviewViewModal");
   closeModal("customerRequestsModal");
@@ -769,7 +880,7 @@ export async function openViewReviewModal(requestIdOrReviewId) {
       tags.forEach((tag) => {
         const chip = document.createElement("span");
         chip.className = "review-tag-pill";
-        setTextContent(chip, tag);
+        setTextContent(chip, getReviewTagDisplayLabel(tag));
         tagsWrap.appendChild(chip);
       });
       tagsWrap.hidden = false;
@@ -927,7 +1038,7 @@ export function buildReviewCard(review, isCurrentWorker = false, badgeMap = null
     for (const t of tags) {
       const chip = document.createElement("span");
       chip.className = "review-tag-pill";
-      setTextContent(chip, t);
+      setTextContent(chip, getReviewTagDisplayLabel(t));
       tagsRow.appendChild(chip);
     }
     card.appendChild(tagsRow);
@@ -1282,18 +1393,18 @@ async function handleReviewFormSubmit(event) {
   event.preventDefault();
   if (isSubmittingReview) return;
   if (!activeReviewRequestId && !activeEditReviewId && !activeUnverifiedWorker) {
-    setReviewError("Booking details nahi mile. Please close karke dubara kholo.");
+    setReviewError("Booking details not found. Please close and reopen this form.");
     return;
   }
 
   const ratingInput = document.querySelector('input[name="reviewRating"]:checked');
   const textInput = document.getElementById("reviewTextInput");
   if (!ratingInput) {
-    setReviewError("Pehle 1 se 5 star chuno.");
+    setReviewError("Please select a rating from 1 to 5 stars first.");
     return;
   }
   if (!textInput) {
-    setReviewError("Review form load nahi hua. Please page refresh karo.");
+    setReviewError("Review form failed to load. Please refresh the page.");
     return;
   }
 
@@ -1302,7 +1413,7 @@ async function handleReviewFormSubmit(event) {
   const tags = getSelectedExperienceTags();
 
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    setReviewError("Pehle 1 se 5 star chuno.");
+    setReviewError("Please select a rating from 1 to 5 stars first.");
     return;
   }
 
@@ -1484,6 +1595,8 @@ async function handleReviewFormSubmit(event) {
       }
     }
 
+    clearReviewDraft(activeReviewDraftKey);
+    activeReviewDraftKey = null;
     lastSubmittedReviewId = savedIdForView;
     activeReviewRequestId = null;
     activeUnverifiedWorker = null;
@@ -1591,10 +1704,16 @@ export function initializeReviews() {
       if (evt.target && evt.target.name === "reviewRating") {
         updateStarSelectionUI(evt.target.value);
       }
+      scheduleReviewDraftSave();
     });
   }
   if (replyForm) replyForm.addEventListener("submit", handleWorkerReplyFormSubmit);
-  if (reviewTextInput) reviewTextInput.addEventListener("input", updateReviewCharCount);
+  if (reviewTextInput) {
+    reviewTextInput.addEventListener("input", () => {
+      updateReviewCharCount();
+      scheduleReviewDraftSave();
+    });
+  }
   if (workerReplyInput) workerReplyInput.addEventListener("input", updateReplyCharCount);
 
   document.addEventListener("keydown", (evt) => {
@@ -1611,13 +1730,14 @@ export function initializeReviews() {
       if (!pressed) {
         const curCount = document.querySelectorAll('#reviewTagsGroup [data-review-tag][aria-pressed="true"]').length;
         if (curCount >= 4) {
-          setReviewError("Max 4 quick tags select kar sakte ho.");
+          setReviewError("You can select up to 4 quick tags.");
           return;
         }
       }
       setReviewError("");
       tagBtn.setAttribute("aria-pressed", pressed ? "false" : "true");
       tagBtn.classList.toggle("is-selected", !pressed);
+      scheduleReviewDraftSave();
       return;
     }
 

@@ -2244,6 +2244,14 @@ export function demoLogout() {
   try {
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.removeItem("jk_dismiss_verification_customer");
+      const keysToRemove = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k && (k.startsWith("jkfixhub_draft_booking_") || k.startsWith("jkfixhub_draft_review_"))) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => sessionStorage.removeItem(k));
     }
   } catch (_) {}
   updateAccountControls();

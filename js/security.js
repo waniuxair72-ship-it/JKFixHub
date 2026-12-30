@@ -192,12 +192,29 @@ export const REVIEW_CRITICAL_TAGS = Object.freeze([
   "Behavior issue"
 ]);
 
+export const REVIEW_TAG_DISPLAY_LABELS = Object.freeze({
+  "Time par aaya": "On time",
+  "Saaf kaam": "Clean work",
+  "Fair rate": "Fair rate",
+  "Polite behavior": "Polite",
+  "Quick fix": "Quick fix",
+  "Late aaya": "Arrived late",
+  "Price issue": "Pricing issue",
+  "Kaam adhura": "Incomplete work",
+  "Behavior issue": "Behavior issue"
+});
+
+export function getReviewTagDisplayLabel(tag) {
+  if (typeof tag !== "string") return "";
+  return REVIEW_TAG_DISPLAY_LABELS[tag] || tag;
+}
+
 export const REVIEW_RATING_LABELS = Object.freeze({
-  1: "Kharab",
-  2: "Theek-thaak",
-  3: "Sahi",
-  4: "Bahut Achha",
-  5: "Zabardast!"
+  1: "Poor",
+  2: "Fair",
+  3: "Good",
+  4: "Very Good",
+  5: "Excellent!"
 });
 
 export const REVIEW_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
