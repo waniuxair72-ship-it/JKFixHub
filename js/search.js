@@ -607,7 +607,7 @@ export function initializeSearch({ showToast } = {}) {
       shareBtn.appendChild(sp);
       shareBtn.addEventListener("click", async () => {
         const inviteUrl = "https://waniuxair72-ship-it.github.io/JKFixHub/";
-        const shareText = "Shopian ke trusted mistri aur technicians JKFixHub par jud sakte hain — direct booking, zero commission!";
+        const shareText = "Trusted local technicians in J&K can join JKFixHub — direct bookings, zero commission.";
         if (navigator.share) {
           try {
             await navigator.share({ title: "Join JKFixHub", text: shareText, url: inviteUrl });
@@ -866,9 +866,11 @@ export function initializeSearch({ showToast } = {}) {
     const text = document.createElement("span");
     const strong = document.createElement("strong");
     setTextContent(strong, match.trade);
+    const compactRate = String(match.rateRangeHint || "").replace(/\s*–\s*/g, "–");
     text.append(
+      document.createTextNode("Matched: "),
       strong,
-      document.createTextNode(` match${match.urgent ? " · Urgent" : ""} · ${match.rateRangeHint}`)
+      document.createTextNode(`${match.urgent ? " · Urgent" : ""} · Est. ${compactRate}`)
     );
 
     const acts = document.createElement("div");

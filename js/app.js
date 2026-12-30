@@ -127,7 +127,8 @@ function initializeApp() {
   const previewRateEl = document.getElementById("p7PreviewRate");
   if (previewRateEl) {
     const est = getFairRateEstimate("Geyser / Heater", "repair");
-    setTextContent(previewRateEl, `${est.trade} · ${est.label}`);
+    const compactLabel = est.label.replace(/\s*–\s*/g, "–");
+    setTextContent(previewRateEl, `${est.trade} · ${compactLabel}`);
   }
   initializeStore();
   initializeNavigation();
@@ -307,9 +308,10 @@ function initializeApp() {
     const hEl = document.querySelector(".hero-headline");
     if (hEl && !hEl.querySelector("[data-i18n='hero.headline.a']")) {
       const a = document.createElement("span");
+      a.className = "p7-headline-lead";
       a.setAttribute("data-i18n", "hero.headline.a");
       const b = document.createElement("span");
-      b.className = "hero-headline-accent";
+      b.className = "p7-headline-accent";
       b.setAttribute("data-i18n", "hero.headline.b");
       hEl.replaceChildren(a, document.createTextNode(" "), b);
     }
@@ -324,12 +326,18 @@ function initializeApp() {
     if (covBadge && covBadge.textContent) {
       covBadge.textContent = covBadge.textContent.replace(/^📍\s*/, "").trim();
     }
-    const isDefaultHeadline = !cfg?.heroHeadline || cfg.heroHeadline === "The right help. Right around you.";
-    const isDefaultSubtitle = !cfg?.heroSubtitle || cfg.heroSubtitle === "Find trusted local repair services.";
+    const isDefaultHeadline =
+      !cfg?.heroHeadline ||
+      cfg.heroHeadline === "The right help. Right around you." ||
+      cfg.heroHeadline === "Trusted local pros. Booked directly.";
+    const isDefaultSubtitle =
+      !cfg?.heroSubtitle ||
+      cfg.heroSubtitle === "Find trusted local repair services." ||
+      cfg.heroSubtitle === "Direct access to verified electricians, plumbers, and technicians across J&K. Zero commission.";
     if (isDefaultHeadline && isDefaultSubtitle) {
       restoreHeroI18n(getCurrentLang());
-    } else if (getCurrentLang() === "en") {
-      applyI18n("en", document);
+    } else if (getCurrentLang() === "hinglish") {
+      applyI18n("hinglish", document);
     }
     hydrateIcons(document);
   };

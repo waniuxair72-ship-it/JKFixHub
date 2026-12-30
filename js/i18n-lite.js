@@ -1,38 +1,82 @@
 // ============================================================================
-// #I18N_LITE — Lightweight EN | Hinglish Storefront Copy Switcher (Phase 7)
+// #I18N_LITE — Lightweight EN | HI Storefront Copy Switcher (v28: English-First)
 // ============================================================================
 // Zero dependencies, zero Firestore reads, zero page reload.
-// Default: "hinglish" (preserves current Shopian copy). Persisted in localStorage.
-// Safe: uses textContent / attribute updates only (no innerHTML).
+// Default: "en" (professional English). Storage key bumped to jkfixhub_lang_v2
+// so legacy auto-saved "hinglish" sessions migrate cleanly to English.
 // ============================================================================
 
-export const LANG_STORAGE_KEY = "jkfixhub_lang";
+export const LANG_STORAGE_KEY = "jkfixhub_lang_v2";
 
 export const COPY_DICT = Object.freeze({
-  hinglish: Object.freeze({
-    "hero.eyebrow": "Shopian · Local Verified Directory",
-    "hero.headline.a": "Sahi mistri.",
-    "hero.headline.b": "Aapke bilkul paas.",
-    "hero.subtitle": "Geyser, bijli, plumbing — seedha trusted local mistri se connect ho, bina middleman commission.",
+  en: Object.freeze({
+    "hero.eyebrow": "VERIFIED LOCAL SERVICES",
+    "hero.headline.a": "Trusted local pros.",
+    "hero.headline.b": "Booked directly.",
+    "hero.subtitle": "Direct access to verified electricians, plumbers, and technicians across J&K. Zero commission.",
     "hero.cta.find": "Find a Worker",
     "hero.cta.join": "Join as a Worker",
-    "hero.trust.direct": "Direct Contact",
-    "hero.trust.rates": "Clear ₹ Rate Guide",
-    "hero.trust.pwa": "Offline-Ready PWA",
-    "hero.coverage": "Shopian · Srinagar · Anantnag · Pulwama · Baramulla · Jammu & more",
-    "preview.eyebrow": "LIVE FLOW",
-    "preview.tag": "Shopian Pilot",
-    "preview.step1.k": "Problem",
+    "hero.meta": "Direct contact · Fair rate guide · Offline ready",
+    "preview.eyebrow": "HOW IT WORKS",
+    "preview.step1.k": "PROBLEM",
+    "preview.step1.v": "Water heater not heating",
+    "preview.step2.k": "MATCH",
+    "preview.step3.k": "BOOKED",
+    "preview.step3.v": "Direct call & Job Pass",
+    "cats.heading": "Browse by trade",
+    "cats.sub": "Pick a trade to view available local pros",
+    "cat.all": "All Trades",
+    "cat.electrician": "Electrician",
+    "cat.plumbing": "Plumbing",
+    "cat.carpentry": "Carpentry",
+    "cat.appliance": "Appliances",
+    "cat.washing": "Washing",
+    "cat.fridge": "Fridge",
+    "cat.heater": "Geyser",
+    "cat.tv": "TV & Elec.",
+    "search.title": "Find a Local Specialist",
+    "search.placeholder": "Search by issue, trade, or name...",
+    "search.submit": "Search",
+    "search.filters": "Filters",
+    "search.areasLabel": "Shopian locality (optional):",
+    "search.urgent": "Available Today",
+    "search.rateGuide": "Rate Guide (₹)",
+    "search.resetAll": "Reset All",
+    "search.promptTitle": "Find a local pro in J&K",
+    "search.promptBody": "Search by issue, trade, or worker name to view available specialists.",
+    "how.s1.title": "Describe the issue",
+    "how.s1.body": "Type in English or Hinglish (like “water leak” or “geyser garam nahi”) to match the right trade.",
+    "how.s2.title": "Compare & verify",
+    "how.s2.body": "Compare up to 3 local pros side by side and tap any badge to see what it means.",
+    "how.s3.title": "Book directly",
+    "how.s3.body": "Send a request with zero middleman fee and save your QR Job Pass.",
+    "empty.title": "No matching workers yet.",
+    "empty.body": "Try another trade or invite a trusted local pro to join.",
+    "empty.showAllTrades": "Show All Trades",
+    "empty.allDistricts": "All Districts",
+    "empty.reset": "Reset Filters",
+    "empty.shareInvite": "Share Invite",
+    "empty.joinWorker": "Join as a Worker",
+    "contact.rateTip": "Confirm the final rate and scope before work begins.",
+    "footer.trust": "Built for J&K · Direct contact · Offline-ready PWA",
+    "footer.langLabel": "Language"
+  }),
+  hinglish: Object.freeze({
+    "hero.eyebrow": "VERIFIED LOCAL SERVICES",
+    "hero.headline.a": "Sahi mistri.",
+    "hero.headline.b": "Seedha booking.",
+    "hero.subtitle": "Bijli, plumbing aur repair technicians se seedha connect ho. Zero commission.",
+    "hero.cta.find": "Find a Worker",
+    "hero.cta.join": "Join as a Worker",
+    "hero.meta": "Direct contact · Fair rate guide · Offline ready",
+    "preview.eyebrow": "HOW IT WORKS",
+    "preview.step1.k": "PROBLEM",
     "preview.step1.v": "Geyser garam nahi",
-    "preview.step2.k": "Smart Match",
-    "preview.step2.suffix": "Est. Guide",
-    "preview.step3.k": "Booked",
-    "preview.step3.v": "Direct Call / Job Pass Ready",
-    "preview.pill1": "Problem",
-    "preview.pill2": "Match",
-    "preview.pill3": "Booked",
+    "preview.step2.k": "MATCH",
+    "preview.step3.k": "BOOKED",
+    "preview.step3.v": "Direct call & Job Pass",
     "cats.heading": "Kya kaam karwana hai?",
-    "cats.sub": "1-tap trade chuno aur seedha local workers dekho",
+    "cats.sub": "Trade chuno aur seedha local workers dekho",
     "cat.all": "All Trades",
     "cat.electrician": "Electrician",
     "cat.plumbing": "Plumbing",
@@ -43,109 +87,49 @@ export const COPY_DICT = Object.freeze({
     "cat.heater": "Geyser",
     "cat.tv": "TV & Elec.",
     "search.title": "Verified Specialist Dhundo",
-    "search.placeholder": "e.g. geyser, nal leak, bijli...",
+    "search.placeholder": "Issue, trade, ya naam likho...",
     "search.submit": "Search",
     "search.filters": "Filters",
     "search.areasLabel": "Shopian ilaka (optional):",
-    "search.urgent": "Aaj Chahiye (Urgent)",
+    "search.urgent": "Aaj Available",
     "search.rateGuide": "Rate Guide (₹)",
     "search.resetAll": "Reset All",
-    "search.promptTitle": "Shopian & J&K mein helper dhundo",
-    "search.promptBody": "Upar apna kaam likho ya trade/area chuno — verified local specialists yahan dikhenge.",
-    "how.s1.title": "Problem Likho",
-    "how.s1.body": "English ya Hinglish mein likho (jaise “nal leak” ya “geyser garam nahi”) — sahi trade turant milega.",
-    "how.s2.title": "Compare & Trust Check",
-    "how.s2.body": "Ek saath 3 local workers compare karo aur badge par tap karke uska asli matlab dekho.",
-    "how.s3.title": "Direct Worker Booking",
-    "how.s3.body": "Bina middleman fee seedha request bhejo aur apna QR Job Pass download karo.",
-    "empty.title": "Is category mein abhi kam workers hain",
-    "empty.body": "Is category mein abhi aur workers jud rahe hain — kisi jaan-pehchaan ke mistri ko refer karein.",
+    "search.promptTitle": "J&K mein helper dhundo",
+    "search.promptBody": "Upar kaam, trade ya naam likho — available specialists yahan dikhenge.",
+    "how.s1.title": "Problem likho",
+    "how.s1.body": "English ya Hinglish mein likho (jaise “nal leak” ya “geyser garam nahi”) — sahi trade milega.",
+    "how.s2.title": "Compare & verify",
+    "how.s2.body": "Ek saath 3 local workers compare karo aur badge par tap karke uska matlab dekho.",
+    "how.s3.title": "Seedha book karo",
+    "how.s3.body": "Bina middleman fee request bhejo aur apna QR Job Pass save karo.",
+    "empty.title": "Abhi matching workers nahi mile.",
+    "empty.body": "Doosra trade try karo ya kisi trusted local mistri ko invite karo.",
     "empty.showAllTrades": "Show All Trades",
     "empty.allDistricts": "All Districts",
     "empty.reset": "Reset Filters",
     "empty.shareInvite": "Share Invite",
     "empty.joinWorker": "Join as a Worker",
-    "contact.rateTip": "Kaam shuru hone se pehle final rate aur scope direct confirm kar lein.",
-    "footer.trust": "Shopian ke liye bana · Seedha worker contact · Offline-ready PWA",
-    "footer.langLabel": "Language"
-  }),
-  en: Object.freeze({
-    "hero.eyebrow": "Shopian · Local Verified Directory",
-    "hero.headline.a": "The right help.",
-    "hero.headline.b": "Right around you.",
-    "hero.subtitle": "Geyser, electrical, plumbing — connect directly with trusted local pros with zero middleman commission.",
-    "hero.cta.find": "Find a Worker",
-    "hero.cta.join": "Join as a Worker",
-    "hero.trust.direct": "Direct Contact",
-    "hero.trust.rates": "Clear ₹ Rate Guide",
-    "hero.trust.pwa": "Offline-Ready PWA",
-    "hero.coverage": "Shopian · Srinagar · Anantnag · Pulwama · Baramulla · Jammu & more",
-    "preview.eyebrow": "LIVE FLOW",
-    "preview.tag": "Shopian Pilot",
-    "preview.step1.k": "Problem",
-    "preview.step1.v": "Geyser not heating",
-    "preview.step2.k": "Smart Match",
-    "preview.step2.suffix": "Est. Guide",
-    "preview.step3.k": "Booked",
-    "preview.step3.v": "Direct Call / Job Pass Ready",
-    "preview.pill1": "Problem",
-    "preview.pill2": "Match",
-    "preview.pill3": "Booked",
-    "cats.heading": "What do you need fixed?",
-    "cats.sub": "Pick a trade in one tap to browse local pros",
-    "cat.all": "All Trades",
-    "cat.electrician": "Electrician",
-    "cat.plumbing": "Plumbing",
-    "cat.carpentry": "Carpentry",
-    "cat.appliance": "Appliances",
-    "cat.washing": "Washing",
-    "cat.fridge": "Fridge",
-    "cat.heater": "Geyser",
-    "cat.tv": "TV & Elec.",
-    "search.title": "Find a Verified Specialist",
-    "search.placeholder": "e.g. geyser, tap leak, electrician...",
-    "search.submit": "Search",
-    "search.filters": "Filters",
-    "search.areasLabel": "Shopian locality (optional):",
-    "search.urgent": "Needed Today (Urgent)",
-    "search.rateGuide": "Rate Guide (₹)",
-    "search.resetAll": "Reset All",
-    "search.promptTitle": "Find a helper in Shopian & J&K",
-    "search.promptBody": "Type your problem above or pick a trade and area to see verified local specialists.",
-    "how.s1.title": "Describe the Problem",
-    "how.s1.body": "Type in English or Hinglish (like “tap leak” or “geyser not heating”) to find the right trade fast.",
-    "how.s2.title": "Compare & Trust Check",
-    "how.s2.body": "Compare up to 3 local workers side by side and tap any badge to see why it is shown.",
-    "how.s3.title": "Direct Worker Booking",
-    "how.s3.body": "Send a request directly with zero middleman fee and download your QR Job Pass.",
-    "empty.title": "More workers joining this trade",
-    "empty.body": "More local workers are joining this category soon — know a trusted technician? Share an invite.",
-    "empty.showAllTrades": "Show All Trades",
-    "empty.allDistricts": "All Districts",
-    "empty.reset": "Reset Filters",
-    "empty.shareInvite": "Share Invite",
-    "empty.joinWorker": "Join as a Worker",
-    "contact.rateTip": "Confirm final rate and job scope directly before work begins.",
-    "footer.trust": "Built for Shopian · Direct worker contact · Offline-ready PWA",
+    "contact.rateTip": "Kaam shuru hone se pehle final rate aur scope confirm kar lein.",
+    "footer.trust": "J&K ke liye bana · Direct contact · Offline-ready PWA",
     "footer.langLabel": "Language"
   })
 });
 
 function normalizeLang(val) {
-  return val === "en" ? "en" : "hinglish";
+  return val === "hinglish" || val === "hi" ? "hinglish" : "en";
 }
 
 export function getCurrentLang() {
   try {
     return normalizeLang(localStorage.getItem(LANG_STORAGE_KEY));
   } catch (_) {
-    return "hinglish";
+    return "en";
   }
 }
 
 export function t(key, lang = getCurrentLang()) {
   const safe = normalizeLang(lang);
-  return COPY_DICT[safe]?.[key] ?? COPY_DICT.hinglish[key] ?? key;
+  return COPY_DICT[safe]?.[key] ?? COPY_DICT.en[key] ?? key;
 }
 
 export function applyI18n(lang = getCurrentLang(), root = document) {
@@ -174,7 +158,8 @@ export function applyI18n(lang = getCurrentLang(), root = document) {
   });
 
   root.querySelectorAll("[data-lang-choice]").forEach((btn) => {
-    const active = btn.getAttribute("data-lang-choice") === safe;
+    const choice = normalizeLang(btn.getAttribute("data-lang-choice"));
+    const active = choice === safe;
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   });
@@ -206,7 +191,7 @@ export function initializeI18n() {
     const btn = target.closest("[data-lang-choice]");
     if (!btn) return;
     const choice = btn.getAttribute("data-lang-choice");
-    if (choice === "en" || choice === "hinglish") {
+    if (choice === "en" || choice === "hinglish" || choice === "hi") {
       setCurrentLang(choice);
     }
   });
