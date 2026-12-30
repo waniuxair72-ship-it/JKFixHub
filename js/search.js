@@ -858,7 +858,7 @@ export function initializeSearch({ showToast } = {}) {
     const raw = keywordInput?.value || "";
     const match = matchProblemToTrade(raw, getWorkers());
     bar.replaceChildren();
-    if (!match) {
+    if (!match || !isServiceCurrentlyEnabled(match.filterVal, getCachedPlatformConfig())) {
       bar.hidden = true;
       return;
     }

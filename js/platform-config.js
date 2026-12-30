@@ -1304,7 +1304,7 @@ export function syncPlatformDropdowns(config = cachedPlatformConfig) {
   const serviceSelectIds = [
     { id: "authWorkerService", includeAll: false, placeholder: "Select primary service", showDisabled: false },
     { id: "requestService", includeAll: false, placeholder: null, showDisabled: true },
-    { id: "serviceFilter", includeAll: true, placeholder: "All services", showDisabled: true }
+    { id: "serviceFilter", includeAll: true, placeholder: "All services", showDisabled: false }
   ];
 
   for (const cfg of serviceSelectIds) {
@@ -1335,8 +1335,13 @@ export function syncPlatformDropdowns(config = cachedPlatformConfig) {
 
     if (prevVal && list.some((s) => s.name === prevVal && s.enabled !== false)) {
       sel.value = prevVal;
+    } else if (cfg.id === "serviceFilter" && prevVal) {
+      sel.value = "";
     }
   }
+
+  // 2b. Sync Phase 7 Browse-by-Trade & Search Category Icon Grids to enabled services
+  syncCategoryGridsFromConfig(config);
 
   // 3. Annotate smart home category cards if a category is disabled
   document.querySelectorAll(".smart-category-card[data-service]").forEach((card) => {
@@ -1356,6 +1361,77 @@ export function syncPlatformDropdowns(config = cachedPlatformConfig) {
       badge.remove();
     }
   });
+}
+
+export function syncCategoryGridsFromConfig(config = cachedPlatformConfig) {
+  if (typeof document === "undefined") return 0;
+
+  const serviceFilter = document.getElementById("serviceFilter");
+  const filterEnabledSet = new Set();
+  if (serviceFilter) {
+    Array.from(serviceFilter.options).forEach((opt) => {
+      if (opt.value && !opt.disabled && !opt.hidden) {
+        filterEnabledSet.add(opt.value.toLowerCase());
+      }
+    });
+  }
+
+  const isTileEnabled = (tradeVal) => {
+    if (!tradeVal) return true;
+    if (!isServiceCurrentlyEnabled(tradeVal, config)) return false;
+    if (serviceFilter && serviceFilter.options.length > 1) {
+      return filterEnabledSet.has(tradeVal.toLowerCase());
+    }
+    return true;
+  };
+
+  let enabledCount = 0;
+  const homeGrid = document.getElementById("p7HomeCategoryGrid");
+  const searchGrid = document.getElementById("p7SearchCategoryGrid");
+
+  const refGrid = homeGrid || searchGrid;
+  if (refGrid) {
+    refGrid.querySelectorAll("[data-p7-trade]").forEach((btn) => {
+      const val = (btn.getAttribute("data-p7-trade") || "").trim();
+      if (val && isTileEnabled(val)) enabledCount++;
+    });
+  }
+
+  const hideWholeGrid = enabledCount < 2;
+
+  [homeGrid, searchGrid].forEach((grid) => {
+    if (!grid) return;
+    grid.querySelectorAll("[data-p7-trade]").forEach((btn) => {
+      const val = (btn.getAttribute("data-p7-trade") || "").trim();
+      const show = !hideWholeGrid && (!val || isTileEnabled(val));
+      btn.hidden = !show;
+    });
+    if (grid === searchGrid) {
+      grid.hidden = hideWholeGrid;
+    }
+  });
+
+  const homeSection = document.getElementById("p7HomeCatsSection");
+  if (homeSection) {
+    homeSection.dataset.p7EnoughServices = hideWholeGrid ? "false" : "true";
+    homeSection.hidden = homeSection.dataset.p7AuthHidden === "true" || hideWholeGrid;
+  }
+
+  // Sync active pressed state cleanly if a previously selected trade was disabled
+  const currentFilterVal = (serviceFilter?.value || "").trim().toLowerCase();
+  const activeStillValid = !currentFilterVal || isTileEnabled(currentFilterVal);
+  if (serviceFilter && !activeStillValid) {
+    serviceFilter.value = "";
+  }
+  const effectiveVal = activeStillValid ? currentFilterVal : "";
+  document.querySelectorAll("[data-p7-trade]").forEach((btn) => {
+    const val = (btn.getAttribute("data-p7-trade") || "").trim().toLowerCase();
+    const active = val === effectiveVal;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+
+  return enabledCount;
 }
 
 /**
@@ -1581,7 +1657,8 @@ export function syncSiteContentFromConfig(config = cachedPlatformConfig) {
   const chipsWrap = document.getElementById("searchQuickChips");
   if (chipsWrap) {
     chipsWrap.replaceChildren();
-    if (quickServices.length === 0) {
+    const activeQuickServices = quickServices.filter((svcName) => isServiceCurrentlyEnabled(svcName, config));
+    if (activeQuickServices.length === 0) {
       chipsWrap.hidden = true;
     } else {
       chipsWrap.hidden = false;
@@ -1590,7 +1667,7 @@ export function syncSiteContentFromConfig(config = cachedPlatformConfig) {
       setTextContent(label, "Quick services:");
       chipsWrap.appendChild(label);
 
-      for (const svcName of quickServices) {
+      for (const svcName of activeQuickServices) {
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "button subtle search-quick-chip";
@@ -1600,6 +1677,8 @@ export function syncSiteContentFromConfig(config = cachedPlatformConfig) {
       }
     }
   }
+
+  syncCategoryGridsFromConfig(config);
 
   // 5. Footer Legal Links (defaults to local legal pages; Admin Panel overrides when non-empty)
   const legalWrap = document.getElementById("footerLegalLinks");

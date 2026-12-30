@@ -521,13 +521,21 @@ export function updateRoleBasedHome() {
     btn.hidden = authed;
   });
 
+  const homeCatsSection = document.getElementById("p7HomeCatsSection");
+  const syncHomeCatsVisibility = (authHidden) => {
+    if (!homeCatsSection) return;
+    homeCatsSection.dataset.p7AuthHidden = authHidden ? "true" : "false";
+    homeCatsSection.hidden = authHidden || homeCatsSection.dataset.p7EnoughServices === "false";
+  };
+
   if (!authed) {
     stopWorkerForegroundRefresh();
     lastKnownWorkerPendingCount = null;
     lastKnownWorkerUid = null;
     if (!isAuthReady() && getPersistedSessionRole()) {
-      // Session restoring: avoid flash of public hero; wait for authoritative auth
+      // Session restoring: avoid flash of public hero or Browse by trade; wait for authoritative auth
       publicHero.hidden = true;
+      syncHomeCatsVisibility(true);
       customerHome.hidden = true;
       workerHome.hidden = true;
       whenAuthReady().then(() => {
@@ -536,6 +544,7 @@ export function updateRoleBasedHome() {
       return;
     }
     publicHero.hidden = false;
+    syncHomeCatsVisibility(false);
     customerHome.hidden = true;
     workerHome.hidden = true;
     return;
@@ -546,6 +555,7 @@ export function updateRoleBasedHome() {
     lastKnownWorkerPendingCount = null;
     lastKnownWorkerUid = null;
     publicHero.hidden = false;
+    syncHomeCatsVisibility(false);
     customerHome.hidden = true;
     workerHome.hidden = true;
     return;
@@ -556,6 +566,7 @@ export function updateRoleBasedHome() {
     lastKnownWorkerPendingCount = null;
     lastKnownWorkerUid = null;
     publicHero.hidden = true;
+    syncHomeCatsVisibility(true);
     workerHome.hidden = true;
     customerHome.hidden = false;
     renderCustomerHome(user);
@@ -564,6 +575,7 @@ export function updateRoleBasedHome() {
 
   if (role === "worker") {
     publicHero.hidden = true;
+    syncHomeCatsVisibility(true);
     customerHome.hidden = true;
     workerHome.hidden = false;
     renderWorkerHome(user);
