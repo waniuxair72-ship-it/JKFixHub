@@ -39,12 +39,12 @@ function wrapText(ctx, text, maxWidth, maxLines = 2) {
   return lines.slice(0, maxLines);
 }
 
-function drawSafeQr(ctx, url, boxX, boxY, boxSize, darkColor = "#090A0D") {
+function drawSafeQr(ctx, url, boxX, boxY, boxSize, darkColor = "#10231E", borderColor = "#BE6E25") {
   drawRoundedRect(ctx, boxX, boxY, boxSize, boxSize, 22);
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = "#FFFDF7";
   ctx.fill();
   ctx.lineWidth = 4;
-  ctx.strokeStyle = "#D9381E";
+  ctx.strokeStyle = borderColor;
   ctx.stroke();
 
   try {
@@ -64,7 +64,7 @@ function drawSafeQr(ctx, url, boxX, boxY, boxSize, darkColor = "#090A0D") {
     }
     return { ok: true, version: qr.version, size: qr.size };
   } catch (_) {
-    ctx.fillStyle = "#111215";
+    ctx.fillStyle = "#17241F";
     ctx.font = "700 22px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -73,8 +73,17 @@ function drawSafeQr(ctx, url, boxX, boxY, boxSize, darkColor = "#090A0D") {
   }
 }
 
+function getJobPassStatusColors(rawStatus) {
+  const s = String(rawStatus || "Pending").toLowerCase();
+  if (s === "accepted" || s === "in_progress") return { bg: "#254C3B", fg: "#B9E7C9" };
+  if (s === "completed") return { bg: "#D9EADA", fg: "#15352D" };
+  if (s === "cancelled" || s === "rejected") return { bg: "#4B2927", fg: "#FFC1B9" };
+  return { bg: "#493920", fg: "#F6CC7F" };
+}
+
 /**
- * Renders Customer Digital Job Pass (1080×1350 PNG).
+ * Renders Customer Digital Job Pass (1080×1350 PNG) in Saffron & Pine.
+ * Never includes private phone numbers, emails, or addresses in the pass/QR.
  */
 export function renderJobPassCanvas(canvas, request = {}) {
   const W = 1080;
@@ -87,18 +96,18 @@ export function renderJobPassCanvas(canvas, request = {}) {
   const workerUid = String(request.workerUid || request.workerId || "").trim();
   const qrUrl = (workerUid && buildWorkerProfileUrl(workerUid)) || (typeof window !== "undefined" ? window.location.origin + "/JKFixHub/" : "https://waniuxair72-ship-it.github.io/JKFixHub/");
 
-  // Obsidian background
-  ctx.fillStyle = "#090A0D";
+  // Deep Pine background + Copper top rule
+  ctx.fillStyle = "#10231E";
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#D9381E";
+  ctx.fillStyle = "#E5A564";
   ctx.fillRect(0, 0, W, 16);
 
-  // Inner archival card
-  drawRoundedRect(ctx, 64, 72, W - 128, H - 144, 34);
-  ctx.fillStyle = "#12151C";
+  // Inner Pine surface card
+  drawRoundedRect(ctx, 64, 72, W - 128, H - 144, 32);
+  ctx.fillStyle = "#18332A";
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = "rgba(244, 239, 230, 0.16)";
+  ctx.strokeStyle = "#4A6559";
   ctx.stroke();
 
   const cx = W / 2;
@@ -108,38 +117,41 @@ export function renderJobPassCanvas(canvas, request = {}) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   drawRoundedRect(ctx, cx - 165, y - 34, 68, 68, 16);
-  ctx.fillStyle = "#090A0D";
+  ctx.fillStyle = "#10231E";
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = "#D9381E";
+  ctx.strokeStyle = "#E5A564";
   ctx.stroke();
   ctx.font = "900 30px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#F4EFE6";
+  ctx.fillStyle = "#F0F3E9";
   ctx.fillText("JK", cx - 131, y + 1);
   ctx.textAlign = "left";
-  ctx.font = "800 40px system-ui, -apple-system, sans-serif";
+  ctx.font = "800 40px Georgia, serif";
+  ctx.fillStyle = "#F0F3E9";
   ctx.fillText("FixHub Pass", cx - 78, y + 1);
 
   y += 78;
-  // Status Pill
-  const statusText = String(request.status || "Pending Confirmation").toUpperCase();
+  // Status Pill (authentic status colors, zero invented statuses)
+  const rawStatus = String(request.status || "Pending");
+  const statusText = rawStatus.toUpperCase();
+  const sCol = getJobPassStatusColors(rawStatus);
   ctx.font = "800 22px system-ui, -apple-system, sans-serif";
   const pw = Math.min(720, ctx.measureText(statusText).width + 64);
   drawRoundedRect(ctx, cx - pw / 2, y, pw, 52, 26);
-  ctx.fillStyle = "#D9381E";
+  ctx.fillStyle = sCol.bg;
   ctx.fill();
   ctx.textAlign = "center";
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = sCol.fg;
   ctx.fillText(statusText, cx, y + 27);
 
   y += 98;
   ctx.font = "600 24px ui-monospace, SFMono-Regular, monospace";
-  ctx.fillStyle = "#B8B2A6";
+  ctx.fillStyle = "#C3D0C5";
   ctx.fillText(`REF: #${reqId.slice(0, 18)}`, cx, y);
 
   y += 66;
-  ctx.font = "800 54px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#F4EFE6";
+  ctx.font = "700 54px Georgia, serif";
+  ctx.fillStyle = "#F0F3E9";
   wrapText(ctx, request.workerName || "Assigned Specialist", W - 220, 2).forEach((line) => {
     ctx.fillText(line, cx, y);
     y += 64;
@@ -147,25 +159,25 @@ export function renderJobPassCanvas(canvas, request = {}) {
 
   y += 10;
   ctx.font = "600 32px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#F2D06B";
+  ctx.fillStyle = "#F2B579";
   ctx.fillText(`${request.service || "Local Service"} · ${request.district || "Shopian"}`, cx, y);
 
   y += 58;
   ctx.font = "500 25px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#B8B2A6";
-  ctx.fillText("Final price agreed directly with worker", cx, y);
+  ctx.fillStyle = "#C3D0C5";
+  ctx.fillText("Final price agreed directly with professional", cx, y);
 
-  // QR Box
+  // QR Box (public worker profile link only)
   const qrSize = 440;
   const qrY = 670;
-  const qrInfo = drawSafeQr(ctx, qrUrl, Math.round(cx - qrSize / 2), qrY, qrSize, "#090A0D");
+  const qrInfo = drawSafeQr(ctx, qrUrl, Math.round(cx - qrSize / 2), qrY, qrSize, "#10231E", "#E5A564");
 
   ctx.font = "700 26px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#F4EFE6";
+  ctx.fillStyle = "#F0F3E9";
   ctx.fillText("SCAN TO VIEW WORKER PROFILE", cx, qrY + qrSize + 52);
 
   // Footer
-  ctx.strokeStyle = "rgba(244, 239, 230, 0.14)";
+  ctx.strokeStyle = "#4A6559";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(120, H - 150);
@@ -173,7 +185,7 @@ export function renderJobPassCanvas(canvas, request = {}) {
   ctx.stroke();
 
   ctx.font = "600 24px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#B8B2A6";
+  ctx.fillStyle = "#C3D0C5";
   ctx.fillText("@jkfixhub  ·  jkfixhub@gmail.com", cx, H - 108);
 
   return { width: W, height: H, qrOk: qrInfo.ok, qrVersion: qrInfo.version };
@@ -181,7 +193,7 @@ export function renderJobPassCanvas(canvas, request = {}) {
 
 /**
  * Renders Worker QR Visiting Card (1050×600 PNG).
- * Themes: "dark" (Brand Obsidian/Vermilion) or "light" (Print Ivory/Black ink-saver).
+ * Themes: "dark" (Saffron & Pine Deep Pine) or "light" (Print Ivory ink-saver).
  */
 export function renderWorkerVisitingCardCanvas(canvas, worker = {}, { theme = "dark" } = {}) {
   const W = 1050;
@@ -191,39 +203,46 @@ export function renderWorkerVisitingCardCanvas(canvas, worker = {}, { theme = "d
   const ctx = canvas.getContext("2d");
 
   const isLight = theme === "light";
-  const bg = isLight ? "#F4EFE6" : "#090A0D";
-  const card = isLight ? "#FFFFFF" : "#12151C";
-  const ink = isLight ? "#111215" : "#F4EFE6";
-  const muted = isLight ? "#444440" : "#B8B2A6";
-  const accent = isLight ? "#111215" : "#D9381E";
-  const border = isLight ? "#111215" : "rgba(244, 239, 230, 0.18)";
+  const bg = isLight ? "#F7F5EE" : "#10231E";
+  const card = isLight ? "#FFFDF7" : "#18332A";
+  const ink = isLight ? "#17241F" : "#F0F3E9";
+  const muted = isLight ? "#4D5D54" : "#C3D0C5";
+  const accent = isLight ? "#8F4712" : "#E5A564";
+  const stripColor = isLight ? "#173D33" : "#E5A564";
+  const verifiedInk = isLight ? "#25674E" : "#B9E7C9";
+  const border = isLight ? "#D1D7CC" : "#4A6559";
+  const qrBorder = isLight ? "#BE6E25" : "#E5A564";
 
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  drawRoundedRect(ctx, 28, 28, W - 56, H - 56, isLight ? 14 : 26);
+  drawRoundedRect(ctx, 28, 28, W - 56, H - 56, isLight ? 16 : 24);
   ctx.fillStyle = card;
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = border;
   ctx.stroke();
 
-  // Left Vermilion/Ink strip
-  ctx.fillStyle = isLight ? "#111215" : "#D9381E";
+  // Left Saffron & Pine accent strip clipped cleanly inside rounded card
+  ctx.save();
+  drawRoundedRect(ctx, 28, 28, W - 56, H - 56, isLight ? 16 : 24);
+  ctx.clip();
+  ctx.fillStyle = stripColor;
   ctx.fillRect(28, 28, 14, H - 56);
+  ctx.restore();
 
   const uid = String(worker.workerUid || worker.uid || worker.id || "").trim();
   const profileUrl = (uid && buildWorkerProfileUrl(uid)) || "https://waniuxair72-ship-it.github.io/JKFixHub/";
   const qrSize = 310;
   const qrX = W - 28 - qrSize - 42;
   const qrY = Math.round((H - qrSize) / 2 - 14);
-  const qrInfo = drawSafeQr(ctx, profileUrl, qrX, qrY, qrSize, "#090A0D");
+  const qrInfo = drawSafeQr(ctx, profileUrl, qrX, qrY, qrSize, "#10231E", qrBorder);
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = "700 20px system-ui, -apple-system, sans-serif";
   ctx.fillStyle = ink;
-  ctx.fillText("SCAN TO BOOK", qrX + qrSize / 2, qrY + qrSize + 28);
+  ctx.fillText("SCAN TO VIEW PROFILE", qrX + qrSize / 2, qrY + qrSize + 28);
 
   const lx = 74;
   const maxW = qrX - lx - 36;
@@ -231,28 +250,28 @@ export function renderWorkerVisitingCardCanvas(canvas, worker = {}, { theme = "d
 
   // Brand lockup
   drawRoundedRect(ctx, lx, ly - 24, 48, 48, 12);
-  ctx.fillStyle = "#090A0D";
+  ctx.fillStyle = isLight ? "#173D33" : "#10231E";
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = "#D9381E";
+  ctx.strokeStyle = isLight ? "#BE6E25" : "#E5A564";
   ctx.stroke();
-  ctx.font = "900 21px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = "#F4EFE6";
+  ctx.font = "800 21px Georgia, serif";
+  ctx.fillStyle = "#FFFDF7";
   ctx.fillText("JK", lx + 24, ly + 1);
 
   ctx.textAlign = "left";
-  ctx.font = "800 28px system-ui, -apple-system, sans-serif";
+  ctx.font = "700 28px Georgia, serif";
   ctx.fillStyle = ink;
   ctx.fillText("FixHub", lx + 62, ly + 1);
 
   ly += 64;
   const verified = isWorkerOfficiallyVerified(worker);
   ctx.font = "800 18px system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = isLight ? "#0E7C66" : "#34C6A8";
+  ctx.fillStyle = verified ? verifiedInk : accent;
   ctx.fillText(verified ? "✓ VERIFIED SPECIALIST" : "LOCAL SPECIALIST", lx, ly);
 
   ly += 52;
-  ctx.font = "800 44px system-ui, -apple-system, sans-serif";
+  ctx.font = "700 44px Georgia, serif";
   ctx.fillStyle = ink;
   wrapText(ctx, worker.name || "Technician Name", maxW, 2).forEach((line) => {
     ctx.fillText(line, lx, ly);

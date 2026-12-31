@@ -1412,9 +1412,17 @@ export function syncCategoryGridsFromConfig(config = cachedPlatformConfig) {
   });
 
   const homeSection = document.getElementById("p7HomeCatsSection");
+  const loadingEl = document.getElementById("spHomeCatsLoading");
   if (homeSection) {
+    homeSection.dataset.spConfigState = "ready";
     homeSection.dataset.p7EnoughServices = hideWholeGrid ? "false" : "true";
     homeSection.hidden = homeSection.dataset.p7AuthHidden === "true" || hideWholeGrid;
+  }
+  if (searchGrid) {
+    searchGrid.dataset.spConfigState = "ready";
+  }
+  if (loadingEl) {
+    loadingEl.hidden = true;
   }
 
   // Sync active pressed state cleanly if a previously selected trade was disabled

@@ -522,6 +522,16 @@ export function updateRoleBasedHome() {
   });
 
   const homeCatsSection = document.getElementById("p7HomeCatsSection");
+  const spGuestSections = [
+    document.getElementById("spProblemFinderSection"),
+    document.getElementById("spFixFlowSection"),
+    document.getElementById("spTrustSection")
+  ].filter(Boolean);
+  const syncGuestSectionsVisibility = (authHidden) => {
+    spGuestSections.forEach((sec) => {
+      sec.hidden = authHidden;
+    });
+  };
   const syncHomeCatsVisibility = (authHidden) => {
     if (!homeCatsSection) return;
     homeCatsSection.dataset.p7AuthHidden = authHidden ? "true" : "false";
@@ -535,6 +545,7 @@ export function updateRoleBasedHome() {
     if (!isAuthReady() && getPersistedSessionRole()) {
       // Session restoring: avoid flash of public hero or Browse by trade; wait for authoritative auth
       publicHero.hidden = true;
+      syncGuestSectionsVisibility(true);
       syncHomeCatsVisibility(true);
       customerHome.hidden = true;
       workerHome.hidden = true;
@@ -544,6 +555,7 @@ export function updateRoleBasedHome() {
       return;
     }
     publicHero.hidden = false;
+    syncGuestSectionsVisibility(false);
     syncHomeCatsVisibility(false);
     customerHome.hidden = true;
     workerHome.hidden = true;
@@ -555,6 +567,7 @@ export function updateRoleBasedHome() {
     lastKnownWorkerPendingCount = null;
     lastKnownWorkerUid = null;
     publicHero.hidden = false;
+    syncGuestSectionsVisibility(false);
     syncHomeCatsVisibility(false);
     customerHome.hidden = true;
     workerHome.hidden = true;
@@ -566,6 +579,7 @@ export function updateRoleBasedHome() {
     lastKnownWorkerPendingCount = null;
     lastKnownWorkerUid = null;
     publicHero.hidden = true;
+    syncGuestSectionsVisibility(true);
     syncHomeCatsVisibility(true);
     workerHome.hidden = true;
     customerHome.hidden = false;
@@ -575,6 +589,7 @@ export function updateRoleBasedHome() {
 
   if (role === "worker") {
     publicHero.hidden = true;
+    syncGuestSectionsVisibility(true);
     syncHomeCatsVisibility(true);
     customerHome.hidden = true;
     workerHome.hidden = false;

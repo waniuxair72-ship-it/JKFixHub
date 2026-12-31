@@ -36,6 +36,78 @@ let initialized = false;
 let pendingCancellationId = null;
 let customerDetailsUnsubscribe = null;
 let activeDetailsRequestId = null;
+let lastRequestsSyncError = "";
+
+/**
+ * Builds the authentic 3-state FixFlow ladder (Requested -> Accepted -> Completed)
+ * or a separate terminal state banner for Cancelled / Rejected.
+ * Never introduces or mutates statuses.
+ */
+export function buildFixFlowLadder(rawStatus) {
+  const status = String(rawStatus || "Pending");
+  const lower = status.toLowerCase();
+
+  if (lower === "cancelled" || lower === "rejected") {
+    const box = document.createElement("div");
+    box.className = "sp-fixflow-terminal";
+    box.setAttribute("role", "status");
+    setTextContent(
+      box,
+      lower === "cancelled"
+        ? "Cancelled — this request was stopped before acceptance."
+        : "Declined — this professional was unavailable for this request."
+    );
+    return box;
+  }
+
+  const activeIdx = lower === "completed" ? 2 : (isActiveJobStatus(status) ? 1 : 0);
+  const steps = ["Requested", "Accepted", "Completed"];
+  const list = document.createElement("ol");
+  list.className = "sp-fixflow-ladder";
+  list.setAttribute("aria-label", `Request progress: ${steps[activeIdx]}`);
+
+  steps.forEach((label, idx) => {
+    const li = document.createElement("li");
+    const isDone = idx < activeIdx || (lower === "completed" && idx === 2);
+    const isCurrent = idx === activeIdx && lower !== "completed";
+    li.className = `sp-ff-step${isDone ? " is-done" : ""}${isCurrent ? " is-current" : ""}`;
+    if (isCurrent) li.setAttribute("aria-current", "step");
+
+    const dot = document.createElement("span");
+    dot.className = "sp-ff-dot";
+    dot.setAttribute("aria-hidden", "true");
+    setTextContent(dot, isDone ? "✓" : String(idx + 1));
+
+    const txt = document.createElement("span");
+    setTextContent(txt, label);
+
+    li.append(dot, txt);
+    list.appendChild(li);
+
+    if (idx < steps.length - 1) {
+      const conn = document.createElement("li");
+      conn.className = `sp-ff-connector${idx < activeIdx ? " is-done" : ""}`;
+      conn.setAttribute("aria-hidden", "true");
+      list.appendChild(conn);
+    }
+  });
+
+  return list;
+}
+
+function getNextActionHint(request) {
+  const status = String(request?.status || "Pending");
+  if (status === "Pending") return "Waiting for the worker to accept.";
+  if (isActiveJobStatus(status)) return "Active job — coordinate details in private chat.";
+  if (status === "Completed") {
+    return getReviewByRequestId(request.id)
+      ? "Completed and reviewed."
+      : "Job completed — you can leave an honest review.";
+  }
+  if (status === "Cancelled") return "Request cancelled — choose another worker anytime.";
+  if (status === "Rejected") return "Request declined — try another verified professional.";
+  return "";
+}
 
 export function stopCustomerDetailsSubscription() {
   if (typeof customerDetailsUnsubscribe === "function") {
@@ -79,6 +151,11 @@ function startCustomerDetailsSubscription(requestId) {
       statusElement.className = `customer-request-status status-${updatedRequest.status.toLowerCase()}`;
     }
 
+    const fixFlowSlot = document.getElementById("customerRequestDetailFixFlow");
+    if (fixFlowSlot) {
+      fixFlowSlot.replaceChildren(buildFixFlowLadder(updatedRequest.status));
+    }
+
     const cancelButton = document.getElementById("customerRequestDetailsCancel");
     if (cancelButton) {
       cancelButton.hidden = updatedRequest.status !== "Pending";
@@ -87,8 +164,8 @@ function startCustomerDetailsSubscription(requestId) {
     const chatButton = document.getElementById("customerRequestDetailsChat");
     if (chatButton) {
       const isAccepted = isActiveJobStatus(updatedRequest.status);
-      const isClosed = updatedRequest.status === "Completed" || updatedRequest.status === "Cancelled";
-      chatButton.hidden = !isAccepted && !isClosed;
+      const isClosed = updatedRequest.status === "Completed" || updatedRequest.status === "Cancelled" || updatedRequest.status === "Rejected";
+      chatButton.hidden = !isAccepted && updatedRequest.status !== "Completed" && updatedRequest.status !== "Cancelled";
       setTextContent(chatButton, isAccepted ? "Chat with Worker" : "View Chat History");
       chatButton.dataset.openCustomerChat = updatedRequest.id;
     }
@@ -193,8 +270,9 @@ function setRequestsFeedback(message) {
 }
 
 export async function syncCustomerRequestsFromFirestore() {
+  lastRequestsSyncError = "";
   const currentUser = getCurrentUser();
-  if (!currentUser) return;
+  if (!currentUser) return { ok: true };
   const customerUid = currentUser.firebaseUid || currentUser.id;
   try {
     const firestoreRequests = await getCustomerFirestoreRequests(customerUid);
@@ -202,6 +280,7 @@ export async function syncCustomerRequestsFromFirestore() {
       setStoredCustomerRequests(firestoreRequests);
     }
   } catch (err) {
+    lastRequestsSyncError = "We couldn’t load your requests right now. Showing any saved session data.";
     console.warn("[JKFixHub Customer] Firestore requests sync notice:", err);
   }
 
@@ -213,6 +292,7 @@ export async function syncCustomerRequestsFromFirestore() {
   } catch (err) {
     console.warn("[JKFixHub Customer] Firestore reviews sync notice:", err);
   }
+  return { ok: !lastRequestsSyncError, error: lastRequestsSyncError };
 }
 
 function buildRequestCard(request) {
@@ -247,7 +327,10 @@ function buildRequestCard(request) {
   setTextContent(district, request.district);
   setTextContent(timestamp, `Created · ${formatSafeDateTimeLabel(request.createdAt, "Recently")}`);
   metadata.append(district, timestamp);
-  details.append(workerHeader, service, description, metadata);
+  const nextHint = document.createElement("p");
+  nextHint.className = "sp-next-action-hint";
+  setTextContent(nextHint, getNextActionHint(request));
+  details.append(workerHeader, service, description, metadata, buildFixFlowLadder(request.status), nextHint);
   status.className = `customer-request-status status-${request.status.toLowerCase()}`;
   setTextContent(status, request.status);
   actions.className = "customer-request-card-actions";
@@ -330,11 +413,35 @@ function renderCustomerRequests() {
   const empty = document.getElementById("customerRequestsEmpty");
   const requests = getCustomerRequests();
 
+  list.setAttribute("aria-busy", "false");
+  if (lastRequestsSyncError && requests.length === 0) {
+    const errBox = document.createElement("div");
+    errBox.className = "sp-req-error";
+    errBox.setAttribute("role", "alert");
+    const msg = document.createElement("p");
+    setTextContent(msg, lastRequestsSyncError);
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "button primary";
+    setTextContent(retryBtn, "Try again");
+    retryBtn.addEventListener("click", () => openCustomerRequests());
+    errBox.append(msg, retryBtn);
+    list.replaceChildren(errBox);
+    empty.hidden = true;
+    setRequestsFeedback(lastRequestsSyncError);
+    renderCustomerSummary();
+    return true;
+  }
+
   list.replaceChildren(...requests.map(buildRequestCard));
   empty.hidden = requests.length > 0;
-  setRequestsFeedback(requests.length
-    ? `${requests.length} request${requests.length === 1 ? "" : "s"} in this session.`
-    : "");
+  setRequestsFeedback(
+    lastRequestsSyncError
+      ? lastRequestsSyncError
+      : requests.length
+        ? `${requests.length} request${requests.length === 1 ? "" : "s"} in this session.`
+        : ""
+  );
   renderCustomerSummary();
   return true;
 }
@@ -349,12 +456,26 @@ export async function openCustomerRequests(options = {}) {
       window.location.hash = "#requests";
     }
   }
-  await syncCustomerRequestsFromFirestore();
-  if (!renderCustomerRequests()) return false;
   document.getElementById("nav")?.classList.remove("open");
   document.getElementById("menuButton")?.setAttribute("aria-expanded", "false");
   closeModal("authModal");
   openModal("customerRequestsModal");
+
+  const listEl = document.getElementById("customerRequestsList");
+  const emptyEl = document.getElementById("customerRequestsEmpty");
+  if (listEl) {
+    listEl.setAttribute("aria-busy", "true");
+    const loadBox = document.createElement("div");
+    loadBox.className = "sp-req-loading";
+    loadBox.setAttribute("role", "status");
+    setTextContent(loadBox, "Loading your requests…");
+    listEl.replaceChildren(loadBox);
+  }
+  if (emptyEl) emptyEl.hidden = true;
+  setRequestsFeedback("Loading your requests…");
+
+  await syncCustomerRequestsFromFirestore();
+  if (!renderCustomerRequests()) return false;
 
   if (focusActive) {
     setRequestsFeedback("Select an active request below to open its chat.");
@@ -423,6 +544,10 @@ function showRequestDetails(id) {
 
   const statusElement = document.getElementById("customerRequestDetailStatus");
   statusElement.className = `customer-request-status status-${request.status.toLowerCase()}`;
+  const fixFlowSlot = document.getElementById("customerRequestDetailFixFlow");
+  if (fixFlowSlot) {
+    fixFlowSlot.replaceChildren(buildFixFlowLadder(request.status));
+  }
   const cancelButton = document.getElementById("customerRequestDetailsCancel");
   cancelButton.hidden = request.status !== "Pending";
   cancelButton.dataset.customerRequestCancel = request.id;

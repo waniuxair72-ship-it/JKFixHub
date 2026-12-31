@@ -1,0 +1,751 @@
+/* ============================================================================
+   #SAFFRON_AND_PINE_SCREENS — V32 Remaining Storefront Screens
+   ============================================================================
+   Unifies every remaining storefront screen on Saffron & Pine tokens
+   (css/saffron-pine-foundation.css) without changing functionality, copy,
+   or admin.html / css/admin.css:
+   - Authentication & Account modals (#authModal, profile edit, deletion)
+   - Private Chat modal (#chatModal, bubbles, composer, contact handoff)
+   - Reviews & Chillai Kalan (#reviewModal, #reviewViewModal, #workerReplyModal)
+   - Comparison tray/modal & Trust popover (js/compare-trust.js)
+   - Safety report, maintenance, install hint, theme switcher, offline & crash UI
+   Strictly scoped body:not(.admin-body) so admin.html stays 100% isolated.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. SHARED STOREFRONT MODAL CHROME & ACCESSIBLE FOCUS
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .modal-backdrop {
+  background: rgba(16, 35, 30, 0.56);
+}
+
+html[data-theme="dark"] body:not(.admin-body) .modal-backdrop {
+  background: rgba(6, 14, 12, 0.72);
+}
+
+body:not(.admin-body) #authModal .modal:not(.worker-dashboard-open),
+body:not(.admin-body) #customerProfileEditModal .modal,
+body:not(.admin-body) #workerProfileEditModal .modal,
+body:not(.admin-body) #accountDeletionModal .modal,
+body:not(.admin-body) #chatModal .modal,
+body:not(.admin-body) #reviewModal .modal,
+body:not(.admin-body) #reviewViewModal .modal,
+body:not(.admin-body) #workerReplyModal .modal,
+body:not(.admin-body) #reportModal .modal,
+body:not(.admin-body) #iosInstallHintModal .modal,
+body:not(.admin-body) #maintenanceModal .modal,
+body:not(.admin-body) #registrationModal .modal,
+body:not(.admin-body) #adminAccessDeniedModal .modal,
+body:not(.admin-body) #p6CompareModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #authModal .modal:not(.worker-dashboard-open),
+html[data-theme="dark"] body:not(.admin-body) #customerProfileEditModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #workerProfileEditModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #accountDeletionModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #reviewViewModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #workerReplyModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #reportModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #iosInstallHintModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #maintenanceModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #registrationModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #adminAccessDeniedModal .modal,
+html[data-theme="dark"] body:not(.admin-body) #p6CompareModal .modal {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .modal .modal-tag,
+html[data-theme="dark"] body:not(.admin-body) .modal .modal-tag {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.28);
+}
+
+body:not(.admin-body) .modal .modal-tag.danger-tag,
+html[data-theme="dark"] body:not(.admin-body) .modal .modal-tag.danger-tag {
+  background: var(--sp-error-bg);
+  color: var(--sp-error-ink);
+  border-color: var(--sp-error-border);
+}
+
+body:not(.admin-body) .modal .close,
+html[data-theme="dark"] body:not(.admin-body) .modal .close {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  min-width: 40px;
+  min-height: 40px;
+}
+
+body:not(.admin-body) .modal .close:hover {
+  border-color: var(--sp-primary);
+  background: var(--sp-surface-muted);
+}
+
+body:not(.admin-body) .modal :is(h2, h3) {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .modal > p,
+body:not(.admin-body) .modal .modal-intro {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .modal :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]),
+html[data-theme="dark"] body:not(.admin-body) .modal :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-xs);
+  min-height: var(--sp-tap-min);
+}
+
+body:not(.admin-body) .modal :is(input, select, textarea):focus-visible,
+body:not(.admin-body) :is(button, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--sp-focus-color);
+  outline-offset: 2px;
+  box-shadow: var(--sp-focus-ring);
+}
+
+body:not(.admin-body) .modal .button.primary,
+html[data-theme="dark"] body:not(.admin-body) .modal .button.primary {
+  background: var(--sp-primary);
+  border: 1px solid var(--sp-primary);
+  color: var(--sp-primary-ink);
+  min-height: var(--sp-tap-min);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .modal .button.primary:hover,
+html[data-theme="dark"] body:not(.admin-body) .modal .button.primary:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+}
+
+body:not(.admin-body) .modal .button.subtle,
+body:not(.admin-body) .modal .button.secondary,
+html[data-theme="dark"] body:not(.admin-body) .modal .button.subtle,
+html[data-theme="dark"] body:not(.admin-body) .modal .button.secondary {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  min-height: var(--sp-tap-min);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .modal .button.subtle:hover,
+body:not(.admin-body) .modal .button.secondary:hover,
+html[data-theme="dark"] body:not(.admin-body) .modal .button.subtle:hover,
+html[data-theme="dark"] body:not(.admin-body) .modal .button.secondary:hover {
+  background: var(--sp-surface-muted);
+  border-color: var(--sp-primary);
+}
+
+body:not(.admin-body) .modal .button-danger,
+html[data-theme="dark"] body:not(.admin-body) .modal .button-danger {
+  background: var(--sp-error-bg);
+  border: 1px solid var(--sp-error-border);
+  color: var(--sp-error-ink);
+  min-height: var(--sp-tap-min);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .modal .button-danger:hover,
+html[data-theme="dark"] body:not(.admin-body) .modal .button-danger:hover {
+  background: var(--sp-error-ink);
+  color: var(--sp-surface-raised);
+}
+
+/* ----------------------------------------------------------------------------
+   2. AUTHENTICATION, ACCOUNT & PROFILE SETTINGS
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) #authModal .auth-entry-badge {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border-strong);
+}
+
+body:not(.admin-body) #authModal .auth-entry-header h2 {
+  font-family: var(--sp-font-serif);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #authModal .auth-modal-intro,
+body:not(.admin-body) #authModal .auth-panel-header p,
+body:not(.admin-body) #authModal .auth-panel-footer {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #authModal .auth-entry-btn-customer,
+body:not(.admin-body) #authModal .auth-entry-btn-worker,
+html[data-theme="dark"] body:not(.admin-body) #authModal .auth-entry-btn-customer,
+html[data-theme="dark"] body:not(.admin-body) #authModal .auth-entry-btn-worker {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  min-height: 58px;
+}
+
+body:not(.admin-body) #authModal .auth-entry-btn-customer strong,
+body:not(.admin-body) #authModal .auth-entry-btn-worker strong {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #authModal .auth-entry-btn-customer small,
+body:not(.admin-body) #authModal .auth-entry-btn-worker small {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #authModal .auth-divider::before,
+body:not(.admin-body) #authModal .auth-divider::after {
+  background: var(--sp-border);
+}
+
+body:not(.admin-body) #authModal .auth-divider span,
+html[data-theme="dark"] body:not(.admin-body) #authModal .auth-divider span {
+  background: var(--sp-surface);
+  color: var(--sp-muted);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) #authModal .auth-back-btn,
+body:not(.admin-body) #authModal .auth-link-btn,
+body:not(.admin-body) #authModal .auth-optional-toggle-link {
+  color: var(--sp-accent-text);
+  font-weight: 700;
+}
+
+body:not(.admin-body) #authModal .password-toggle,
+html[data-theme="dark"] body:not(.admin-body) #authModal .password-toggle {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink-soft);
+}
+
+body:not(.admin-body) #authModal .auth-worker-note,
+html[data-theme="dark"] body:not(.admin-body) #authModal .auth-worker-note {
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.28);
+  color: var(--sp-ink-soft);
+}
+
+body:not(.admin-body) #authModal .auth-feedback,
+html[data-theme="dark"] body:not(.admin-body) #authModal .auth-feedback,
+body:not(.admin-body) .modal .auth-feedback {
+  background: var(--sp-error-bg);
+  border: 1px solid var(--sp-error-border);
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) #authModal .auth-success-feedback,
+html[data-theme="dark"] body:not(.admin-body) #authModal .auth-success-feedback,
+body:not(.admin-body) .modal .auth-success-feedback {
+  background: var(--sp-success-bg);
+  border: 1px solid var(--sp-success-border);
+  color: var(--sp-success-ink);
+}
+
+/* Signed-in Account View */
+body:not(.admin-body) .auth-account-avatar,
+html[data-theme="dark"] body:not(.admin-body) .auth-account-avatar {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 2px solid var(--sp-copper);
+}
+
+html[data-theme="dark"] body:not(.admin-body) .auth-account-avatar {
+  background: var(--sp-page);
+  color: var(--sp-accent-text);
+  border-color: var(--sp-copper);
+}
+
+body:not(.admin-body) .auth-account-card,
+html[data-theme="dark"] body:not(.admin-body) .auth-account-card {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .auth-detail-field,
+html[data-theme="dark"] body:not(.admin-body) .auth-detail-field {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) .auth-detail-label {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .auth-detail-value {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .auth-role-caption {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border-strong);
+}
+
+body:not(.admin-body) .auth-verification-badge,
+html[data-theme="dark"] body:not(.admin-body) .auth-verification-badge {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border: 1px solid var(--sp-success-border);
+}
+
+body:not(.admin-body) .auth-worker-badge,
+html[data-theme="dark"] body:not(.admin-body) .auth-worker-badge {
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border: 1px solid var(--sp-warning-border);
+}
+
+body:not(.admin-body) .auth-verification-notice,
+html[data-theme="dark"] body:not(.admin-body) .auth-verification-notice {
+  background: var(--sp-warning-bg);
+  border: 1px solid var(--sp-warning-border);
+  color: var(--sp-warning-ink);
+}
+
+/* Profile Edit & Account Deletion Danger Zone */
+body:not(.admin-body) .worker-security-note,
+html[data-theme="dark"] body:not(.admin-body) .worker-security-note {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .danger-zone-card,
+html[data-theme="dark"] body:not(.admin-body) .danger-zone-card {
+  background: var(--sp-error-bg);
+  border: 1px solid var(--sp-error-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .danger-zone-title {
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) .danger-zone-subtitle,
+body:not(.admin-body) .danger-zone-desc {
+  color: var(--sp-ink-soft);
+}
+
+body:not(.admin-body) .deletion-active-req-warning,
+html[data-theme="dark"] body:not(.admin-body) .deletion-active-req-warning {
+  background: var(--sp-warning-bg);
+  border: 1px solid var(--sp-warning-border);
+  color: var(--sp-warning-ink);
+}
+
+body:not(.admin-body) .deletion-consequences-list {
+  color: var(--sp-ink-soft);
+}
+
+/* ----------------------------------------------------------------------------
+   3. CHAT MODAL (#chatModal)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) #chatModal .chat-header,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-header {
+  background: var(--sp-page);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #chatModal .chat-header-mountain-motif {
+  color: var(--sp-primary);
+  opacity: 0.08;
+}
+
+body:not(.admin-body) #chatModal .chat-avatar,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-avatar {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 2px solid var(--sp-copper);
+}
+
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-avatar {
+  background: var(--sp-surface);
+  color: var(--sp-accent-text);
+  border-color: var(--sp-copper);
+}
+
+body:not(.admin-body) #chatModal .chat-kashmir-tag {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.28);
+}
+
+body:not(.admin-body) #chatModal .chat-request-status,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-request-status {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border: 1px solid var(--sp-success-border);
+}
+
+body:not(.admin-body) #chatModal .chat-context {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #chatModal .chat-demo-notice,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-demo-notice {
+  background: var(--sp-page-soft);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #chatModal .chat-moderation-banner {
+  background: var(--sp-warning-bg);
+  border-bottom: 1px solid var(--sp-warning-border);
+  color: var(--sp-warning-ink);
+}
+
+body:not(.admin-body) #chatModal .chat-messages,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-messages {
+  background: var(--sp-page);
+}
+
+/* Bubbles — crisp own vs other contrast in both Light & Dark */
+body:not(.admin-body) #chatModal .chat-message-other,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-message-other {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #chatModal .chat-message-other .chat-message-author,
+body:not(.admin-body) #chatModal .chat-message-other .chat-message-meta,
+body:not(.admin-body) #chatModal .chat-message-other .chat-message-time {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #chatModal .chat-message-own,
+body:not(.admin-body) #chatModal .chat-message-customer.chat-message-own,
+body:not(.admin-body) #chatModal .chat-message-worker.chat-message-own,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-message-own,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-message-customer.chat-message-own,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-message-worker.chat-message-own {
+  background: var(--sp-primary);
+  border: 1px solid var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) #chatModal .chat-message-own :is(.chat-message-text, .chat-message-author, .chat-message-meta, .chat-message-time, p, span),
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-message-own :is(.chat-message-text, .chat-message-author, .chat-message-meta, .chat-message-time, p, span) {
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) #chatModal .chat-message-portal-emerge::after {
+  display: none;
+}
+
+body:not(.admin-body) #chatModal .chat-quick-btn,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-quick-btn {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  min-height: 36px;
+}
+
+body:not(.admin-body) #chatModal .chat-quick-btn:hover {
+  border-color: var(--sp-copper);
+  background: var(--sp-accent-soft);
+}
+
+body:not(.admin-body) #chatModal .chat-composer,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-composer {
+  background: var(--sp-surface);
+  border-top: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) #chatModal .chat-attach-placeholder,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-attach-placeholder {
+  background: var(--sp-page);
+  border: 1px dashed var(--sp-border-strong);
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #chatModal .chat-attach-badge {
+  background: var(--sp-page-soft);
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #chatModal .chat-contact-switch[aria-checked="true"] .chat-contact-switch-track {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+}
+
+body:not(.admin-body) #chatModal .chat-contact-switch[aria-checked="false"] .chat-contact-switch-track {
+  background: var(--sp-page-soft);
+  border-color: var(--sp-border-strong);
+}
+
+body:not(.admin-body) #chatModal .contact-handoff-panel.is-unlocked,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .contact-handoff-panel.is-unlocked {
+  background: var(--sp-success-bg);
+  border: 1px solid var(--sp-success-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #chatModal .contact-handoff-badge.is-shared {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) #chatModal .contact-btn-whatsapp,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .contact-btn-whatsapp {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 1px solid var(--sp-primary);
+}
+
+body:not(.admin-body) #chatModal .contact-btn-whatsapp:hover,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .contact-btn-whatsapp:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) #chatModal .contact-btn-call,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .contact-btn-call {
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+  border: 1px solid var(--sp-border-strong);
+}
+
+body:not(.admin-body) #chatModal .contact-handoff-btn {
+  white-space: normal;
+  text-align: center;
+  min-height: var(--sp-tap-min);
+}
+
+body:not(.admin-body) #chatModal .chat-send-btn,
+html[data-theme="dark"] body:not(.admin-body) #chatModal .chat-send-btn {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   4. REVIEWS & CHILLAI KALAN (#reviewModal, #reviewViewModal, #workerReplyModal)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) #reviewModal .rv-worker-summary,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .rv-worker-summary,
+body:not(.admin-body) .worker-reply-target-box,
+html[data-theme="dark"] body:not(.admin-body) .worker-reply-target-box {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #reviewModal .rv-worker-avatar,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .rv-worker-avatar {
+  background: var(--sp-primary);
+  border: 2px solid var(--sp-copper);
+  color: var(--sp-primary-ink);
+}
+
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .rv-worker-avatar {
+  background: var(--sp-surface);
+  color: var(--sp-accent-text);
+  border-color: var(--sp-copper);
+}
+
+body:not(.admin-body) #reviewModal .rv-worker-info strong,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .rv-worker-info strong {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #reviewModal .rv-worker-meta,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .rv-worker-meta {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #reviewModal .rv-frost-corner {
+  color: var(--sp-primary);
+  opacity: 0.08;
+}
+
+body:not(.admin-body) #reviewModal .rv-mood-pill,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .rv-mood-pill {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.3);
+}
+
+body:not(.admin-body) #reviewModal .rv-star-btn {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) #reviewModal .rv-star-btn.is-selected .star-icon,
+body:not(.admin-body) #reviewModal .rv-star-btn.is-active .star-icon {
+  color: var(--sp-copper);
+}
+
+body:not(.admin-body) #reviewModal .review-tag-chip,
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .review-tag-chip {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  min-height: 40px;
+}
+
+body:not(.admin-body) #reviewModal .review-tag-chip[aria-pressed="true"],
+html[data-theme="dark"] body:not(.admin-body) #reviewModal .review-tag-chip[aria-pressed="true"] {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .review-view-reply,
+html[data-theme="dark"] body:not(.admin-body) .review-view-reply {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-left: 3px solid var(--sp-primary);
+  color: var(--sp-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   5. COMPARISON TRAY, TRUST POPOVER, REPORT & SYSTEM BANNERS
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .p6-compare-toggle,
+html[data-theme="dark"] body:not(.admin-body) .p6-compare-toggle {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  min-height: 40px;
+}
+
+body:not(.admin-body) .p6-compare-toggle.active,
+html[data-theme="dark"] body:not(.admin-body) .p6-compare-toggle.active {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .p6-compare-tray,
+html[data-theme="dark"] body:not(.admin-body) .p6-compare-tray {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-copper);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .p6-compare-col,
+html[data-theme="dark"] body:not(.admin-body) .p6-compare-col {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .p6-trust-popover,
+html[data-theme="dark"] body:not(.admin-body) .p6-trust-popover {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .p6-trust-close {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .report-target-summary,
+html[data-theme="dark"] body:not(.admin-body) .report-target-summary {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .report-target-type-badge {
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border: 1px solid var(--sp-warning-border);
+}
+
+/* Theme switcher & lang toggle inside drawer/header */
+body:not(.admin-body) .theme-segmented-btn.is-active,
+body:not(.admin-body) .theme-segmented-btn[aria-pressed="true"],
+html[data-theme="dark"] body:not(.admin-body) .theme-segmented-btn.is-active,
+html[data-theme="dark"] body:not(.admin-body) .theme-segmented-btn[aria-pressed="true"] {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border-color: var(--sp-primary);
+}
+
+/* Offline / Online / Crash Guard banners */
+body:not(.admin-body) .connection-status-banner {
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border-bottom: 1px solid var(--sp-warning-border);
+}
+
+body:not(.admin-body) .connection-status-banner.is-online-toast {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border-bottom-color: var(--sp-primary);
+}
+
+body:not(.admin-body) .v31-crash-guard,
+html[data-theme="dark"] body:not(.admin-body) .v31-crash-guard {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-error-border);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+/* ----------------------------------------------------------------------------
+   6. MOBILE 360px SAFETY
+   ---------------------------------------------------------------------------- */
+@media (max-width: 480px) {
+  body:not(.admin-body) #authModal .modal:not(.worker-dashboard-open),
+  body:not(.admin-body) #reviewModal .modal,
+  body:not(.admin-body) #reportModal .modal,
+  body:not(.admin-body) #customerProfileEditModal .modal,
+  body:not(.admin-body) #workerProfileEditModal .modal,
+  body:not(.admin-body) #accountDeletionModal .modal {
+    padding: 16px 14px;
+    width: calc(100vw - 12px);
+  }
+
+  body:not(.admin-body) #chatModal .chat-modal {
+    width: 100vw;
+    border-radius: 0;
+  }
+
+  body:not(.admin-body) #chatModal .contact-handoff-links {
+    flex-direction: column;
+  }
+
+  body:not(.admin-body) #chatModal .contact-handoff-btn {
+    width: 100%;
+  }
+
+  body:not(.admin-body) .p6-compare-tray {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    max-width: calc(100vw - 16px);
+  }
+
+  body:not(.admin-body) .p6-compare-tray-actions,
+  body:not(.admin-body) .rv-actions-row,
+  body:not(.admin-body) .account-deletion-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  body:not(.admin-body) .rv-actions-row .button,
+  body:not(.admin-body) .account-deletion-actions .button {
+    width: 100%;
+  }
+}

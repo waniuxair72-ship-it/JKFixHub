@@ -1,0 +1,492 @@
+/* ============================================================================
+   #SAFFRON_AND_PINE_CUSTOMER — V32 Customer Home, Requests, FixFlow & Job Pass
+   ============================================================================
+   Storefront-only visual layer built on css/saffron-pine-foundation.css.
+   Prioritizes My requests, the single next action, and the authentic 3-state
+   FixFlow ladder (Requested -> Accepted -> Completed) with separate terminal
+   Cancelled / Rejected states. Worker dashboard & admin.html remain untouched.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. CUSTOMER SMART HOME (#customerHomeWrapper)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .customer-home-wrapper {
+  background: var(--sp-page);
+  padding: clamp(24px, 3.5vw, 48px) 0 clamp(36px, 4vw, 60px);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-home-backdrop {
+  display: none;
+}
+
+body:not(.admin-body) .customer-smart-home {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Prioritize My requests & next action above search & categories */
+body:not(.admin-body) .customer-smart-home .customer-home-header {
+  order: 1;
+  text-align: left;
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+
+body:not(.admin-body) .customer-smart-home .account-suspension-banner,
+body:not(.admin-body) .customer-smart-home .dashboard-announcements-panel {
+  order: 2;
+}
+
+body:not(.admin-body) .customer-smart-home .smart-home-shortcuts-block {
+  order: 3;
+}
+
+body:not(.admin-body) .customer-smart-home .smart-home-search-panel {
+  order: 4;
+}
+
+body:not(.admin-body) .customer-smart-home .smart-home-categories-block {
+  order: 5;
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-home-welcome-badge,
+html[data-theme="dark"] body:not(.admin-body) .customer-home-wrapper .smart-home-welcome-badge {
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.28);
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-home-dot {
+  background: var(--sp-copper);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-home-title {
+  margin: 8px 0 6px;
+  font-family: var(--sp-font-serif);
+  font-size: clamp(1.9rem, 3.4vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-home-name {
+  color: var(--sp-accent-text);
+  background: none;
+  -webkit-text-fill-color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-home-subtitle {
+  margin: 0;
+  max-width: 560px;
+  color: var(--sp-muted);
+  font-size: 1rem;
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-block-title {
+  font-family: var(--sp-font-sans);
+  font-size: 1.08rem;
+  font-weight: 750;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-block-link {
+  color: var(--sp-accent-text);
+  font-weight: 700;
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-shortcut-card,
+body:not(.admin-body) .customer-home-wrapper .smart-home-search-panel,
+body:not(.admin-body) .customer-home-wrapper .smart-category-card,
+html[data-theme="dark"] body:not(.admin-body) .customer-home-wrapper .smart-shortcut-card,
+html[data-theme="dark"] body:not(.admin-body) .customer-home-wrapper .smart-home-search-panel,
+html[data-theme="dark"] body:not(.admin-body) .customer-home-wrapper .smart-category-card {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  box-shadow: var(--sp-shadow-sm);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-shortcut-card:hover,
+body:not(.admin-body) .customer-home-wrapper .smart-category-card:hover {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-surface-raised);
+  transform: none;
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-shortcut-title,
+body:not(.admin-body) .customer-home-wrapper .smart-cat-title {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-shortcut-desc,
+body:not(.admin-body) .customer-home-wrapper .smart-cat-desc {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-shortcut-icon,
+body:not(.admin-body) .customer-home-wrapper .smart-cat-icon {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.22);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-status-badge {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-search-input-wrap,
+html[data-theme="dark"] body:not(.admin-body) .customer-home-wrapper .smart-search-input-wrap {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-search-input,
+html[data-theme="dark"] body:not(.admin-body) .customer-home-wrapper .smart-search-input {
+  background: transparent;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-home-wrapper .smart-search-btn,
+body:not(.admin-body) .customer-home-wrapper .smart-shortcut-btn.primary {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   2. FIXFLOW 3-STEP LADDER (Requested -> Accepted -> Completed + Terminal)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .sp-fixflow-ladder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 12px 0 6px;
+  padding: 10px 12px;
+  border-radius: var(--sp-radius-sm);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-page);
+  list-style: none;
+}
+
+body:not(.admin-body) .sp-ff-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--sp-muted);
+  white-space: nowrap;
+}
+
+body:not(.admin-body) .sp-ff-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sp-border-strong);
+  background: var(--sp-surface);
+  color: var(--sp-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+body:not(.admin-body) .sp-ff-connector {
+  flex: 1 1 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sp-border);
+  min-width: 8px;
+}
+
+body:not(.admin-body) .sp-ff-step.is-done {
+  color: var(--sp-success-ink);
+}
+
+body:not(.admin-body) .sp-ff-step.is-done .sp-ff-dot {
+  background: var(--sp-success-ink);
+  border-color: var(--sp-success-ink);
+  color: var(--sp-surface);
+}
+
+body:not(.admin-body) .sp-ff-connector.is-done {
+  background: var(--sp-success-ink);
+}
+
+body:not(.admin-body) .sp-ff-step.is-current {
+  color: var(--sp-ink);
+  font-weight: 750;
+}
+
+body:not(.admin-body) .sp-ff-step.is-current .sp-ff-dot {
+  background: var(--sp-copper);
+  border-color: var(--sp-copper);
+  color: var(--sp-copper-ink);
+}
+
+body:not(.admin-body) .sp-fixflow-terminal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  padding: 9px 12px;
+  border-radius: var(--sp-radius-sm);
+  border: 1px solid var(--sp-error-border);
+  background: var(--sp-error-bg);
+  color: var(--sp-error-ink);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+body:not(.admin-body) .sp-next-action-hint {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--sp-ink-soft);
+}
+
+/* ----------------------------------------------------------------------------
+   3. REQUEST FORM & SUCCESS / JOB PASS (#requestModal)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) #requestModal .modal,
+body:not(.admin-body) #customerRequestsModal .modal,
+body:not(.admin-body) #customerRequestDetailsModal .modal,
+body:not(.admin-body) #cancelCustomerRequestModal .modal {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) #requestModal .modal-tag,
+body:not(.admin-body) #customerRequestsModal .modal-tag,
+body:not(.admin-body) #customerRequestDetailsModal .modal-tag,
+body:not(.admin-body) #cancelCustomerRequestModal .modal-tag {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.25);
+}
+
+body:not(.admin-body) #requestModal .request-worker,
+html[data-theme="dark"] body:not(.admin-body) #requestModal .request-worker {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #requestModal .request-share-contact-group,
+html[data-theme="dark"] body:not(.admin-body) #requestModal .request-share-contact-group {
+  background: var(--sp-page-soft);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  padding: 12px 14px;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #requestModal .request-success-icon {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border: 1.5px solid var(--sp-success-border);
+}
+
+body:not(.admin-body) #requestModal .request-success-details,
+html[data-theme="dark"] body:not(.admin-body) #requestModal .request-success-details {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   4. MY REQUESTS CARDS, STATUS PILLS, LOADING & ERROR STATES
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .customer-request-card,
+html[data-theme="dark"] body:not(.admin-body) .customer-request-card {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-request-card h3 {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-request-card p,
+body:not(.admin-body) .customer-request-card-meta {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .customer-request-status.status-pending,
+body:not(.admin-body) .dashboard-request-status.status-pending {
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border: 1px solid var(--sp-warning-border);
+}
+
+body:not(.admin-body) .customer-request-status.status-accepted,
+body:not(.admin-body) .dashboard-request-status.status-accepted {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border: 1px solid var(--sp-success-border);
+}
+
+body:not(.admin-body) .customer-request-status.status-completed,
+body:not(.admin-body) .dashboard-request-status.status-completed {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border-strong);
+}
+
+body:not(.admin-body) .customer-request-status.status-cancelled,
+body:not(.admin-body) .customer-request-status.status-rejected,
+body:not(.admin-body) .dashboard-request-status.status-cancelled,
+body:not(.admin-body) .dashboard-request-status.status-rejected {
+  background: var(--sp-error-bg);
+  color: var(--sp-error-ink);
+  border: 1px solid var(--sp-error-border);
+}
+
+body:not(.admin-body) .customer-reviewed-badge {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border: 1px solid var(--sp-success-border);
+}
+
+body:not(.admin-body) .customer-request-summary-card,
+html[data-theme="dark"] body:not(.admin-body) .customer-request-summary-card {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-request-detail-grid > div,
+html[data-theme="dark"] body:not(.admin-body) .customer-request-detail-grid > div {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-request-detail-grid dt {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .customer-request-detail-grid dd {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .sp-req-loading,
+body:not(.admin-body) .sp-req-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 28px 18px;
+  border-radius: var(--sp-radius-md);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-page);
+  color: var(--sp-muted);
+  font-size: 0.9rem;
+}
+
+body:not(.admin-body) .sp-req-error {
+  background: var(--sp-error-bg);
+  border-color: var(--sp-error-border);
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) .customer-requests-empty {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .customer-requests-empty p {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #customerRequestsModal .button.subtle,
+html[data-theme="dark"] body:not(.admin-body) #customerRequestsModal .button.subtle,
+body:not(.admin-body) #customerRequestDetailsModal .button.subtle,
+html[data-theme="dark"] body:not(.admin-body) #customerRequestDetailsModal .button.subtle {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #customerRequestsModal .close,
+body:not(.admin-body) #customerRequestDetailsModal .close,
+body:not(.admin-body) #requestModal .close,
+body:not(.admin-body) #cancelCustomerRequestModal .close {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   5. RESPONSIVE (Mobile-first 360px safety)
+   ---------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  body:not(.admin-body) .sp-fixflow-ladder {
+    padding: 8px;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  body:not(.admin-body) .sp-ff-connector {
+    flex: 1 1 6px;
+    min-width: 4px;
+  }
+
+  body:not(.admin-body) .sp-ff-step {
+    font-size: 0.68rem;
+    gap: 3px;
+  }
+
+  body:not(.admin-body) .sp-ff-dot {
+    width: 15px;
+    height: 15px;
+    font-size: 0.58rem;
+  }
+
+  body:not(.admin-body) .customer-request-card {
+    flex-direction: column;
+  }
+
+  body:not(.admin-body) .customer-request-card-main,
+  body:not(.admin-body) .customer-request-card-side {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  body:not(.admin-body) .customer-request-card-actions,
+  body:not(.admin-body) .customer-request-detail-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  body:not(.admin-body) .customer-request-card-actions .button,
+  body:not(.admin-body) .customer-request-detail-actions .button {
+    width: 100%;
+  }
+}

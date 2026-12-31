@@ -118,11 +118,20 @@ function getActiveWorker() {
   if (!user) return null;
   const effectiveUid = user.firebaseUid || user.uid || user.id;
   const workerLookup = (user.workerId && getWorkerById(user.workerId)) || (effectiveUid && getWorkerById(effectiveUid));
+  const computeInitials = (rawName) => (rawName || "Worker")
+    .split(/\s+/)
+    .map((p) => p[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "WK";
+
   const rateFields = normalizeStartingRateFields(user.startingRateType ? user : workerLookup);
   if (workerLookup) {
     return {
       ...workerLookup,
       ...rateFields,
+      initials: workerLookup.initials || computeInitials(workerLookup.name || user.name),
       id: effectiveUid || workerLookup.id,
       workerUid: effectiveUid || workerLookup.id,
       isVerified: isWorkerOfficiallyVerified(user) || isWorkerOfficiallyVerified(workerLookup),
@@ -130,13 +139,7 @@ function getActiveWorker() {
     };
   }
 
-  const initials = (user.name || "Worker")
-    .split(/\s+/)
-    .map((p) => p[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase() || "WK";
+  const initials = computeInitials(user.name);
 
   return {
     id: effectiveUid,
@@ -192,7 +195,8 @@ function buildRequestCard(request) {
   const aside = document.createElement("div");
   const status = document.createElement("span");
 
-  card.className = "dashboard-request-card";
+  const statusKey = (request.status || "pending").toLowerCase().replace(/\s+/g, "_");
+  card.className = `dashboard-request-card is-status-${statusKey}`;
   card.dataset.requestId = request.id;
   main.className = "dashboard-request-main";
   title.className = "dashboard-request-customer";
@@ -200,7 +204,7 @@ function buildRequestCard(request) {
   description.className = "dashboard-request-description";
   meta.className = "dashboard-request-meta";
   aside.className = "dashboard-request-aside";
-  status.className = `dashboard-request-status status-${(request.status || "pending").toLowerCase()}`;
+  status.className = `dashboard-request-status status-${statusKey}`;
 
   const titleRow = document.createElement("div");
   titleRow.className = "jk-identity-inline";
@@ -221,7 +225,18 @@ function buildRequestCard(request) {
   setTextContent(status, request.status || "Pending");
 
   meta.append(location, time);
-  main.append(titleRow, service, description, meta);
+  const nextHint = document.createElement("p");
+  nextHint.className = "worker-next-action-hint";
+  if (request.status === "Pending") {
+    setTextContent(nextHint, "Next action: Accept or reject this request.");
+  } else if (isActiveJobStatus(request.status)) {
+    setTextContent(nextHint, "Next action: Chat to confirm details, then mark completed.");
+  } else if (request.status === "Completed") {
+    setTextContent(nextHint, "History: Completed job — chat history remains available.");
+  } else {
+    setTextContent(nextHint, "Closed — no further action needed.");
+  }
+  main.append(titleRow, service, description, meta, nextHint);
   aside.append(status);
 
   if (request.status === "Pending") {
@@ -253,7 +268,7 @@ function buildRequestCard(request) {
     completeBtn.className = "button primary btn-complete-request";
     completeBtn.dataset.workerAction = "complete";
     completeBtn.dataset.requestId = request.id;
-    setTextContent(completeBtn, "Complete Work");
+    setTextContent(completeBtn, "Mark completed");
 
     const chatBtn = document.createElement("button");
     chatBtn.type = "button";
@@ -316,6 +331,9 @@ function renderWorkerRequestsLoading() {
   const loading = document.createElement("div");
   loading.className = "worker-dashboard-loading";
   loading.id = "workerDashboardLoading";
+  loading.setAttribute("role", "status");
+  loading.setAttribute("aria-busy", "true");
+  loading.setAttribute("aria-live", "polite");
   const spinner = document.createElement("div");
   spinner.className = "spinner";
   spinner.setAttribute("aria-hidden", "true");
@@ -332,6 +350,8 @@ function renderWorkerRequestsError(err, worker) {
   const errorWrap = document.createElement("div");
   errorWrap.className = "worker-dashboard-error";
   errorWrap.id = "workerDashboardError";
+  errorWrap.setAttribute("role", "alert");
+  errorWrap.setAttribute("aria-live", "assertive");
 
   const errorMsg = document.createElement("p");
   errorMsg.id = "workerDashboardErrorMessage";
@@ -412,7 +432,7 @@ export function renderWorkerRequestsList(requests, worker) {
 
   if (pendingFocusActiveChat) {
     pendingFocusActiveChat = false;
-    const firstChatBtn = requestsContainer.querySelector('[data-request-action="chat"]');
+    const firstChatBtn = requestsContainer.querySelector("[data-open-worker-chat]");
     const firstActiveCard = firstChatBtn?.closest(".dashboard-request-card") || firstChatBtn;
     if (firstActiveCard && typeof firstActiveCard.scrollIntoView === "function") {
       setTimeout(() => {
@@ -768,10 +788,26 @@ function renderWorkerShareCard(worker) {
 
   const vcActs = document.createElement("div");
   vcActs.className = "p6-visiting-card-actions";
-  const darkBtn = Object.assign(document.createElement("button"), { type: "button", className: "button subtle", textContent: "Brand Dark" });
+  const darkBtn = Object.assign(document.createElement("button"), { type: "button", className: "button subtle is-active", textContent: "Deep Pine" });
   const lightBtn = Object.assign(document.createElement("button"), { type: "button", className: "button subtle", textContent: "Print Light" });
-  darkBtn.addEventListener("click", () => { vcTheme = "dark"; drawVc(); });
-  lightBtn.addEventListener("click", () => { vcTheme = "light"; drawVc(); });
+  darkBtn.setAttribute("aria-pressed", "true");
+  lightBtn.setAttribute("aria-pressed", "false");
+  darkBtn.addEventListener("click", () => {
+    vcTheme = "dark";
+    darkBtn.classList.add("is-active");
+    lightBtn.classList.remove("is-active");
+    darkBtn.setAttribute("aria-pressed", "true");
+    lightBtn.setAttribute("aria-pressed", "false");
+    drawVc();
+  });
+  lightBtn.addEventListener("click", () => {
+    vcTheme = "light";
+    lightBtn.classList.add("is-active");
+    darkBtn.classList.remove("is-active");
+    lightBtn.setAttribute("aria-pressed", "true");
+    darkBtn.setAttribute("aria-pressed", "false");
+    drawVc();
+  });
   const dlBtn = Object.assign(document.createElement("button"), { type: "button", id: "p6DownloadVisitingCardBtn", className: "button primary", textContent: "Download PNG" });
   dlBtn.addEventListener("click", async () => {
     drawVc();

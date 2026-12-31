@@ -2857,8 +2857,13 @@ export function invalidatePublicWorkersCache() {
 function sanitizePublicWorkerRecord(docId, data) {
   if (!docId || !data || typeof data !== "object" || Array.isArray(data)) return null;
 
-  // Approval gating: strictly active AND officially verified (blocks stale isVerified:true if workerVerification is Revoked/Rejected)
-  if (!isWorkerOfficiallyVerified(data) || data.status !== "active") return null;
+  // Strict public discovery gating: matches firestore.rules GET & LIST identically.
+  // Legacy records missing workerVerification.status === "Verified" are excluded until verified.
+  if (
+    !isWorkerOfficiallyVerified(data) ||
+    data.status !== "active" ||
+    data.workerVerification?.status !== "Verified"
+  ) return null;
 
   // Malformed profile checks: must have valid string name, service, and district
   if (typeof data.name !== "string" || !data.name.trim()) return null;
@@ -2931,7 +2936,8 @@ async function fetchPublicWorkersUncached() {
   const q = methods.query(
     workersCol,
     methods.where("isVerified", "==", true),
-    methods.where("status", "==", "active")
+    methods.where("status", "==", "active"),
+    methods.where("workerVerification.status", "==", "Verified")
   );
 
   const snap = await methods.getDocs(q);

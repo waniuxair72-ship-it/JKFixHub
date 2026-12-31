@@ -22,11 +22,14 @@ import { initializePwa } from "./pwa.js";
 import { initCrashGuard } from "./crash-guard.js";
 import { initScrollReveals, triggerCelebration, bindBrandTapEasterEgg } from "./fx-celebrations.js";
 import { buildFairRateEstimatorNode, getFairRateEstimate } from "./fair-rate.js";
+import { matchProblemToTrade } from "./smart-match.js";
 import { closeTrustPopover } from "./compare-trust.js";
 import { hydrateIcons } from "./icons.js";
 import { initializeI18n, getCurrentLang, applyI18n } from "./i18n-lite.js";
 import {
   loadPlatformConfig,
+  getCachedPlatformConfig,
+  isServiceCurrentlyEnabled,
   renderPlatformMaintenanceBanner,
   renderPublicNoticeBanner,
   fetchPublicAnnouncements,
@@ -331,11 +334,13 @@ function initializeApp() {
     const isDefaultHeadline =
       !cfg?.heroHeadline ||
       cfg.heroHeadline === "The right help. Right around you." ||
-      cfg.heroHeadline === "Trusted local pros. Booked directly.";
+      cfg.heroHeadline === "Trusted local pros. Booked directly." ||
+      cfg.heroHeadline === "Good work. Close to home.";
     const isDefaultSubtitle =
       !cfg?.heroSubtitle ||
       cfg.heroSubtitle === "Find trusted local repair services." ||
-      cfg.heroSubtitle === "Direct access to verified electricians, plumbers, and technicians across J&K. Zero commission.";
+      cfg.heroSubtitle === "Direct access to verified electricians, plumbers, and technicians across J&K. Zero commission." ||
+      cfg.heroSubtitle === "Find trusted electricians, plumbers, and repair technicians near you. Direct requests, no hidden fees.";
     if (isDefaultHeadline && isDefaultSubtitle) {
       restoreHeroI18n(getCurrentLang());
     } else if (getCurrentLang() === "hinglish") {
@@ -347,11 +352,111 @@ function initializeApp() {
   loadPlatformConfig().then((cfg) => {
     applyDefaultThemeFromConfig(cfg);
     applyConfigWithIcons(cfg);
-  }).catch(() => {});
+    renderHomeProblemSuggestion();
+  }).catch(() => {
+    applyConfigWithIcons(getCachedPlatformConfig());
+    renderHomeProblemSuggestion();
+  });
 
   fetchPublicAnnouncements().then((items) => {
     renderPublicAnnouncementsBanner(items);
   }).catch(() => {});
+
+  // Guest Problem Finder (reuses local smart-match + existing Search view, zero extra reads)
+  const spProblemForm = document.getElementById("spHomeProblemForm");
+  const spProblemInput = document.getElementById("spHomeProblemInput");
+  const spProblemSuggestion = document.getElementById("spHomeProblemSuggestion");
+  const runHomeProblemSearch = (query, matchedTradeFilter = "") => {
+    const kw = document.getElementById("keyword");
+    const svc = document.getElementById("serviceFilter");
+    const q = String(query || "").trim();
+    const cfg = getCachedPlatformConfig();
+    if (svc && matchedTradeFilter && isServiceCurrentlyEnabled(matchedTradeFilter, cfg)) {
+      const opt = Array.from(svc.options).find(
+        (o) => o.value.toLowerCase() === matchedTradeFilter.toLowerCase()
+      );
+      svc.value = opt ? opt.value : "";
+      svc.dispatchEvent(new Event("change", { bubbles: true }));
+      if (kw) {
+        kw.value = "";
+        kw.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } else if (kw) {
+      kw.value = q;
+      kw.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    setView("search");
+    if (window.location.hash !== "#find-worker") {
+      if (typeof history.replaceState === "function") history.replaceState(null, "", "#find-worker");
+      else window.location.hash = "#find-worker";
+    }
+    document.getElementById("searchForm")?.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  };
+  const isTradeEnabledInHome = (filterVal) => {
+    const cfg = getCachedPlatformConfig();
+    if (!isServiceCurrentlyEnabled(filterVal, cfg)) return false;
+    const svc = document.getElementById("serviceFilter");
+    if (svc && svc.options.length > 1) {
+      return Array.from(svc.options).some(
+        (o) => o.value && !o.disabled && !o.hidden && o.value.toLowerCase() === String(filterVal || "").toLowerCase()
+      );
+    }
+    return true;
+  };
+  const renderHomeProblemSuggestion = () => {
+    if (!spProblemInput || !spProblemSuggestion) return;
+    const raw = spProblemInput.value.trim();
+    if (raw.length < 3) {
+      spProblemSuggestion.hidden = true;
+      spProblemSuggestion.replaceChildren();
+      return;
+    }
+    const catsSection = document.getElementById("p7HomeCatsSection");
+    if (catsSection && catsSection.dataset.spConfigState === "loading") {
+      spProblemSuggestion.textContent = "Checking available trades…";
+      spProblemSuggestion.hidden = false;
+      return;
+    }
+    const match = matchProblemToTrade(raw);
+    if (!match || !isTradeEnabledInHome(match.filterVal)) {
+      spProblemSuggestion.hidden = true;
+      spProblemSuggestion.replaceChildren();
+      return;
+    }
+    const text = document.createElement("span");
+    const label = document.createElement("strong");
+    setTextContent(label, match.trade);
+    text.append(document.createTextNode("Suggested trade: "), label);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "button primary sp-problem-suggestion-btn";
+    btn.id = "spApplyProblemMatchBtn";
+    setTextContent(btn, "See matching pros");
+    btn.addEventListener("click", () => runHomeProblemSearch(raw, match.filterVal));
+    spProblemSuggestion.replaceChildren(text, btn);
+    spProblemSuggestion.hidden = false;
+  };
+  if (spProblemInput) {
+    spProblemInput.addEventListener("input", renderHomeProblemSuggestion);
+  }
+  if (spProblemForm) {
+    spProblemForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const raw = spProblemInput?.value?.trim() || "";
+      const match = raw.length >= 3 ? matchProblemToTrade(raw) : null;
+      const cfg = getCachedPlatformConfig();
+      const usableTrade = match && isTradeEnabledInHome(match.filterVal) ? match.filterVal : "";
+      runHomeProblemSearch(raw, usableTrade);
+    });
+  }
+  document.querySelectorAll("[data-sp-example]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (!spProblemInput) return;
+      spProblemInput.value = chip.getAttribute("data-sp-example") || "";
+      renderHomeProblemSuggestion();
+      spProblemInput.focus();
+    });
+  });
 
   const heroSignInBtn = document.getElementById("heroSignInBtn");
   if (heroSignInBtn) {

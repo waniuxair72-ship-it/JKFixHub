@@ -122,12 +122,15 @@ export function openWorkerProfile(idOrWorker) {
     setTextContent(verificationBadge, worker.isDemo ? "Sample Profile" : "Pending Verification");
   }
 
-  const availabilityBadge = document.createElement("span");
-  availabilityBadge.className = "availability";
-  const availabilityDot = document.createElement("i");
-  availabilityDot.setAttribute("aria-hidden", "true");
-  setTextContent(availabilityBadge, worker.availability || "Available");
-  availabilityBadge.prepend(availabilityDot);
+  const hasAvailability = Boolean(worker.availability && String(worker.availability).trim());
+  const availabilityBadge = hasAvailability ? document.createElement("span") : null;
+  if (availabilityBadge) {
+    availabilityBadge.className = "availability";
+    const availabilityDot = document.createElement("i");
+    availabilityDot.setAttribute("aria-hidden", "true");
+    setTextContent(availabilityBadge, String(worker.availability).trim());
+    availabilityBadge.prepend(availabilityDot);
+  }
 
   // Rating and review count: headline score is strictly from Verified Work reviews;
   // Unverified Experience feedback is reported separately and never changes the star average.
@@ -172,7 +175,9 @@ export function openWorkerProfile(idOrWorker) {
   setTextContent(newWorkerBadge, "New Worker");
   newWorkerBadge.hidden = !isNewWorker;
 
-  badgesRow.append(verificationBadge, availabilityBadge, newWorkerBadge);
+  badgesRow.append(verificationBadge);
+  if (availabilityBadge) badgesRow.append(availabilityBadge);
+  badgesRow.append(newWorkerBadge);
   const startingRateBadgeText = formatStartingRate(worker);
   if (startingRateBadgeText) {
     const rateBadge = document.createElement("span");
@@ -188,9 +193,9 @@ export function openWorkerProfile(idOrWorker) {
   details.className = "profile-details";
 
   const fields = [
-    ["District", worker.district || "Jammu & Kashmir"],
-    ["Experience", worker.experience || "Experienced"],
-    ["Starting Rate", startingRateBadgeText || "Quote on chat"],
+    ["District", worker.district || "Not specified"],
+    ["Experience", worker.experience && String(worker.experience).trim() ? String(worker.experience).trim() : "Not specified"],
+    ["Starting Rate", startingRateBadgeText || "Discuss with professional"],
     ["Rating", ratingText]
   ];
 
@@ -235,7 +240,12 @@ export function openWorkerProfile(idOrWorker) {
   setTextContent(aboutTitle, "About this professional");
   const aboutText = document.createElement("p");
   aboutText.className = "profile-about-text";
-  setTextContent(aboutText, worker.about || "Verified service professional providing trusted repairs in Jammu & Kashmir.");
+  setTextContent(
+    aboutText,
+    worker.about && String(worker.about).trim()
+      ? String(worker.about).trim()
+      : "No bio provided yet."
+  );
   about.append(aboutTitle, aboutText);
   details.append(about);
 
@@ -372,7 +382,7 @@ export function openWorkerProfile(idOrWorker) {
   requestButton.className = "button primary";
   requestButton.type = "button";
   requestButton.dataset.requestWorker = String(worker.id);
-  requestButton.textContent = "Request Service";
+  requestButton.textContent = "Request help";
   actions.append(backButton, shareBar, requestButton);
 
   profileContent.replaceChildren(profile, actions);

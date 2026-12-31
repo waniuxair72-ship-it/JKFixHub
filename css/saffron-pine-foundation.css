@@ -1,0 +1,598 @@
+/* ============================================================================
+   #SAFFRON_AND_PINE — JKFixHub V32 Shared Design Foundation
+   ============================================================================
+   Isolated storefront-only foundation implementing the Saffron & Pine blueprint:
+   - Palette: Warm Ivory (#F7F5EE), Kashmir Pine Green (#173D33 / #10231E),
+              Copper Saffron (#BE6E25 / #E5A564), Accessible Semantic States
+   - Themes:  Light / Dark / System (Auto) via [data-theme="light"|"dark"]
+   - Type:    Editorial serif for main display heading, system sans for UI
+   - Zero external CDNs, zero web-font downloads, zero JS/Firebase/admin changes
+   - Strictly NOT loaded by admin.html (css/admin.css remains untouched)
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. DESIGN TOKENS — LIGHT MODE (DEFAULT)
+   ---------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+
+  /* Saffron & Pine Core Palette (Light) */
+  --sp-page: #F7F5EE;
+  --sp-page-soft: #EFECE2;
+  --sp-surface: #FFFDF7;
+  --sp-surface-raised: #FFFFFF;
+  --sp-surface-muted: #F0EDE3;
+
+  --sp-ink: #17241F;
+  --sp-ink-soft: #33453E;
+  --sp-muted: #4D5D54;
+  --sp-muted-strong: #3E4D45;
+
+  --sp-border: #D1D7CC;
+  --sp-border-strong: #AEBAA9;
+
+  --sp-primary: #173D33;
+  --sp-primary-hover: #112F27;
+  --sp-primary-ink: #FFFDF7;
+  --sp-primary-soft: rgba(23, 61, 51, 0.09);
+
+  --sp-copper: #BE6E25;
+  --sp-copper-ink: #0B100B; /* 4.98:1 safe ink on raw copper swatch */
+  --sp-accent-text: #8F4712; /* 6.25:1 warm text on #F7F5EE page */
+  --sp-accent-soft: rgba(190, 110, 37, 0.12);
+
+  --sp-success-ink: #25674E;
+  --sp-success-bg: #E0EEE6;
+  --sp-success-border: rgba(37, 103, 78, 0.24);
+
+  --sp-warning-ink: #885215;
+  --sp-warning-bg: #F9EDCF;
+  --sp-warning-border: rgba(136, 82, 21, 0.26);
+
+  --sp-error-ink: #9D2929;
+  --sp-error-bg: #F9E4E2;
+  --sp-error-border: rgba(157, 41, 41, 0.28);
+
+  /* Editorial Serif (headline only) + System Sans (all UI controls) */
+  --sp-font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, serif;
+  --sp-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sp-font-mono: "Cascadia Code", "SFMono-Regular", Consolas, ui-monospace, monospace;
+
+  /* Responsive Type Scale (Blueprint: 54-76px desktop / 42-52px phone H1) */
+  --sp-text-display: clamp(2.625rem, 5.2vw, 4.75rem);
+  --sp-text-h2: clamp(1.875rem, 2.8vw, 2.25rem);
+  --sp-text-h3: clamp(1.125rem, 1.5vw, 1.375rem);
+  --sp-text-body: clamp(1rem, 1.05vw, 1.125rem);
+  --sp-text-label: 0.875rem;
+  --sp-text-meta: 0.75rem;
+
+  /* Base Spacing Ladder: 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64 */
+  --sp-space-1: 4px;
+  --sp-space-2: 8px;
+  --sp-space-3: 12px;
+  --sp-space-4: 16px;
+  --sp-space-6: 24px;
+  --sp-space-8: 32px;
+  --sp-space-12: 48px;
+  --sp-space-16: 64px;
+
+  /* Radii (Blueprint: 12-18px card radius) */
+  --sp-radius-xs: 8px;
+  --sp-radius-sm: 12px;
+  --sp-radius-md: 14px;
+  --sp-radius-lg: 18px;
+  --sp-radius-xl: 24px;
+  --sp-radius-pill: 999px;
+
+  /* Single Quiet Shadow Hierarchy */
+  --sp-shadow-sm: 0 1px 2px rgba(23, 36, 31, 0.05), 0 1px 3px rgba(23, 36, 31, 0.04);
+  --sp-shadow-md: 0 6px 18px -4px rgba(23, 36, 31, 0.09), 0 2px 6px -2px rgba(23, 36, 31, 0.04);
+  --sp-shadow-lg: 0 18px 36px -10px rgba(23, 36, 31, 0.14), 0 6px 14px -4px rgba(23, 36, 31, 0.06);
+
+  /* Focus Ring */
+  --sp-focus-color: #8F4712;
+  --sp-focus-ring: 0 0 0 3px rgba(190, 110, 37, 0.28);
+
+  /* Responsive Layout Tokens */
+  --sp-container-max: 1192px;
+  --sp-gutter: 32px;
+  --sp-tap-min: 44px;
+  --sp-tap-comfortable: 48px;
+
+  /* Motion (Blueprint: 100-180ms calm transitions) */
+  --sp-duration-fast: 120ms;
+  --sp-duration-base: 160ms;
+  --sp-ease: cubic-bezier(0.2, 0.7, 0.25, 1);
+
+  /* Legacy Storefront Token Bridge (preserves all existing CSS modules) */
+  --color-page: var(--sp-page);
+  --color-page-soft: var(--sp-page-soft);
+  --color-surface: var(--sp-surface);
+  --color-surface-raised: var(--sp-surface-raised);
+  --color-surface-muted: var(--sp-surface-muted);
+  --color-ink: var(--sp-ink);
+  --color-ink-soft: var(--sp-ink-soft);
+  --color-muted: var(--sp-muted);
+  --color-muted-strong: var(--sp-muted-strong);
+  --color-border: var(--sp-border);
+  --color-border-strong: var(--sp-border-strong);
+  --color-primary: var(--sp-primary);
+  --color-primary-hover: var(--sp-primary-hover);
+  --color-primary-soft: var(--sp-primary-soft);
+  --color-secondary: var(--sp-copper);
+  --color-success: var(--sp-success-ink);
+  --color-warning: var(--sp-warning-ink);
+  --color-error: var(--sp-error-ink);
+  --color-warm: var(--sp-accent-text);
+  --color-warm-soft: var(--sp-accent-soft);
+  --color-white: #FFFDF7;
+  --color-violet: var(--sp-accent-text);
+  --color-violet-hover: var(--sp-primary-hover);
+  --color-violet-soft: var(--sp-accent-soft);
+  --color-teal: var(--sp-success-ink);
+  --color-teal-soft: var(--sp-success-bg);
+  --color-turquoise: var(--sp-copper);
+  --color-coral: var(--sp-error-ink);
+  --color-coral-soft: var(--sp-error-bg);
+  --shadow-sm: var(--sp-shadow-sm);
+  --shadow-md: var(--sp-shadow-md);
+  --shadow-lg: var(--sp-shadow-lg);
+  --shadow-focus: var(--sp-focus-ring);
+  --gradient-brand: linear-gradient(135deg, #173D33, #25674E);
+  --gradient-landscape: linear-gradient(135deg, #F7F5EE, rgba(23, 61, 51, 0.06));
+  --gradient-hero: linear-gradient(180deg, #FFFDF7 0%, #F7F5EE 100%);
+  --gradient-warm: linear-gradient(135deg, #F7F5EE, rgba(190, 110, 37, 0.1));
+  --radius-xs: var(--sp-radius-xs);
+  --radius-sm: var(--sp-radius-sm);
+  --radius-md: var(--sp-radius-md);
+  --radius-lg: var(--sp-radius-lg);
+  --radius-xl: var(--sp-radius-xl);
+  --radius-pill: var(--sp-radius-pill);
+  --space-1: var(--sp-space-1);
+  --space-2: var(--sp-space-2);
+  --space-3: var(--sp-space-3);
+  --space-4: var(--sp-space-4);
+  --space-6: var(--sp-space-6);
+  --space-8: var(--sp-space-8);
+  --space-12: var(--sp-space-12);
+  --space-16: var(--sp-space-16);
+  --font-sans: var(--sp-font-sans);
+  --font-display: var(--sp-font-serif);
+  --font-mono: var(--sp-font-mono);
+  --text-xs: var(--sp-text-meta);
+  --text-sm: var(--sp-text-label);
+  --text-base: 1rem;
+  --text-lg: var(--sp-text-body);
+  --text-2xl: var(--sp-text-h2);
+  --text-display: var(--sp-text-display);
+  --content-width: var(--sp-container-max);
+  --bg: var(--sp-page);
+  --surface: var(--sp-surface);
+  --surface-2: var(--sp-surface-muted);
+  --line: var(--sp-border);
+  --line-bright: var(--sp-border-strong);
+  --text: var(--sp-ink);
+  --muted: var(--sp-muted);
+  --cyan: var(--sp-primary);
+  --mint: var(--sp-copper);
+  --shadow: var(--sp-shadow-lg);
+  --max: var(--sp-container-max);
+  --radius: var(--sp-radius-lg);
+  --surface-raised: var(--sp-surface-raised);
+  --surface-hover: var(--sp-page-soft);
+}
+
+/* ----------------------------------------------------------------------------
+   2. DESIGN TOKENS — DARK MODE (DEEP PINE)
+   ---------------------------------------------------------------------------- */
+html[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --sp-page: #10231E;
+  --sp-page-soft: #142B25;
+  --sp-surface: #18332A;
+  --sp-surface-raised: #1D3D32;
+  --sp-surface-muted: #142B24;
+
+  --sp-ink: #F0F3E9;
+  --sp-ink-soft: #D7E1D8;
+  --sp-muted: #C3D0C5;
+  --sp-muted-strong: #DCE6DD;
+
+  --sp-border: #4A6559;
+  --sp-border-strong: #638275;
+
+  --sp-primary: #D9EADA;
+  --sp-primary-hover: #E8F3E9;
+  --sp-primary-ink: #15352D; /* 10.60:1 contrast on #D9EADA */
+  --sp-primary-soft: rgba(217, 234, 218, 0.14);
+
+  --sp-copper: #E5A564;
+  --sp-copper-ink: #0B100B;
+  --sp-accent-text: #F2B579;
+  --sp-accent-soft: rgba(229, 165, 100, 0.18);
+
+  --sp-success-ink: #B9E7C9;
+  --sp-success-bg: #254C3B;
+  --sp-success-border: rgba(185, 231, 201, 0.28);
+
+  --sp-warning-ink: #F6CC7F;
+  --sp-warning-bg: #493920;
+  --sp-warning-border: rgba(246, 204, 127, 0.3);
+
+  --sp-error-ink: #FFC1B9;
+  --sp-error-bg: #4B2927;
+  --sp-error-border: rgba(255, 193, 185, 0.3);
+
+  --sp-shadow-sm: 0 1px 3px rgba(6, 15, 12, 0.38);
+  --sp-shadow-md: 0 8px 20px -4px rgba(6, 15, 12, 0.5);
+  --sp-shadow-lg: 0 18px 38px -8px rgba(4, 10, 8, 0.65);
+
+  --sp-focus-color: #F2B579;
+  --sp-focus-ring: 0 0 0 3px rgba(242, 181, 121, 0.36);
+
+  /* Legacy Bridge Overrides (Dark) */
+  --color-page: var(--sp-page);
+  --color-page-soft: var(--sp-page-soft);
+  --color-surface: var(--sp-surface);
+  --color-surface-raised: var(--sp-surface-raised);
+  --color-surface-muted: var(--sp-surface-muted);
+  --color-ink: var(--sp-ink);
+  --color-ink-soft: var(--sp-ink-soft);
+  --color-muted: var(--sp-muted);
+  --color-muted-strong: var(--sp-muted-strong);
+  --color-border: var(--sp-border);
+  --color-border-strong: var(--sp-border-strong);
+  --color-primary: var(--sp-primary);
+  --color-primary-hover: var(--sp-primary-hover);
+  --color-primary-soft: var(--sp-primary-soft);
+  --color-secondary: var(--sp-copper);
+  --color-success: var(--sp-success-ink);
+  --color-warning: var(--sp-warning-ink);
+  --color-error: var(--sp-error-ink);
+  --color-warm: var(--sp-accent-text);
+  --color-warm-soft: var(--sp-accent-soft);
+  --color-white: var(--sp-surface);
+  --color-violet: var(--sp-accent-text);
+  --color-violet-hover: #F7CA9C;
+  --color-violet-soft: var(--sp-accent-soft);
+  --color-teal: var(--sp-success-ink);
+  --color-teal-soft: var(--sp-success-bg);
+  --color-turquoise: var(--sp-copper);
+  --color-coral: var(--sp-error-ink);
+  --color-coral-soft: var(--sp-error-bg);
+  --shadow-sm: var(--sp-shadow-sm);
+  --shadow-md: var(--sp-shadow-md);
+  --shadow-lg: var(--sp-shadow-lg);
+  --shadow-focus: var(--sp-focus-ring);
+  --gradient-brand: linear-gradient(135deg, #D9EADA, #B9E7C9);
+  --gradient-landscape: linear-gradient(135deg, rgba(24, 51, 42, 0.88), rgba(16, 35, 30, 0.96));
+  --gradient-hero: linear-gradient(180deg, #10231E 0%, #18332A 100%);
+  --gradient-warm: linear-gradient(135deg, rgba(229, 165, 100, 0.16), rgba(240, 243, 233, 0.04));
+  --bg: var(--sp-page);
+  --surface: var(--sp-surface);
+  --surface-2: var(--sp-surface-muted);
+  --line: var(--sp-border);
+  --line-bright: var(--sp-border-strong);
+  --text: var(--sp-ink);
+  --muted: var(--sp-muted);
+  --cyan: var(--sp-primary);
+  --mint: var(--sp-copper);
+  --shadow: var(--sp-shadow-lg);
+  --surface-raised: var(--sp-surface-raised);
+  --surface-hover: var(--sp-page-soft);
+}
+
+/* ----------------------------------------------------------------------------
+   3. BASE, SCROLLBARS & RESPONSIVE LAYOUT
+   ---------------------------------------------------------------------------- */
+html[data-theme="light"] {
+  scrollbar-color: rgba(23, 61, 51, 0.3) #EFECE2;
+}
+
+html[data-theme="dark"] {
+  scrollbar-color: rgba(217, 234, 218, 0.28) #10231E;
+}
+
+body:not(.admin-body) {
+  background: var(--sp-page);
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  line-height: 1.6;
+}
+
+body:not(.admin-body) .container {
+  width: min(var(--sp-container-max), calc(100% - (var(--sp-gutter) * 2)));
+}
+
+body:not(.admin-body) ::selection {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+/* Editorial serif reserved for main display headline; UI stays system sans */
+body:not(.admin-body) .hero .p7-hero-left h1.hero-headline {
+  font-family: var(--sp-font-serif);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.06;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .hero .p7-hero-left h1.hero-headline .p7-headline-lead {
+  color: var(--sp-ink);
+  -webkit-text-fill-color: var(--sp-ink);
+}
+
+body:not(.admin-body) .hero .p7-hero-left h1.hero-headline .p7-headline-accent,
+body:not(.admin-body) .hero .p7-hero-left h1.hero-headline .hero-headline-accent {
+  color: var(--sp-accent-text);
+  -webkit-text-fill-color: var(--sp-accent-text);
+}
+
+/* ----------------------------------------------------------------------------
+   4. FOCUS STATES (Accessible Light & Dark)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) :focus-visible {
+  outline: 2px solid var(--sp-focus-color);
+  outline-offset: 3px;
+}
+
+body:not(.admin-body) button:focus-visible,
+body:not(.admin-body) a:focus-visible,
+body:not(.admin-body) input:focus-visible,
+body:not(.admin-body) select:focus-visible,
+body:not(.admin-body) textarea:focus-visible {
+  outline: 2px solid var(--sp-focus-color);
+  outline-offset: 2px;
+  box-shadow: var(--sp-focus-ring);
+}
+
+/* ----------------------------------------------------------------------------
+   5. SHARED BUTTON PRIMITIVES
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .button,
+body:not(.admin-body) .nav-button {
+  min-height: var(--sp-tap-min);
+  padding: 10px 18px;
+  border-radius: var(--sp-radius-sm);
+  font-family: var(--sp-font-sans);
+  font-size: var(--sp-text-label);
+  font-weight: 650;
+  line-height: 1.2;
+  transition:
+    background var(--sp-duration-fast) var(--sp-ease),
+    border-color var(--sp-duration-fast) var(--sp-ease),
+    color var(--sp-duration-fast) var(--sp-ease),
+    box-shadow var(--sp-duration-base) var(--sp-ease),
+    transform var(--sp-duration-fast) var(--sp-ease);
+}
+
+body:not(.admin-body) .button.primary,
+body:not(.admin-body) .nav-button.primary,
+body:not(.admin-body) .worker-card .worker-actions .button.primary {
+  background: var(--sp-primary);
+  border: 1px solid var(--sp-primary);
+  color: var(--sp-primary-ink);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+body:not(.admin-body) .button.primary:hover,
+body:not(.admin-body) .nav-button.primary:hover,
+body:not(.admin-body) .worker-card .worker-actions .button.primary:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  color: var(--sp-primary-ink);
+  box-shadow: var(--sp-shadow-md);
+}
+
+body:not(.admin-body) .button.subtle,
+body:not(.admin-body) .nav-button.subtle {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .button.subtle:hover,
+body:not(.admin-body) .nav-button.subtle:hover {
+  background: var(--sp-primary-soft);
+  border-color: var(--sp-primary);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .button-danger {
+  background: var(--sp-error-bg);
+  border: 1px solid var(--sp-error-border);
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) .button-danger:hover {
+  background: var(--sp-error-ink);
+  border-color: var(--sp-error-ink);
+  color: var(--sp-surface);
+}
+
+body:not(.admin-body) .button:active,
+body:not(.admin-body) .nav-button:active {
+  transform: translateY(1px);
+}
+
+/* ----------------------------------------------------------------------------
+   6. SHARED FORM INPUT PRIMITIVES
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .field input,
+body:not(.admin-body) .field select,
+body:not(.admin-body) .field textarea,
+body:not(.admin-body) .registration-grid input,
+body:not(.admin-body) .registration-grid select,
+body:not(.admin-body) .registration-grid textarea,
+body:not(.admin-body) .request-form input,
+body:not(.admin-body) .request-form select,
+body:not(.admin-body) .request-form textarea,
+body:not(.admin-body) .report-form select,
+body:not(.admin-body) .report-form textarea,
+body:not(.admin-body) .worker-profile-edit-form input,
+body:not(.admin-body) .worker-profile-edit-form select,
+body:not(.admin-body) .customer-profile-edit-form input,
+body:not(.admin-body) .p6-keyword-wrap input[type="search"],
+body:not(.admin-body) .p6-filter-field select,
+body:not(.admin-body) .p6-drawer-sort select {
+  min-height: var(--sp-tap-min);
+  border-radius: var(--sp-radius-sm);
+  border: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  font-size: 1rem;
+  transition:
+    border-color var(--sp-duration-fast) var(--sp-ease),
+    box-shadow var(--sp-duration-fast) var(--sp-ease),
+    background-color var(--sp-duration-fast) var(--sp-ease);
+}
+
+body:not(.admin-body) .field input::placeholder,
+body:not(.admin-body) .field textarea::placeholder,
+body:not(.admin-body) .registration-grid input::placeholder,
+body:not(.admin-body) .registration-grid textarea::placeholder,
+body:not(.admin-body) .request-form input::placeholder,
+body:not(.admin-body) .request-form textarea::placeholder,
+body:not(.admin-body) .report-form textarea::placeholder,
+body:not(.admin-body) .p6-keyword-wrap input[type="search"]::placeholder {
+  color: var(--sp-muted);
+  opacity: 0.9;
+}
+
+body:not(.admin-body) .field input:hover,
+body:not(.admin-body) .field select:hover,
+body:not(.admin-body) .field textarea:hover,
+body:not(.admin-body) .registration-grid input:hover,
+body:not(.admin-body) .registration-grid select:hover,
+body:not(.admin-body) .registration-grid textarea:hover,
+body:not(.admin-body) .request-form input:hover,
+body:not(.admin-body) .request-form select:hover,
+body:not(.admin-body) .request-form textarea:hover,
+body:not(.admin-body) .p6-keyword-wrap input[type="search"]:hover {
+  border-color: var(--sp-border-strong);
+}
+
+body:not(.admin-body) .field label,
+body:not(.admin-body) .field-label {
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  font-size: var(--sp-text-label);
+  font-weight: 600;
+}
+
+body:not(.admin-body) [aria-invalid="true"] {
+  border-color: var(--sp-error-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   7. SHARED CARD & SURFACE PRIMITIVES
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .worker-card,
+body:not(.admin-body) .search-panel,
+body:not(.admin-body) .path-card,
+body:not(.admin-body) .simple-step-card,
+body:not(.admin-body) .info-card,
+body:not(.admin-body) .modal {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  box-shadow: var(--sp-shadow-sm);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-card:hover {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-surface-raised);
+  box-shadow: var(--sp-shadow-md);
+}
+
+body:not(.admin-body) .modal {
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .worker-card h3,
+body:not(.admin-body) .info-card h3,
+body:not(.admin-body) .path-card h3,
+body:not(.admin-body) .simple-step-card h3 {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-card p,
+body:not(.admin-body) .info-card p,
+body:not(.admin-body) .path-card p,
+body:not(.admin-body) .simple-step-card p {
+  color: var(--sp-muted);
+}
+
+/* Semantic Status Utility Classes (available for incremental migration) */
+.sp-status-positive {
+  color: var(--sp-success-ink);
+  background: var(--sp-success-bg);
+  border: 1px solid var(--sp-success-border);
+}
+
+.sp-status-warning {
+  color: var(--sp-warning-ink);
+  background: var(--sp-warning-bg);
+  border: 1px solid var(--sp-warning-border);
+}
+
+.sp-status-error {
+  color: var(--sp-error-ink);
+  background: var(--sp-error-bg);
+  border: 1px solid var(--sp-error-border);
+}
+
+.sp-copper-badge {
+  color: var(--sp-copper-ink);
+  background: var(--sp-copper);
+}
+
+/* ----------------------------------------------------------------------------
+   8. RESPONSIVE LAYOUT TOKENS
+   ---------------------------------------------------------------------------- */
+@media (max-width: 1024px) {
+  :root {
+    --sp-gutter: 24px;
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --sp-gutter: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --sp-gutter: 14px;
+    --sp-text-label: 0.875rem;
+    --sp-text-meta: 0.78125rem;
+  }
+
+  body:not(.admin-body) .button.primary,
+  body:not(.admin-body) .button.subtle {
+    min-height: var(--sp-tap-comfortable);
+  }
+}
+
+@media (max-width: 360px) {
+  :root {
+    --sp-gutter: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.admin-body) .button,
+  body:not(.admin-body) .nav-button,
+  body:not(.admin-body) .worker-card,
+  body:not(.admin-body) input,
+  body:not(.admin-body) select,
+  body:not(.admin-body) textarea {
+    transition: none;
+  }
+}

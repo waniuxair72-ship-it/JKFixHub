@@ -182,12 +182,18 @@ function buildWorkerCard(worker) {
       : "No ratings yet";
   }
   setTextContent(rating, ratingDisplay);
-  availability.className = "availability";
-  availabilityIcon.setAttribute("aria-hidden", "true");
-  setTextContent(availability, worker.availability || "Available");
-  availability.prepend(availabilityIcon);
-  setTextContent(experience, worker.experience || "Experienced");
-  metadata.append(district, rating, availability, experience);
+  metadata.append(district, rating);
+  if (worker.availability && String(worker.availability).trim()) {
+    availability.className = "availability";
+    availabilityIcon.setAttribute("aria-hidden", "true");
+    setTextContent(availability, String(worker.availability).trim());
+    availability.prepend(availabilityIcon);
+    metadata.append(availability);
+  }
+  if (worker.experience && String(worker.experience).trim()) {
+    setTextContent(experience, String(worker.experience).trim());
+    metadata.append(experience);
+  }
 
   const startingRateLabel = formatStartingRate(worker);
   if (startingRateLabel) {
@@ -216,7 +222,7 @@ function buildWorkerCard(worker) {
         ? `${worker.service} is currently unavailable`
         : `${worker.district} is currently unavailable`;
   } else {
-    requestButton.textContent = "Request Service";
+    requestButton.textContent = "Request help";
   }
   const compareBtn = document.createElement("button");
   compareBtn.type = "button";
@@ -264,6 +270,7 @@ export function initializeSearch({ showToast } = {}) {
   if (!searchForm || !results) return;
 
   function renderLoading() {
+    results.setAttribute("aria-busy", "true");
     if (feedback) {
       setTextContent(feedback, "Loading verified professionals...");
     }
@@ -292,6 +299,7 @@ export function initializeSearch({ showToast } = {}) {
   }
 
   function renderPrompt() {
+    results.setAttribute("aria-busy", "false");
     updateLivePulse();
     const promptState = document.createElement("div");
     promptState.className = "search-prompt-state";
@@ -322,8 +330,9 @@ export function initializeSearch({ showToast } = {}) {
   }
 
   function renderError(err) {
+    results.setAttribute("aria-busy", "false");
     if (feedback) {
-      setTextContent(feedback, "Unable to load verified professionals");
+      setTextContent(feedback, "We couldn’t load professionals. Try again.");
     }
     const errorState = document.createElement("div");
     errorState.className = "search-error-state";
@@ -333,14 +342,14 @@ export function initializeSearch({ showToast } = {}) {
     icon.setAttribute("aria-hidden", "true");
     icon.appendChild(createIcon("alert", "p7-icon-lg"));
     const heading = document.createElement("h3");
-    setTextContent(heading, "Unable to load verified professionals");
+    setTextContent(heading, "We couldn’t load professionals.");
     const message = document.createElement("p");
-    setTextContent(message, "Could not load worker directory from server. Please check your connection and try again.");
+    setTextContent(message, "Please check your connection and try again.");
     const retryButton = document.createElement("button");
     retryButton.className = "button primary search-retry-button";
     retryButton.type = "button";
     retryButton.dataset.searchRetry = "";
-    setTextContent(retryButton, "Retry Search");
+    setTextContent(retryButton, "Try again");
     errorState.append(icon, heading, message, retryButton);
     results.replaceChildren(errorState);
   }
@@ -549,6 +558,7 @@ export function initializeSearch({ showToast } = {}) {
   }
 
   function renderResults(matchingWorkers) {
+    results.setAttribute("aria-busy", "false");
     renderPartnerStrip();
     updateLivePulse();
     renderRecentSearches();

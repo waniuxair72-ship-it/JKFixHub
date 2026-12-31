@@ -60,7 +60,7 @@
 
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", resolved === "dark" ? "#090A0D" : "#F4EFE6");
+      meta.setAttribute("content", resolved === "dark" ? "#10231E" : "#F7F5EE");
     }
 
     updateButtons(nextMode, resolved);

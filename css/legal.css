@@ -1,35 +1,44 @@
 /* ============================================================================
-   JKFixHub Public Legal Pages — Unified Darkroom Brand Palette
-   Light: Archival Ivory (#F4EFE6) / Crisp White (#FFFFFF) / Ink (#111215)
-   Dark:  Matte Obsidian (#090A0D) / Card (#0F1115) / Ivory (#F4EFE6)
-   Accent: Darkroom Vermilion (#D9381E)
+   JKFixHub Public Legal Pages — Saffron & Pine Palette (V32)
+   Light: Paper Ivory (#F7F5EE) / Cream Surface (#FFFDF7) / Ink (#17241F)
+   Dark:  Deep Pine (#10231E) / Pine Surface (#18332A) / Ivory (#F0F3E9)
+   Primary: Kashmir Pine (#173D33 / #D9EADA) · Accent: Copper (#BE6E25 / #E5A564)
    ============================================================================ */
 
 :root {
-  --legal-bg: #F4EFE6;
-  --legal-surface: #FFFFFF;
-  --legal-surface-2: #ECE6DA;
-  --legal-text: #111215;
-  --legal-muted: #4B4A45;
-  --legal-border: rgba(17, 18, 21, 0.14);
-  --legal-accent: #D9381E;
-  --legal-accent-hover: #B82D16;
-  --legal-accent-soft: rgba(217, 56, 30, 0.09);
-  --legal-shadow: 0 12px 32px rgba(17, 18, 21, 0.06);
+  --legal-bg: #F7F5EE;
+  --legal-surface: #FFFDF7;
+  --legal-surface-2: #EFECE2;
+  --legal-text: #17241F;
+  --legal-muted: #4D5D54;
+  --legal-border: #D1D7CC;
+  --legal-primary: #173D33;
+  --legal-primary-hover: #112F27;
+  --legal-primary-ink: #FFFDF7;
+  --legal-accent: #8F4712;
+  --legal-accent-hover: #173D33;
+  --legal-accent-soft: rgba(190, 110, 37, 0.12);
+  --legal-copper: #BE6E25;
+  --legal-shadow: 0 10px 28px rgba(23, 36, 31, 0.06);
+  --legal-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, serif;
   color-scheme: light;
 }
 
 html[data-theme="dark"] {
-  --legal-bg: #090A0D;
-  --legal-surface: #0F1115;
-  --legal-surface-2: #171A22;
-  --legal-text: #F4EFE6;
-  --legal-muted: #B8B2A6;
-  --legal-border: rgba(244, 239, 230, 0.14);
-  --legal-accent: #D9381E;
-  --legal-accent-hover: #E5482E;
-  --legal-accent-soft: rgba(217, 56, 30, 0.15);
-  --legal-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --legal-bg: #10231E;
+  --legal-surface: #18332A;
+  --legal-surface-2: #122922;
+  --legal-text: #F0F3E9;
+  --legal-muted: #C3D0C5;
+  --legal-border: #4A6559;
+  --legal-primary: #D9EADA;
+  --legal-primary-hover: #C5DFC7;
+  --legal-primary-ink: #15352D;
+  --legal-accent: #F2B579;
+  --legal-accent-hover: #D9EADA;
+  --legal-accent-soft: rgba(229, 165, 100, 0.16);
+  --legal-copper: #E5A564;
+  --legal-shadow: 0 16px 40px rgba(6, 14, 12, 0.5);
   color-scheme: dark;
 }
 
@@ -66,7 +75,7 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 3px solid rgba(217, 56, 30, 0.45);
+  outline: 2px solid var(--legal-accent);
   outline-offset: 2px;
 }
 
@@ -113,12 +122,19 @@ a:hover {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: #090A0D;
-  border: 1.5px solid #D9381E;
-  color: #F4EFE6;
-  font-size: 0.78rem;
-  font-weight: 900;
-  letter-spacing: -0.03em;
+  background: #173D33;
+  border: 1.5px solid #BE6E25;
+  color: #FFFDF7;
+  font-family: var(--legal-serif);
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+html[data-theme="dark"] .legal-brand-mark {
+  background: #10231E;
+  border-color: #E5A564;
+  color: #F0F3E9;
 }
 
 .legal-brand-jk {
@@ -166,15 +182,15 @@ a:hover {
 }
 
 .legal-btn-primary {
-  background: var(--legal-accent);
-  border-color: var(--legal-accent);
-  color: #FFFFFF;
+  background: var(--legal-primary);
+  border-color: var(--legal-primary);
+  color: var(--legal-primary-ink);
 }
 
 .legal-btn-primary:hover {
-  background: var(--legal-accent-hover);
-  border-color: var(--legal-accent-hover);
-  color: #FFFFFF;
+  background: var(--legal-primary-hover);
+  border-color: var(--legal-primary-hover);
+  color: var(--legal-primary-ink);
 }
 
 /* Main Content */
@@ -207,8 +223,9 @@ a:hover {
 
 .legal-card h1 {
   margin: 0 0 8px;
-  font-size: clamp(1.55rem, 4vw, 2.15rem);
-  line-height: 1.2;
+  font-family: var(--legal-serif);
+  font-size: clamp(1.6rem, 4vw, 2.25rem);
+  line-height: 1.18;
   letter-spacing: -0.025em;
 }
 

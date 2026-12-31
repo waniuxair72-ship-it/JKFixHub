@@ -1,0 +1,913 @@
+/* ============================================================================
+   #SAFFRON_AND_PINE_GUEST — V32 Guest Homepage & Shell Redesign
+   ============================================================================
+   Storefront-only visual layer built strictly on css/saffron-pine-foundation.css.
+   Covers: compact header, editorial "Good work. Close to home." hero + optimized
+   local Kashmir photography, Problem Finder, enabled service grid, 4-step
+   FixFlow, honest trust section, footer, and remaining legacy red/black overrides.
+   Logged-in dashboards (#customerHomeWrapper / #workerHomeWrapper) and admin.html
+   remain untouched.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. COMPACT SAFFRON & PINE HEADER
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .site-header,
+html[data-theme="light"] body:not(.admin-body) .site-header {
+  background: rgba(247, 245, 238, 0.94);
+  border-bottom: 1px solid var(--sp-border);
+  box-shadow: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+html[data-theme="dark"] body:not(.admin-body) .site-header {
+  background: rgba(16, 35, 30, 0.94);
+  border-bottom: 1px solid var(--sp-border);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .site-header.scrolled,
+html[data-theme="dark"] body:not(.admin-body) .site-header.scrolled {
+  border-bottom-color: var(--sp-border-strong);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+body:not(.admin-body) .nav {
+  min-height: 62px;
+  gap: 12px;
+}
+
+body:not(.admin-body) .brand-wordmark-jk,
+html[data-theme="dark"] body:not(.admin-body) .brand-wordmark-jk {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .brand-wordmark-hub {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .menu-button {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--sp-radius-sm);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .menu-button:hover {
+  border-color: var(--sp-primary);
+  background: var(--sp-primary-soft);
+}
+
+body:not(.admin-body) .jk-btn {
+  min-height: 44px;
+  padding: 5px 12px 5px 6px;
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .jk-btn:hover,
+body:not(.admin-body) .jk-btn[aria-expanded="true"] {
+  border-color: var(--sp-primary);
+  background: var(--sp-surface-raised);
+  box-shadow: var(--sp-shadow-sm);
+  transform: none;
+}
+
+body:not(.admin-body) .jk-label {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .jk-chevron {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .jk-badge {
+  background: #173D33;
+  border: 1.5px solid #BE6E25;
+  color: #FFFDF7;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] body:not(.admin-body) .jk-badge {
+  background: #18332A;
+  border-color: #E5A564;
+  color: #F0F3E9;
+}
+
+body:not(.admin-body) .jk-badge-monogram-svg {
+  color: #FFFDF7;
+}
+
+body:not(.admin-body) .jk-badge-initials {
+  color: #FFFDF7;
+}
+
+body:not(.admin-body) .jk-dropdown {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .jk-dropdown-header {
+  background: var(--sp-page-soft);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .jk-user-name {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .jk-user-role {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .jk-menu-item {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .jk-menu-item:hover,
+body:not(.admin-body) .jk-menu-item:focus-visible {
+  background: var(--sp-primary-soft);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .jk-menu-item-primary {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+}
+
+body:not(.admin-body) .nav-install-btn {
+  min-height: 44px;
+  border-color: var(--sp-border);
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .nav-install-btn:hover {
+  border-color: var(--sp-primary);
+  background: var(--sp-primary-soft);
+}
+
+/* Mobile drawer & theme segmented control */
+body:not(.admin-body) .nav-links {
+  background: var(--sp-surface);
+  border-right: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .nav-drawer-badge {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .nav-drawer-link {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .nav-drawer-link:hover {
+  background: var(--sp-primary-soft);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .theme-segmented-control {
+  background: var(--sp-page-soft);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .theme-option-btn {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .theme-option-btn.active,
+body:not(.admin-body) .theme-option-btn[aria-pressed="true"] {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border-color: var(--sp-primary);
+}
+
+/* Notice & Maintenance banners — calm Saffron & Pine styling */
+body:not(.admin-body) .public-notice-banner,
+body:not(.admin-body) .platform-notice-banner {
+  background: var(--sp-surface-muted);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .public-notice-badge,
+body:not(.admin-body) .platform-notice-badge,
+body:not(.admin-body) .notice-badge {
+  background: var(--sp-copper);
+  color: var(--sp-copper-ink);
+  border: 0;
+}
+
+/* ----------------------------------------------------------------------------
+   2. EDITORIAL "GOOD WORK. CLOSE TO HOME." HERO
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .hero-kashmir-wrapper {
+  background: var(--sp-page);
+  border-bottom: 1px solid var(--sp-border);
+  padding: clamp(24px, 4vw, 52px) 0;
+  min-height: 0;
+}
+
+/* Remove old full-bleed background overlay on guest hero in favor of clean editorial photo card */
+body:not(.admin-body) .hero-kashmir-wrapper .hero-kashmir-landscape {
+  display: none;
+}
+
+body:not(.admin-body) .hero-kashmir-wrapper .sp-hero-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 48px);
+  padding: 0;
+  min-height: 0;
+}
+
+body:not(.admin-body) .sp-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 16px;
+  min-width: 0;
+}
+
+body:not(.admin-body) .p7-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .p7-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .p7-eyebrow-sep {
+  background: var(--sp-border-strong);
+}
+
+body:not(.admin-body) .p7-eyebrow-text,
+html[data-theme="dark"] body:not(.admin-body) .p7-eyebrow-text {
+  color: var(--sp-accent-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+body:not(.admin-body) .hero .p7-hero-left h1.hero-headline {
+  margin: 0;
+  font-family: var(--sp-font-serif);
+  font-size: clamp(2.55rem, 4.9vw, 4.4rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-align: left;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .hero .p7-hero-left .brand-hero-tagline {
+  margin: 0;
+  max-width: 470px;
+  text-align: left;
+  font-family: var(--sp-font-sans);
+  font-size: clamp(1rem, 1.15vw, 1.125rem);
+  line-height: 1.55;
+  font-weight: 450;
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .sp-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* Override legacy brand-reveal.css !important #D9381E hero CTA */
+body:not(.admin-body) .hero-primary-cta,
+body:not(.admin-body) a.button.primary.hero-primary-cta {
+  background: var(--sp-primary) !important;
+  color: var(--sp-primary-ink) !important;
+  border: 1px solid var(--sp-primary) !important;
+  border-radius: var(--sp-radius-sm);
+  min-height: 48px;
+  padding: 12px 22px;
+  font-family: var(--sp-font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  box-shadow: var(--sp-shadow-sm) !important;
+  transform: none;
+}
+
+body:not(.admin-body) .hero-primary-cta:hover,
+body:not(.admin-body) a.button.primary.hero-primary-cta:hover {
+  background: var(--sp-primary-hover) !important;
+  border-color: var(--sp-primary-hover) !important;
+  color: var(--sp-primary-ink) !important;
+  box-shadow: var(--sp-shadow-md) !important;
+  transform: translateY(-1px);
+}
+
+body:not(.admin-body) .p7-hero-left .hero-worker-cta,
+html[data-theme="dark"] body:not(.admin-body) .p7-hero-left .hero-worker-cta {
+  min-height: 48px;
+  padding: 12px 20px;
+  border-radius: var(--sp-radius-sm);
+  border: 1px solid var(--sp-border-strong);
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  font-size: 0.95rem;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+body:not(.admin-body) .p7-hero-left .hero-worker-cta:hover,
+html[data-theme="dark"] body:not(.admin-body) .p7-hero-left .hero-worker-cta:hover {
+  border-color: var(--sp-primary);
+  background: var(--sp-primary-soft);
+  color: var(--sp-ink);
+  box-shadow: none;
+  transform: none;
+}
+
+body:not(.admin-body) .sp-hero-meta {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--sp-muted);
+  letter-spacing: 0.01em;
+}
+
+/* Editorial Kashmir Photograph Frame */
+body:not(.admin-body) .sp-hero-media {
+  margin: 0;
+  min-width: 0;
+  border-radius: var(--sp-radius-lg);
+  overflow: hidden;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-shadow-md);
+}
+
+body:not(.admin-body) .sp-hero-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--sp-surface-muted);
+  overflow: hidden;
+}
+
+body:not(.admin-body) .sp-hero-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Theme-matched Day / Night optimized photo swap (zero flash) */
+html[data-theme="dark"] body:not(.admin-body) .sp-hero-picture-day {
+  display: none;
+}
+
+html:not([data-theme="dark"]) body:not(.admin-body) .sp-hero-picture-night {
+  display: none;
+}
+
+body:not(.admin-body) .sp-hero-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  font-size: 0.78rem;
+  color: var(--sp-muted);
+  border-top: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+}
+
+body:not(.admin-body) .sp-hero-caption strong {
+  color: var(--sp-ink);
+  font-weight: 650;
+}
+
+/* ----------------------------------------------------------------------------
+   3. PROBLEM-FIRST SEARCH (PROBLEM FINDER)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .sp-problem-section {
+  padding: clamp(28px, 3.6vw, 44px) 0 12px;
+  background: var(--sp-page);
+}
+
+body:not(.admin-body) .sp-problem-card {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  padding: clamp(18px, 2.5vw, 28px);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+body:not(.admin-body) .sp-problem-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+body:not(.admin-body) .sp-problem-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .sp-problem-title {
+  margin: 0;
+  font-family: var(--sp-font-sans);
+  font-size: clamp(1.2rem, 1.8vw, 1.45rem);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .sp-problem-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+body:not(.admin-body) .sp-problem-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  border-radius: var(--sp-radius-sm);
+  border: 1px solid var(--sp-border-strong);
+  background: var(--sp-page);
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  font-size: 1rem;
+}
+
+body:not(.admin-body) .sp-problem-input::placeholder {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .sp-problem-submit {
+  min-height: 48px;
+  padding: 12px 22px;
+  border-radius: var(--sp-radius-sm);
+  white-space: nowrap;
+}
+
+body:not(.admin-body) .sp-problem-suggestion {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--sp-radius-sm);
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.28);
+  color: var(--sp-ink);
+  font-size: 0.88rem;
+}
+
+body:not(.admin-body) .sp-problem-suggestion[hidden] {
+  display: none;
+}
+
+body:not(.admin-body) .sp-problem-suggestion strong {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .sp-problem-suggestion-btn {
+  min-height: 40px;
+  padding: 8px 14px;
+  font-size: 0.84rem;
+}
+
+body:not(.admin-body) .sp-problem-examples {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+body:not(.admin-body) .sp-examples-label {
+  font-size: 0.8rem;
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .sp-example-chip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--sp-radius-pill);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-page);
+  color: var(--sp-ink-soft);
+  font-family: var(--sp-font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--sp-duration-fast) var(--sp-ease), background var(--sp-duration-fast) var(--sp-ease);
+}
+
+body:not(.admin-body) .sp-example-chip:hover {
+  border-color: var(--sp-copper);
+  background: var(--sp-accent-soft);
+  color: var(--sp-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   4. ENABLED SERVICE GRID (Zero-flash loading state + disabledServices sync)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) [data-sp-config-state="loading"] .p7-cat-grid,
+body:not(.admin-body) .p7-cat-grid[data-sp-config-state="loading"] {
+  display: none;
+}
+
+body:not(.admin-body) .sp-cats-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body:not(.admin-body) [data-sp-config-state="ready"] .sp-cats-loading,
+body:not(.admin-body) .sp-cats-loading[hidden] {
+  display: none;
+}
+
+body:not(.admin-body) .sp-cats-loading-label {
+  font-size: 0.84rem;
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .sp-cats-skeleton-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+body:not(.admin-body) .sp-cat-skeleton {
+  height: 74px;
+  border-radius: var(--sp-radius-md);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  opacity: 0.72;
+  animation: spSkeletonPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes spSkeletonPulse {
+  0%, 100% { opacity: 0.52; }
+  50% { opacity: 0.88; }
+}
+
+@media (max-width: 640px) {
+  body:not(.admin-body) .sp-cats-skeleton-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.admin-body) .sp-cat-skeleton {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+body:not(.admin-body) .p7-cats-section,
+html[data-theme="dark"] body:not(.admin-body) .p7-cats-section {
+  background: var(--sp-page);
+  border: 0;
+  padding: clamp(24px, 3vw, 38px) 0;
+}
+
+body:not(.admin-body) .p7-cats-title,
+html[data-theme="dark"] body:not(.admin-body) .p7-cats-title {
+  color: var(--sp-ink);
+  font-family: var(--sp-font-sans);
+  font-size: clamp(1.25rem, 1.9vw, 1.55rem);
+  font-weight: 750;
+}
+
+body:not(.admin-body) .p7-cats-sub,
+html[data-theme="dark"] body:not(.admin-body) .p7-cats-sub {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .p7-cat-tile,
+html[data-theme="dark"] body:not(.admin-body) .p7-cat-tile {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-md);
+  box-shadow: none;
+  min-height: 74px;
+  transition: border-color var(--sp-duration-fast) var(--sp-ease), background var(--sp-duration-fast) var(--sp-ease), color var(--sp-duration-fast) var(--sp-ease);
+}
+
+body:not(.admin-body) .p7-cat-tile .p7-cat-tile-ico,
+html[data-theme="dark"] body:not(.admin-body) .p7-cat-tile .p7-cat-tile-ico {
+  color: var(--sp-accent-text);
+  background: var(--sp-accent-soft);
+}
+
+body:not(.admin-body) .p7-cat-tile:hover,
+html[data-theme="dark"] body:not(.admin-body) .p7-cat-tile:hover {
+  border-color: var(--sp-primary);
+  background: var(--sp-surface-raised);
+  transform: none;
+}
+
+body:not(.admin-body) .p7-cat-tile.is-active,
+html[data-theme="dark"] body:not(.admin-body) .p7-cat-tile.is-active {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .p7-cat-tile.is-active .p7-cat-tile-ico,
+html[data-theme="dark"] body:not(.admin-body) .p7-cat-tile.is-active .p7-cat-tile-ico {
+  color: var(--sp-primary-ink);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="dark"] body:not(.admin-body) .p7-cat-tile.is-active .p7-cat-tile-ico {
+  background: rgba(21, 53, 45, 0.14);
+}
+
+/* ----------------------------------------------------------------------------
+   5. FOUR-STEP FIXFLOW (Guest-only)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .sp-fixflow-section {
+  padding: clamp(32px, 4vw, 56px) 0;
+  background: var(--sp-page-soft);
+  border-top: 1px solid var(--sp-border);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .sp-section-head {
+  margin-bottom: 24px;
+  max-width: 640px;
+}
+
+body:not(.admin-body) .sp-section-eyebrow {
+  display: inline-block;
+  margin-bottom: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .sp-section-title {
+  margin: 0 0 6px;
+  font-family: var(--sp-font-serif);
+  font-size: clamp(1.65rem, 2.6vw, 2.15rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .sp-section-sub {
+  margin: 0;
+  font-size: 0.98rem;
+  color: var(--sp-muted);
+  line-height: 1.5;
+}
+
+body:not(.admin-body) .sp-fixflow-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+body:not(.admin-body) .sp-flow-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+body:not(.admin-body) .sp-flow-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  font-family: var(--sp-font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+body:not(.admin-body) .sp-flow-card h3 {
+  margin: 4px 0 0;
+  font-family: var(--sp-font-sans);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .sp-flow-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--sp-muted);
+}
+
+/* ----------------------------------------------------------------------------
+   6. HONEST TRUST SECTION (Guest-only)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .sp-trust-section {
+  padding: clamp(32px, 4vw, 56px) 0;
+  background: var(--sp-page);
+}
+
+body:not(.admin-body) .sp-trust-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+body:not(.admin-body) .sp-trust-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+body:not(.admin-body) .sp-trust-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+body:not(.admin-body) .sp-trust-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  flex-shrink: 0;
+}
+
+body:not(.admin-body) .sp-trust-card h3 {
+  margin: 0;
+  font-family: var(--sp-font-sans);
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .sp-trust-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.52;
+  color: var(--sp-muted);
+}
+
+/* Hide legacy 3-step dark/red strip replaced by 4-step FixFlow */
+body:not(.admin-body) .p6-how-strip {
+  display: none;
+}
+
+/* ----------------------------------------------------------------------------
+   7. CALM FOOTER & LANGUAGE SWITCH
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .site-footer,
+html[data-theme="dark"] body:not(.admin-body) .site-footer {
+  background: var(--sp-page-soft);
+  border-top: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .footer-tagline,
+body:not(.admin-body) .p6-footer-trust-line,
+body:not(.admin-body) .footer-copyright,
+body:not(.admin-body) .footer-developer-credit {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .footer-contact-link,
+body:not(.admin-body) .footer-legal-link,
+body:not(.admin-body) .developer-link {
+  color: var(--sp-ink-soft);
+}
+
+body:not(.admin-body) .footer-contact-link:hover,
+body:not(.admin-body) .footer-legal-link:hover,
+body:not(.admin-body) .developer-link:hover {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .p7-lang-switch {
+  border-color: var(--sp-border);
+  background: var(--sp-surface);
+}
+
+body:not(.admin-body) .p7-lang-btn {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .p7-lang-btn.is-active {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   8. RESPONSIVE (Mobile-first refinement)
+   ---------------------------------------------------------------------------- */
+@media (max-width: 960px) {
+  body:not(.admin-body) .hero-kashmir-wrapper .sp-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  body:not(.admin-body) .sp-fixflow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  body:not(.admin-body) .hero-kashmir-wrapper {
+    padding: 18px 0 24px;
+  }
+
+  body:not(.admin-body) .hero-kashmir-wrapper .sp-hero-grid {
+    gap: 18px;
+  }
+
+  body:not(.admin-body) .hero .p7-hero-left h1.hero-headline {
+    font-size: clamp(2.35rem, 11vw, 3rem);
+  }
+
+  body:not(.admin-body) .sp-problem-form {
+    grid-template-columns: 1fr;
+  }
+
+  body:not(.admin-body) .sp-problem-submit {
+    width: 100%;
+  }
+
+  body:not(.admin-body) .sp-trust-grid,
+  body:not(.admin-body) .sp-fixflow-grid {
+    grid-template-columns: 1fr;
+  }
+
+  body:not(.admin-body) .sp-hero-actions .hero-primary-cta,
+  body:not(.admin-body) .sp-hero-actions .hero-worker-cta {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  body:not(.admin-body) .sp-hero-caption {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.admin-body) .hero-primary-cta:hover,
+  body:not(.admin-body) .sp-example-chip,
+  body:not(.admin-body) .p7-cat-tile {
+    transform: none;
+    transition: none;
+  }
+}

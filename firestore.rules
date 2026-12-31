@@ -43,15 +43,20 @@ service cloud.firestore {
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "admin";
     }
 
-    // Authoritative Request Participant Validation for Accepted Requests
-    function isAcceptedRequestParticipant(requestId) {
+    // Authoritative Request Membership Validation (Active + Completed History)
+    function isRequestParticipant(requestId) {
       return isAuthenticated() &&
         exists(/databases/$(database)/documents/requests/$(requestId)) &&
-        get(/databases/$(database)/documents/requests/$(requestId)).data.status == "Accepted" &&
         (
           request.auth.uid == get(/databases/$(database)/documents/requests/$(requestId)).data.customerId ||
           request.auth.uid == get(/databases/$(database)/documents/requests/$(requestId)).data.workerUid
         );
+    }
+
+    // Authoritative Request Participant Validation for Accepted Requests
+    function isAcceptedRequestParticipant(requestId) {
+      return isRequestParticipant(requestId) &&
+        get(/databases/$(database)/documents/requests/$(requestId)).data.status == "Accepted";
     }
 
     // Authoritative Account Deletion In-Progress Check:
@@ -509,10 +514,14 @@ service cloud.firestore {
     }
 
     match /workers/{workerId} {
+      // Strictly identical verified-active boundary for BOTH GET and LIST:
+      // Legacy docs lacking workerVerification.status == "Verified" are excluded
+      // until verified via trusted admin evidence.
       allow read: if (
                      resource.data.isVerified == true &&
                      resource.data.status == "active" &&
-                     (!('workerVerification' in resource.data) || resource.data.workerVerification.status == "Verified")
+                     ('workerVerification' in resource.data) &&
+                     resource.data.workerVerification.status == "Verified"
                    ) ||
                    (isAuthenticated() && request.auth.uid == workerId) ||
                    isAdmin();
@@ -634,30 +643,57 @@ service cloud.firestore {
     // - Admins have inspection capability for trust & safety dispute resolution.
     // ------------------------------------------------------------------------
     match /chats/{chatId} {
-      allow read: if isAuthenticated() && (
-        (resource != null && request.auth.uid in resource.data.participants) ||
-        (resource == null && isAcceptedRequestParticipant(chatId)) ||
-        isAdmin()
-      );
+      // Authoritative read check against /requests/{chatId} prevents access even
+      // if an existing chat document's participants array was previously tampered.
+      // Preserves read-only access for valid participants on Completed chat history.
+      allow read: if (isAuthenticated() && isRequestParticipant(chatId)) || isAdmin();
       allow create: if isAcceptedRequestParticipant(chatId) &&
+                    request.resource.data.participants is list &&
+                    request.resource.data.participants.size() == 2 &&
                     request.resource.data.participants.hasAll([
                       get(/databases/$(database)/documents/requests/$(chatId)).data.customerId,
                       get(/databases/$(database)/documents/requests/$(chatId)).data.workerUid
                     ]) &&
-                    request.resource.data.participants.size() == 2;
-      allow update: if isAuthenticated() && (
-        (resource != null &&
-         request.auth.uid in resource.data.participants &&
-         (!('isArchived' in resource.data) || resource.data.isArchived != true) &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'isArchived', 'isFrozen', 'frozenReason', 'frozenAt', 'frozenBy'
-         ])) || isAdmin()
-      );
+                    (!('id' in request.resource.data) || request.resource.data.id == chatId) &&
+                    (!('chatId' in request.resource.data) || request.resource.data.chatId == chatId) &&
+                    (!('requestId' in request.resource.data) || request.resource.data.requestId == chatId) &&
+                    (!('customerId' in request.resource.data) || request.resource.data.customerId == get(/databases/$(database)/documents/requests/$(chatId)).data.customerId) &&
+                    (!('customerUid' in request.resource.data) || request.resource.data.customerUid == get(/databases/$(database)/documents/requests/$(chatId)).data.customerId) &&
+                    (!('workerUid' in request.resource.data) || request.resource.data.workerUid == get(/databases/$(database)/documents/requests/$(chatId)).data.workerUid) &&
+                    (!('workerId' in request.resource.data) || request.resource.data.workerId == get(/databases/$(database)/documents/requests/$(chatId)).data.workerUid) &&
+                    request.resource.data.get('isArchived', false) != true &&
+                    request.resource.data.get('isFrozen', false) != true &&
+                    request.resource.data.get('status', 'active') == 'active';
+      allow update: if (
+        isAuthenticated() &&
+        isRequestParticipant(chatId) &&
+        resource != null &&
+        request.auth.uid in resource.data.participants &&
+        (!('isArchived' in resource.data) || resource.data.isArchived != true) &&
+        (!('isFrozen' in resource.data) || resource.data.isFrozen != true) &&
+        request.resource.data.participants == resource.data.participants &&
+        request.resource.data.get('chatId', chatId) == resource.data.get('chatId', chatId) &&
+        request.resource.data.get('requestId', chatId) == resource.data.get('requestId', chatId) &&
+        request.resource.data.get('id', chatId) == resource.data.get('id', chatId) &&
+        request.resource.data.get('customerId', '') == resource.data.get('customerId', '') &&
+        request.resource.data.get('customerUid', '') == resource.data.get('customerUid', '') &&
+        request.resource.data.get('workerUid', '') == resource.data.get('workerUid', '') &&
+        request.resource.data.get('workerId', '') == resource.data.get('workerId', '') &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'updatedAt', 'lastMessageText', 'lastMessageAt', 'lastMessageSender',
+          'status', 'closedReason', 'archivedAt'
+        ]) &&
+        (
+          !('status' in request.resource.data.diff(resource.data).affectedKeys()) ||
+          (
+            request.resource.data.status == "archived" &&
+            get(/databases/$(database)/documents/requests/$(chatId)).data.status in ["Completed", "Cancelled", "Rejected"]
+          )
+        )
+      ) || isAdmin();
 
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && (
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants || isAdmin()
-        );
+        allow read: if (isAuthenticated() && isRequestParticipant(chatId)) || isAdmin();
         allow create: if isAcceptedRequestParticipant(chatId) &&
                       request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
                       request.resource.data.senderId == request.auth.uid &&

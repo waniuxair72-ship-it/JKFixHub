@@ -1,0 +1,1058 @@
+/* ============================================================================
+   #SAFFRON_AND_PINE_WORKER — V32 Worker Home, Dashboard & Visiting Card
+   ============================================================================
+   Storefront-only visual layer built on css/saffron-pine-foundation.css.
+   Covers:
+   - #workerHomeWrapper ("Today’s work", availability, new/active/chat/profile)
+   - #workerDashboardView (summary, share/visiting card, stats, request queue,
+     contact-sharing consent panel, accessible loading/error/empty states,
+     reviews received, milestone banner)
+   Strictly scoped body:not(.admin-body) so admin.html remains 100% isolated.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. WORKER SMART HOME (#workerHomeWrapper)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .worker-home-wrapper {
+  background: var(--sp-page);
+  padding: clamp(24px, 3.5vw, 48px) 0 clamp(36px, 4vw, 60px);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-backdrop {
+  display: none;
+}
+
+body:not(.admin-body) .worker-smart-home {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+body:not(.admin-body) .worker-home-wrapper .worker-home-header {
+  text-align: left;
+  align-items: flex-start;
+  margin-bottom: 0;
+  padding: clamp(18px, 2.5vw, 28px);
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+body:not(.admin-body) .worker-home-wrapper .worker-home-top-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-welcome-badge,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .smart-home-welcome-badge {
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.28);
+  color: var(--sp-accent-text);
+  font-weight: 700;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-dot {
+  background: var(--sp-copper);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .worker-home-wrapper .worker-home-availability-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-pill);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-avail-label {
+  color: var(--sp-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-avail-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-avail-indicator {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--sp-success-ink);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-avail-indicator.is-busy {
+  background: var(--sp-warning-ink);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-avail-indicator.is-offline {
+  background: var(--sp-muted);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-avail-select,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .smart-avail-select {
+  background: transparent;
+  border: 0;
+  color: var(--sp-ink);
+  font-size: 0.86rem;
+  font-weight: 750;
+  padding: 4px 6px 4px 0;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-title {
+  margin: 4px 0 6px;
+  font-family: var(--sp-font-serif);
+  font-size: clamp(1.85rem, 3.3vw, 2.6rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-name {
+  color: var(--sp-accent-text);
+  background: none;
+  -webkit-text-fill-color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-subtitle {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: 0.96rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-subtitle strong {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-home-wrapper .worker-home-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+body:not(.admin-body) .worker-home-wrapper .worker-home-section-head .smart-block-title {
+  margin: 0;
+  font-family: var(--sp-font-sans);
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-home-wrapper .worker-home-section-note {
+  color: var(--sp-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-home-worker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-worker-stat-card,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .smart-worker-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  box-shadow: var(--sp-shadow-sm);
+  color: var(--sp-ink);
+  transition: border-color var(--sp-duration-fast) var(--sp-ease), background var(--sp-duration-fast) var(--sp-ease);
+}
+
+body:not(.admin-body) .worker-home-wrapper #workerPendingRequestsCard {
+  border-top: 3px solid var(--sp-copper);
+}
+
+body:not(.admin-body) .worker-home-wrapper #workerAcceptedJobsCard {
+  border-top: 3px solid var(--sp-primary);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-worker-stat-card:hover {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-surface-raised);
+  transform: none;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-shortcut-icon {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--sp-radius-sm);
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-shortcut-title {
+  margin: 0 0 4px;
+  color: var(--sp-ink);
+  font-size: 1.06rem;
+  font-weight: 800;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-shortcut-desc {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--sp-radius-pill);
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: var(--sp-page-soft);
+  color: var(--sp-ink-soft);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-status-badge.status-pending {
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border-color: var(--sp-warning-border);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-status-badge.status-accepted {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border-color: var(--sp-success-border);
+}
+
+body:not(.admin-body) .worker-home-wrapper .smart-shortcut-btn {
+  min-height: var(--sp-tap-min);
+  width: 100%;
+  justify-content: space-between;
+  border-radius: var(--sp-radius-sm);
+  font-weight: 750;
+}
+
+body:not(.admin-body) .worker-home-wrapper .button.primary,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .button.primary {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 1px solid var(--sp-primary);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .worker-home-wrapper .button.primary:hover,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .button.primary:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  transform: none;
+}
+
+body:not(.admin-body) .worker-home-wrapper .button.subtle,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .button.subtle {
+  background: var(--sp-page);
+  color: var(--sp-ink);
+  border: 1px solid var(--sp-border-strong);
+  box-shadow: none;
+}
+
+body:not(.admin-body) .worker-home-wrapper .button.subtle:hover,
+html[data-theme="dark"] body:not(.admin-body) .worker-home-wrapper .button.subtle:hover {
+  background: var(--sp-surface-muted);
+  border-color: var(--sp-primary);
+}
+
+/* ----------------------------------------------------------------------------
+   2. WORKER DASHBOARD MODAL (#workerDashboardView inside #authModal)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) #authModal .modal.auth-modal.worker-dashboard-open,
+body:not(.admin-body) #authModal .modal.worker-dashboard-open,
+html[data-theme="dark"] body:not(.admin-body) #authModal .modal.auth-modal.worker-dashboard-open,
+html[data-theme="dark"] body:not(.admin-body) #authModal .modal.worker-dashboard-open {
+  width: min(980px, calc(100vw - 24px));
+  max-width: 980px;
+  overflow-x: hidden;
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) #authModal .modal.worker-dashboard-open .modal-tag,
+html[data-theme="dark"] body:not(.admin-body) #authModal .modal.worker-dashboard-open .modal-tag {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.3);
+}
+
+body:not(.admin-body) #authModal .modal.worker-dashboard-open .close {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-dashboard-view {
+  color: var(--sp-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+body:not(.admin-body) .worker-dashboard-view .section-label {
+  color: var(--sp-accent-text);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+body:not(.admin-body) .worker-dashboard-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .worker-dashboard-heading h2 {
+  margin: 4px 0 4px;
+  font-family: var(--sp-font-serif);
+  font-size: clamp(1.5rem, 2.8vw, 2.1rem);
+  color: var(--sp-ink);
+  line-height: 1.15;
+}
+
+body:not(.admin-body) .worker-dashboard-intro {
+  margin: 0;
+  color: var(--sp-muted);
+  font-size: 0.92rem;
+}
+
+body:not(.admin-body) .worker-role-chip {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-pill);
+  font-weight: 750;
+  font-size: 0.76rem;
+}
+
+/* Profile summary card */
+body:not(.admin-body) .worker-profile-summary,
+html[data-theme="dark"] body:not(.admin-body) .worker-profile-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(150px, auto);
+  align-items: center;
+  gap: 16px;
+  max-width: 100%;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  box-shadow: var(--sp-shadow-sm);
+  padding: 18px;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .worker-dashboard-avatar,
+html[data-theme="dark"] body:not(.admin-body) .worker-dashboard-avatar {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 2px solid var(--sp-copper);
+  font-size: 1.12rem;
+  font-weight: 800;
+}
+
+html[data-theme="dark"] body:not(.admin-body) .worker-dashboard-avatar {
+  background: var(--sp-page);
+  color: var(--sp-accent-text);
+  border-color: var(--sp-copper);
+}
+
+body:not(.admin-body) .worker-dashboard-identity {
+  min-width: 0;
+  max-width: 100%;
+}
+
+body:not(.admin-body) .worker-dashboard-identity h3 {
+  margin: 0 0 2px;
+  color: var(--sp-ink);
+  font-size: 1.18rem;
+  font-weight: 800;
+}
+
+body:not(.admin-body) .worker-dashboard-identity p {
+  margin: 0 0 6px;
+  color: var(--sp-muted);
+  font-size: 0.9rem;
+}
+
+body:not(.admin-body) .worker-verification-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: var(--sp-radius-pill);
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border: 1px solid var(--sp-warning-border);
+  font-size: 0.76rem;
+  font-weight: 750;
+  white-space: normal;
+}
+
+body:not(.admin-body) .worker-verification-badge:has(.jk-verified-badge) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+body:not(.admin-body) #workerDashboardView .jk-verified-badge {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+body:not(.admin-body) .worker-profile-details {
+  min-width: 0;
+}
+
+body:not(.admin-body) .worker-dashboard-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+body:not(.admin-body) .worker-dashboard-controls .button {
+  min-height: var(--sp-tap-min);
+}
+
+body:not(.admin-body) .worker-profile-details span {
+  color: var(--sp-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+body:not(.admin-body) .worker-profile-details strong {
+  color: var(--sp-ink);
+  font-size: 0.92rem;
+}
+
+body:not(.admin-body) .worker-dashboard-controls label {
+  color: var(--sp-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+body:not(.admin-body) .worker-dashboard-controls select,
+html[data-theme="dark"] body:not(.admin-body) .worker-dashboard-controls select {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-xs);
+  color: var(--sp-ink);
+  min-height: var(--sp-tap-min);
+  padding: 8px 12px;
+  font-weight: 700;
+}
+
+/* ----------------------------------------------------------------------------
+   3. SHARE LINK & VISITING CARD (#workerShareCard)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .worker-share-card,
+html[data-theme="dark"] body:not(.admin-body) .worker-share-card {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  box-shadow: var(--sp-shadow-sm);
+  padding: 18px;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #workerShareRateBadge,
+html[data-theme="dark"] body:not(.admin-body) #workerShareRateBadge {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.32);
+}
+
+body:not(.admin-body) .worker-share-card-header h3 {
+  margin: 2px 0 0;
+  color: var(--sp-ink);
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+
+body:not(.admin-body) .worker-share-status-note {
+  margin: 8px 0 12px;
+  font-size: 0.86rem;
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .worker-share-status-note.is-active {
+  color: var(--sp-success-ink);
+}
+
+body:not(.admin-body) .worker-share-status-note.is-pending {
+  color: var(--sp-warning-ink);
+}
+
+body:not(.admin-body) .worker-share-url-row {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-xs);
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+
+body:not(.admin-body) .worker-share-url {
+  color: var(--sp-ink-soft);
+  font-family: var(--sp-font-mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+body:not(.admin-body) .worker-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+body:not(.admin-body) .worker-share-actions .button {
+  min-height: var(--sp-tap-min);
+}
+
+body:not(.admin-body) .worker-share-wa-btn.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+body:not(.admin-body) .p6-visiting-card-section {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--sp-border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body:not(.admin-body) .p6-visiting-card-section > strong {
+  color: var(--sp-ink);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+body:not(.admin-body) .p6-visiting-card-canvas {
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  border-radius: var(--sp-radius-md);
+  border: 1px solid var(--sp-border-strong);
+  background: var(--sp-page);
+}
+
+body:not(.admin-body) .p6-visiting-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body:not(.admin-body) .p6-visiting-card-actions .button {
+  min-height: var(--sp-tap-min);
+}
+
+body:not(.admin-body) .p6-visiting-card-actions .button.is-active,
+html[data-theme="dark"] body:not(.admin-body) .p6-visiting-card-actions .button.is-active {
+  background: var(--sp-accent-soft);
+  border-color: var(--sp-copper);
+  color: var(--sp-accent-text);
+  font-weight: 800;
+}
+
+/* ----------------------------------------------------------------------------
+   4. OVERVIEW STATS, FEEDBACK & MILESTONE BANNER
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .worker-dashboard-feedback {
+  margin: 0;
+  color: var(--sp-ink-soft);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+body:not(.admin-body) .worker-dashboard-feedback:not(:empty) {
+  padding: 10px 14px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  border-left: 3px solid var(--sp-primary);
+  border-radius: var(--sp-radius-xs);
+}
+
+body:not(.admin-body) .fx-milestone-banner {
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.35);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+body:not(.admin-body) .worker-dashboard-section {
+  background: transparent;
+  padding: 0;
+  margin: 0;
+}
+
+body:not(.admin-body) .worker-dashboard-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+body:not(.admin-body) .worker-dashboard-section-heading h3 {
+  margin: 2px 0 0;
+  font-family: var(--sp-font-serif);
+  font-size: 1.25rem;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .dashboard-demo-note {
+  color: var(--sp-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+body:not(.admin-body) .worker-dashboard-statistics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+body:not(.admin-body) .dashboard-stat-card,
+html[data-theme="dark"] body:not(.admin-body) .dashboard-stat-card {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  padding: 14px;
+  box-shadow: var(--sp-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+body:not(.admin-body) .dashboard-stat-card span {
+  color: var(--sp-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+body:not(.admin-body) .dashboard-stat-card strong {
+  color: var(--sp-ink);
+  font-size: 1.28rem;
+  font-weight: 800;
+}
+
+body:not(.admin-body) .dashboard-stat-card[data-stat="pending"] {
+  border-left: 3px solid var(--sp-copper);
+}
+
+body:not(.admin-body) .dashboard-stat-card[data-stat="accepted"] {
+  border-left: 3px solid var(--sp-primary);
+}
+
+/* ----------------------------------------------------------------------------
+   5. REQUEST QUEUE CARDS & OBVIOUS NEXT ACTIONS
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .worker-dashboard-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+body:not(.admin-body) .dashboard-request-card,
+html[data-theme="dark"] body:not(.admin-body) .dashboard-request-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  box-shadow: var(--sp-shadow-sm);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .dashboard-request-card.is-status-pending {
+  border-left: 4px solid var(--sp-copper);
+}
+
+body:not(.admin-body) .dashboard-request-card.is-status-accepted,
+body:not(.admin-body) .dashboard-request-card.is-status-in_progress {
+  border-left: 4px solid var(--sp-primary);
+}
+
+body:not(.admin-body) .dashboard-request-card.is-status-completed {
+  background: var(--sp-page-soft);
+}
+
+body:not(.admin-body) .dashboard-request-card.is-status-rejected,
+body:not(.admin-body) .dashboard-request-card.is-status-cancelled {
+  background: var(--sp-page-soft);
+  opacity: 0.9;
+}
+
+body:not(.admin-body) .dashboard-request-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+body:not(.admin-body) .dashboard-request-customer {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .dashboard-request-service {
+  margin: 2px 0 6px;
+  color: var(--sp-accent-text);
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+body:not(.admin-body) .dashboard-request-description {
+  margin: 0 0 8px;
+  color: var(--sp-ink-soft);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body:not(.admin-body) .dashboard-request-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--sp-muted);
+  font-size: 0.82rem;
+}
+
+body:not(.admin-body) .worker-next-action-hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--sp-muted-strong);
+}
+
+body:not(.admin-body) .dashboard-request-card.is-status-pending .worker-next-action-hint {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .dashboard-request-card.is-status-accepted .worker-next-action-hint,
+body:not(.admin-body) .dashboard-request-card.is-status-in_progress .worker-next-action-hint {
+  color: var(--sp-success-ink);
+}
+
+body:not(.admin-body) .dashboard-request-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+body:not(.admin-body) .dashboard-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+body:not(.admin-body) .dashboard-request-actions .button {
+  min-height: var(--sp-tap-min);
+  padding: 10px 14px;
+  border-radius: var(--sp-radius-sm);
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+body:not(.admin-body) #workerDashboardView .button.primary,
+html[data-theme="dark"] body:not(.admin-body) #workerDashboardView .button.primary {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 1px solid var(--sp-primary);
+  box-shadow: none;
+}
+
+body:not(.admin-body) #workerDashboardView .button.primary:hover,
+html[data-theme="dark"] body:not(.admin-body) #workerDashboardView .button.primary:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+}
+
+body:not(.admin-body) #workerDashboardView .button.subtle,
+html[data-theme="dark"] body:not(.admin-body) #workerDashboardView .button.subtle {
+  background: var(--sp-page);
+  color: var(--sp-ink);
+  border: 1px solid var(--sp-border-strong);
+  box-shadow: none;
+}
+
+body:not(.admin-body) #workerDashboardView .button.subtle:hover,
+html[data-theme="dark"] body:not(.admin-body) #workerDashboardView .button.subtle:hover {
+  background: var(--sp-surface-muted);
+  border-color: var(--sp-primary);
+}
+
+body:not(.admin-body) #workerDashboardView .btn-reject-request,
+html[data-theme="dark"] body:not(.admin-body) #workerDashboardView .btn-reject-request {
+  color: var(--sp-error-ink);
+  border-color: var(--sp-error-border);
+  background: var(--sp-error-bg);
+}
+
+/* Contact-sharing consent panel inside active job */
+body:not(.admin-body) #workerDashboardView .worker-contact-handoff {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) #workerDashboardView .worker-contact-handoff.is-unlocked {
+  background: var(--sp-success-bg);
+  border-color: var(--sp-success-border);
+}
+
+body:not(.admin-body) #workerDashboardView .contact-handoff-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+body:not(.admin-body) #workerDashboardView .contact-handoff-toggle-btn {
+  min-height: var(--sp-tap-min);
+  font-size: 0.84rem;
+  font-weight: 750;
+}
+
+body:not(.admin-body) #workerDashboardView .contact-handoff-toggle-btn.is-active {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border-color: var(--sp-primary);
+}
+
+body:not(.admin-body) #workerDashboardView .contact-handoff-state-text {
+  color: var(--sp-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+body:not(.admin-body) #workerDashboardView .contact-handoff-state-text.is-shared {
+  color: var(--sp-success-ink);
+  font-weight: 700;
+}
+
+body:not(.admin-body) #workerDashboardView .contact-handoff-sublabel {
+  color: var(--sp-ink-soft);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* ----------------------------------------------------------------------------
+   6. ACCESSIBLE LOADING, ERROR, EMPTY & REVIEWS
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .worker-dashboard-loading,
+body:not(.admin-body) .worker-dashboard-error,
+body:not(.admin-body) .worker-dashboard-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px 18px;
+  border-radius: var(--sp-radius-md);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  color: var(--sp-muted);
+  font-size: 0.92rem;
+}
+
+body:not(.admin-body) .worker-dashboard-error {
+  background: var(--sp-error-bg);
+  border-color: var(--sp-error-border);
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) .worker-dashboard-reviews {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  padding: 16px;
+}
+
+body:not(.admin-body) .worker-dashboard-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sp-border);
+  color: var(--sp-muted);
+  font-size: 0.84rem;
+}
+
+body:not(.admin-body) .fx-celebrate-card,
+html[data-theme="dark"] body:not(.admin-body) .fx-celebrate-card {
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+  border: 1px solid var(--sp-copper);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .fx-celebrate-title,
+html[data-theme="dark"] body:not(.admin-body) .fx-celebrate-title {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .fx-celebrate-sub,
+html[data-theme="dark"] body:not(.admin-body) .fx-celebrate-sub {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .fx-celebrate-overlay:not(.is-siuuu) .fx-confetti-piece:nth-child(3n+1) { background: var(--sp-copper); }
+body:not(.admin-body) .fx-celebrate-overlay:not(.is-siuuu) .fx-confetti-piece:nth-child(3n+2) { background: var(--sp-primary); }
+body:not(.admin-body) .fx-celebrate-overlay:not(.is-siuuu) .fx-confetti-piece:nth-child(3n+3) { background: var(--sp-ink); }
+
+/* ----------------------------------------------------------------------------
+   7. RESPONSIVE (Small phones 360px & slow-connection clarity)
+   ---------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  body:not(.admin-body) .worker-profile-summary,
+  html[data-theme="dark"] body:not(.admin-body) .worker-profile-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  body:not(.admin-body) .worker-profile-details,
+  body:not(.admin-body) .worker-dashboard-controls {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  body:not(.admin-body) .worker-home-wrapper .smart-home-worker-grid {
+    grid-template-columns: 1fr;
+  }
+
+  body:not(.admin-body) .worker-dashboard-statistics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body:not(.admin-body) .dashboard-request-card {
+    flex-direction: column;
+  }
+
+  body:not(.admin-body) .dashboard-request-aside {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  body:not(.admin-body) .dashboard-request-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  body:not(.admin-body) .dashboard-request-actions .button,
+  body:not(.admin-body) .worker-share-actions .button,
+  body:not(.admin-body) .p6-visiting-card-actions .button,
+  body:not(.admin-body) #workerDashboardView .contact-handoff-toggle-btn {
+    width: 100%;
+  }
+
+  body:not(.admin-body) .worker-home-wrapper .worker-home-availability-wrap {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 420px) {
+  body:not(.admin-body) #authModal .modal.auth-modal.worker-dashboard-open,
+  body:not(.admin-body) #authModal .modal.worker-dashboard-open {
+    width: calc(100vw - 12px);
+    padding: 16px 12px;
+  }
+
+  body:not(.admin-body) .worker-profile-summary,
+  html[data-theme="dark"] body:not(.admin-body) .worker-profile-summary {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  body:not(.admin-body) .worker-profile-details {
+    width: 100%;
+  }
+
+  body:not(.admin-body) .worker-dashboard-controls {
+    width: 100%;
+  }
+
+  body:not(.admin-body) .worker-dashboard-heading-actions {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  body:not(.admin-body) .worker-profile-summary,
+  body:not(.admin-body) .worker-share-card,
+  body:not(.admin-body) .dashboard-request-card {
+    padding: 14px;
+  }
+}

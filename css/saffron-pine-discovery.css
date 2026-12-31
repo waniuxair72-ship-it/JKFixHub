@@ -1,0 +1,658 @@
+/* ============================================================================
+   #SAFFRON_AND_PINE_DISCOVERY — V32 Search, Filters, Cards & Worker Profile
+   ============================================================================
+   Storefront-only visual layer built on css/saffron-pine-foundation.css.
+   Prioritizes trade, locality, genuine verification, separate review categories,
+   and one clear "Request help" action — zero neon/red/black legacy overrides.
+   Admin panel and logged-in dashboards remain untouched.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. SEARCH VIEW SHELL, TOPBAR & HEADINGS
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .dedicated-search-screen {
+  background: var(--sp-page);
+  padding: clamp(20px, 3vw, 40px) 0 clamp(40px, 5vw, 72px);
+}
+
+body:not(.admin-body) .search-screen-topbar,
+html[data-theme="dark"] body:not(.admin-body) .search-screen-topbar {
+  margin-bottom: 12px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+body:not(.admin-body) .search-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 10px 6px 6px;
+  border-radius: var(--sp-radius-xs);
+  color: var(--sp-ink-soft);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+body:not(.admin-body) .search-back-link:hover {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+}
+
+body:not(.admin-body) .dedicated-search-screen > .container > .section-title {
+  margin: 0 0 18px;
+  font-family: var(--sp-font-serif);
+  font-size: clamp(1.85rem, 3.2vw, 2.45rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .search-panel {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  padding: clamp(16px, 2.4vw, 26px);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+/* ----------------------------------------------------------------------------
+   2. SEARCH INPUT, FILTERS ROW & COLLAPSIBLE DRAWER
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .p6-keyword-wrap input[type="search"],
+html[data-theme="dark"] body:not(.admin-body) .p6-keyword-wrap input[type="search"] {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-sm);
+  min-height: 48px;
+}
+
+body:not(.admin-body) .p6-keyword-wrap input[type="search"]::placeholder,
+html[data-theme="dark"] body:not(.admin-body) .p6-keyword-wrap input[type="search"]::placeholder {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .p6-keyword-clear,
+html[data-theme="dark"] body:not(.admin-body) .p6-keyword-clear {
+  background: var(--sp-surface-muted);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .p6-kbd-hint {
+  background: var(--sp-surface-muted);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .p6-search-bar-row .p6-search-submit,
+html[data-theme="dark"] body:not(.admin-body) .p6-search-bar-row .p6-search-submit {
+  min-height: 48px;
+  border-radius: var(--sp-radius-sm);
+  background: var(--sp-primary);
+  border: 1px solid var(--sp-primary);
+  color: var(--sp-primary-ink);
+  font-weight: 700;
+}
+
+body:not(.admin-body) .p6-search-bar-row .p6-search-submit:hover,
+html[data-theme="dark"] body:not(.admin-body) .p6-search-bar-row .p6-search-submit:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .p6-filter-field select,
+body:not(.admin-body) .p6-drawer-sort select {
+  min-height: 44px;
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) .p6-filters-toggle {
+  min-height: 44px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) .p6-filters-toggle.has-active,
+html[data-theme="dark"] body:not(.admin-body) .p6-filters-toggle.has-active {
+  background: var(--sp-accent-soft);
+  border-color: var(--sp-copper);
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .p6-filters-badge {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .p6-filters-drawer,
+html[data-theme="dark"] body:not(.admin-body) .p6-filters-drawer {
+  background: var(--sp-page-soft);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+body:not(.admin-body) .p6-reset-link,
+html[data-theme="dark"] body:not(.admin-body) .p6-reset-link {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .search-urgent-toggle.active,
+body:not(.admin-body) .search-urgent-toggle[aria-pressed="true"] {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .p7-area-chips-label {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .p7-area-chip,
+html[data-theme="dark"] body:not(.admin-body) .p7-area-chip {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink-soft);
+  min-height: 40px;
+}
+
+body:not(.admin-body) .p7-area-chip.is-active,
+html[data-theme="dark"] body:not(.admin-body) .p7-area-chip.is-active {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .p6-smart-match-bar {
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.3);
+  color: var(--sp-ink);
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) .p6-smart-match-bar strong {
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) .search-quick-chip {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink-soft);
+}
+
+body:not(.admin-body) .search-quick-chip:hover,
+body:not(.admin-body) .search-quick-chip.active {
+  background: var(--sp-primary-soft);
+  border-color: var(--sp-primary);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .p6-result-bar .search-feedback {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .fx-pulse-dot {
+  background: var(--sp-success-ink);
+  box-shadow: 0 0 0 3px var(--sp-success-bg);
+}
+
+/* ----------------------------------------------------------------------------
+   3. WORKER CARDS (Trade, Locality, Verification, Review Split, Request help)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .results-grid {
+  gap: 14px;
+}
+
+body:not(.admin-body) .worker-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  border-radius: var(--sp-radius-md);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow-sm);
+}
+
+body:not(.admin-body) .worker-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--sp-border-strong);
+  background: var(--sp-surface-raised);
+  box-shadow: var(--sp-shadow-md);
+}
+
+body:not(.admin-body) .worker-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+body:not(.admin-body) .worker-card .avatar,
+body:not(.admin-body) .profile-aside .avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--sp-primary-soft);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-primary);
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+body:not(.admin-body) .worker-card h3 {
+  margin: 0 0 2px;
+  color: var(--sp-ink);
+  font-size: 1.04rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+}
+
+body:not(.admin-body) .worker-card p {
+  margin: 0 0 6px;
+  color: var(--sp-accent-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Verification & Trust Pills */
+body:not(.admin-body) .worker-verified-badge,
+html[data-theme="dark"] body:not(.admin-body) .worker-verified-badge {
+  background: var(--sp-success-bg);
+  color: var(--sp-success-ink);
+  border: 1px solid var(--sp-success-border);
+}
+
+body:not(.admin-body) .worker-pending-badge,
+html[data-theme="dark"] body:not(.admin-body) .worker-pending-badge {
+  background: var(--sp-warning-bg);
+  color: var(--sp-warning-ink);
+  border: 1px solid var(--sp-warning-border);
+}
+
+body:not(.admin-body) .worker-sponsored-badge,
+html[data-theme="dark"] body:not(.admin-body) .worker-sponsored-badge {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.3);
+}
+
+body:not(.admin-body) .worker-featured-badge,
+body:not(.admin-body) .worker-top-rated-badge {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+  border: 1px solid var(--sp-border-strong);
+}
+
+body:not(.admin-body) .worker-new-badge {
+  background: var(--sp-surface-muted);
+  color: var(--sp-muted);
+  border: 1px solid var(--sp-border);
+}
+
+body:not(.admin-body) .worker-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: auto;
+  font-size: 0.82rem;
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .worker-meta > span {
+  padding: 4px 10px;
+  border-radius: var(--sp-radius-pill);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-page);
+  color: var(--sp-ink-soft);
+  font-weight: 550;
+}
+
+body:not(.admin-body) .worker-meta .worker-rating-pill.is-unrated {
+  color: var(--sp-muted);
+  background: var(--sp-page-soft);
+}
+
+body:not(.admin-body) .worker-meta .worker-rate-badge {
+  background: var(--sp-accent-soft);
+  border-color: rgba(190, 110, 37, 0.28);
+  color: var(--sp-accent-text);
+  font-weight: 650;
+}
+
+body:not(.admin-body) .worker-meta .availability {
+  color: var(--sp-success-ink);
+  background: var(--sp-success-bg);
+  border-color: var(--sp-success-border);
+}
+
+body:not(.admin-body) .worker-meta .availability i {
+  background: var(--sp-success-ink);
+}
+
+/* Worker Card Actions — one clear Pine Green "Request help" primary button */
+body:not(.admin-body) .worker-card .worker-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 8px;
+  margin-top: 16px;
+}
+
+body:not(.admin-body) .worker-card .worker-actions .button {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  border-radius: var(--sp-radius-sm);
+}
+
+body:not(.admin-body) .worker-card .worker-actions .button.primary,
+html[data-theme="dark"] body:not(.admin-body) .worker-card .worker-actions .button.primary {
+  background: var(--sp-primary);
+  border: 1px solid var(--sp-primary);
+  color: var(--sp-primary-ink);
+  font-weight: 700;
+}
+
+body:not(.admin-body) .worker-card .worker-actions .button.primary:hover,
+html[data-theme="dark"] body:not(.admin-body) .worker-card .worker-actions .button.primary:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  color: var(--sp-primary-ink);
+}
+
+body:not(.admin-body) .worker-card .worker-actions .p6-compare-toggle {
+  grid-column: 1 / -1;
+  min-height: 38px;
+  border-radius: var(--sp-radius-xs);
+  border: 1px solid var(--sp-border);
+  background: transparent;
+  color: var(--sp-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+body:not(.admin-body) .worker-card .worker-actions .p6-compare-toggle:hover,
+body:not(.admin-body) .worker-card .worker-actions .p6-compare-toggle.active {
+  border-color: var(--sp-copper);
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+}
+
+/* ----------------------------------------------------------------------------
+   4. ACCESSIBLE LOADING, PROMPT, EMPTY & ERROR STATES
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) .search-prompt-state,
+body:not(.admin-body) .empty-state,
+body:not(.admin-body) .search-error-state {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: clamp(28px, 4vw, 44px) 20px;
+  border-radius: var(--sp-radius-md);
+  border: 1px solid var(--sp-border);
+  background: var(--sp-page);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) .search-error-state {
+  background: var(--sp-error-bg);
+  border-color: var(--sp-error-border);
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) .search-error-state h3,
+body:not(.admin-body) .search-error-state p {
+  color: var(--sp-error-ink);
+}
+
+body:not(.admin-body) .search-prompt-icon,
+body:not(.admin-body) .p7-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary);
+}
+
+body:not(.admin-body) .search-error-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--sp-surface);
+  color: var(--sp-error-ink);
+  border: 1px solid var(--sp-error-border);
+}
+
+body:not(.admin-body) .search-prompt-state h3,
+body:not(.admin-body) .empty-state h3,
+body:not(.admin-body) .search-error-state h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 750;
+}
+
+body:not(.admin-body) .search-prompt-state p,
+body:not(.admin-body) .empty-state p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 0.92rem;
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) .p6-skeleton-card {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+body:not(.admin-body) .p6-skel-circle,
+body:not(.admin-body) .p6-skel-line,
+body:not(.admin-body) .p6-skel-btn {
+  background: var(--sp-surface-muted);
+}
+
+/* ----------------------------------------------------------------------------
+   5. WORKER PROFILE MODAL (#profileModal)
+   ---------------------------------------------------------------------------- */
+body:not(.admin-body) #profileModal .modal {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  box-shadow: var(--sp-shadow-lg);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #profileModal .modal-tag {
+  background: var(--sp-accent-soft);
+  color: var(--sp-accent-text);
+  border: 1px solid rgba(190, 110, 37, 0.25);
+}
+
+body:not(.admin-body) #profileModal .profile-aside {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  padding: 18px;
+}
+
+body:not(.admin-body) #profileModal .profile-name {
+  color: var(--sp-ink);
+  font-family: var(--sp-font-serif);
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+body:not(.admin-body) #profileModal .profile-service-text {
+  color: var(--sp-accent-text);
+  font-weight: 650;
+}
+
+body:not(.admin-body) #profileModal .detail-row,
+html[data-theme="dark"] body:not(.admin-body) #profileModal .detail-row {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #profileModal .worker-rate-badge,
+html[data-theme="dark"] body:not(.admin-body) #profileModal .worker-rate-badge {
+  background: var(--sp-accent-soft);
+  border: 1px solid rgba(190, 110, 37, 0.3);
+  color: var(--sp-accent-text);
+}
+
+body:not(.admin-body) #profileModal .worker-verified-badge,
+html[data-theme="dark"] body:not(.admin-body) #profileModal .worker-verified-badge {
+  white-space: normal;
+  max-width: 100%;
+  line-height: 1.25;
+}
+
+body:not(.admin-body) #profileModal .worker-new-badge,
+html[data-theme="dark"] body:not(.admin-body) #profileModal .worker-new-badge,
+body:not(.admin-body) #profileModal .availability,
+html[data-theme="dark"] body:not(.admin-body) #profileModal .availability {
+  background: var(--sp-surface-muted);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink-soft);
+}
+
+body:not(.admin-body) #profileModal .profile-identity,
+body:not(.admin-body) #profileModal .profile-badges-row {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+body:not(.admin-body) #profileModal .close {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #profileModal .detail-row strong {
+  color: var(--sp-muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+body:not(.admin-body) #profileModal .detail-row span {
+  color: var(--sp-ink);
+  font-weight: 600;
+}
+
+body:not(.admin-body) #profileModal .profile-about,
+body:not(.admin-body) #profileModal .profile-review-selector {
+  background: var(--sp-page);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #profileModal .profile-about-title,
+body:not(.admin-body) #profileModal .profile-review-selector-title,
+body:not(.admin-body) #profileModal .profile-reviews-title {
+  color: var(--sp-ink);
+}
+
+body:not(.admin-body) #profileModal .profile-about-text,
+body:not(.admin-body) #profileModal .profile-review-selector-hint {
+  color: var(--sp-muted);
+}
+
+body:not(.admin-body) #profileModal .profile-modal-actions .button.primary {
+  background: var(--sp-primary);
+  border-color: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  min-height: 46px;
+}
+
+body:not(.admin-body) #profileModal .profile-modal-actions .button.primary:hover {
+  background: var(--sp-primary-hover);
+  border-color: var(--sp-primary-hover);
+  color: var(--sp-primary-ink);
+}
+
+/* Compare bar & Trust popover aligned with Saffron & Pine */
+body:not(.admin-body) .p6-compare-bar,
+body:not(.admin-body) .p6-trust-popover {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border-strong);
+  color: var(--sp-ink);
+  box-shadow: var(--sp-shadow-lg);
+}
+
+body:not(.admin-body) .partner-sponsor-strip,
+body:not(.admin-body) .sponsor-grid-card {
+  background: var(--sp-page-soft);
+  border: 1px solid var(--sp-border);
+  color: var(--sp-ink);
+}
+
+/* ----------------------------------------------------------------------------
+   6. RESPONSIVE REFINEMENTS
+   ---------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  body:not(.admin-body) #profileModal .profile-aside {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  body:not(.admin-body) .p6-search-bar-row {
+    flex-direction: column;
+  }
+
+  body:not(.admin-body) .p6-search-bar-row .p6-search-submit {
+    width: 100%;
+  }
+
+  body:not(.admin-body) .p6-filter-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  body:not(.admin-body) .p6-filters-toggle {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  body:not(.admin-body) .worker-card .worker-actions {
+    grid-template-columns: 1fr;
+  }
+
+  body:not(.admin-body) #profileModal .profile-review-selector-actions {
+    flex-direction: column;
+  }
+
+  body:not(.admin-body) #profileModal .profile-review-choice-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.admin-body) .worker-card:hover {
+    transform: none;
+    transition: none;
+  }
+}

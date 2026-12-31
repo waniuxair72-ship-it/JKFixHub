@@ -7,7 +7,7 @@
 // - Firebase Auth, Firestore, Google APIs, non-GET requests, & admin.html: Bypassed
 // ============================================================================
 
-const CACHE_VERSION = "jkfixhub-shell-v31";
+const CACHE_VERSION = "jkfixhub-shell-v38";
 const CACHE_PREFIX = "jkfixhub-shell-";
 
 const SHELL_ASSET_PATHS = [
@@ -21,6 +21,10 @@ const SHELL_ASSET_PATHS = [
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
   "./assets/og-cover.png",
+  "./assets/images/hero-kashmir-day.webp",
+  "./assets/images/hero-kashmir-day.jpg",
+  "./assets/images/hero-kashmir-night.webp",
+  "./assets/images/hero-kashmir-night.jpg",
   "./css/polish.css",
   "./css/brand-reveal.css",
   "./css/legal.css",
@@ -28,6 +32,12 @@ const SHELL_ASSET_PATHS = [
   "./css/showcase-phase6.css",
   "./css/reviews-winter.css",
   "./css/phase7-visual.css",
+  "./css/saffron-pine-foundation.css",
+  "./css/saffron-pine-guest.css",
+  "./css/saffron-pine-discovery.css",
+  "./css/saffron-pine-customer.css",
+  "./css/saffron-pine-worker.css",
+  "./css/saffron-pine-screens.css",
   "./js/theme-preinit.js",
   "./js/theme.js",
   "./js/legal-theme.js",
