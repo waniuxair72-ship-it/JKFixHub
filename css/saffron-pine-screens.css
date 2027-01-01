@@ -749,3 +749,15 @@ html[data-theme="dark"] body:not(.admin-body) .v31-crash-guard {
     width: 100%;
   }
 }
+
+/* Release candidate: storefront toast chrome */
+body:not(.admin-body) .toast,
+html[data-theme="dark"] body:not(.admin-body) .toast {
+  background: var(--sp-primary);
+  color: var(--sp-primary-ink);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-pill);
+  box-shadow: var(--sp-shadow-md);
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
+}

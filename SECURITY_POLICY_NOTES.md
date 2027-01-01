@@ -1,7 +1,7 @@
 # JKFixHub — Security Policy Decisions & Index Deployment Guide
 
 ## 1. Email Verification Policy Gap on Worker Request Actions
-- **Status:** Open product policy decision (documented separately; rules NOT changed yet).
+- **Status:** Decided by Uzair on 2027-01-01: retain Option B (the current policy). No new email-verification requirement for worker request actions or contact sharing. Existing ownership, eligibility, admin verification, lifecycle, and consent safeguards remain unchanged.
 - **Affected rules (`firestore.rules`):**
   - `isValidWorkerRequestUpdate()` (lines ~188–218)
   - `isValidWorkerContactShareUpdate()` (lines ~220–248)

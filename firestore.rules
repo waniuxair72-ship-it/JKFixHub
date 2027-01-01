@@ -614,7 +614,10 @@ service cloud.firestore {
     // - Admins can moderate reviews (publish, hide, flag) or delete.
     // ------------------------------------------------------------------------
     match /reviews/{reviewId} {
-      allow read: if resource.data.status == "published" ||
+      allow get: if isAdmin() ||
+                 (resource != null && (resource.data.status == "published" ||
+                  (isAuthenticated() && (resource.data.customerId == request.auth.uid || resource.data.workerUid == request.auth.uid))));
+      allow list: if resource.data.status == "published" ||
                   isAdmin() ||
                   (isAuthenticated() && (resource.data.customerId == request.auth.uid || resource.data.workerUid == request.auth.uid));
       allow create: if isValidReviewCreation(reviewId) || isValidUnverifiedReviewCreation(reviewId) || isAdmin();
