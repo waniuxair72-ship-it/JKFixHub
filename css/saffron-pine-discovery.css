@@ -656,3 +656,21 @@ body:not(.admin-body) .sponsor-grid-card {
     transition: none;
   }
 }
+
+/* V34 Pagination & Honest Partial-Review Footer (Saffron & Pine) */
+body:not(.admin-body) .pagination-bar,
+body:not(.admin-body) .reviews-pagination-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 0 4px;
+}
+
+body:not(.admin-body) .reviews-partial-note {
+  font-size: 0.85rem;
+  color: var(--sp-ink-soft);
+}

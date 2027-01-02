@@ -58,7 +58,7 @@ import {
 } from "./firebase-config.js";
 import { stopRequestSuccessSubscription } from "./request.js";
 import { stopCustomerDetailsSubscription } from "./customer-requests.js";
-import { unsubscribeAllFirestoreListeners } from "./firestore-service.js";
+import { clearSessionScopedCaches } from "./firestore-service.js";
 import { closeChat } from "./chat.js";
 import {
   loadPlatformConfig,
@@ -1588,9 +1588,9 @@ export async function resolveUserProfile(firebaseUser, { attemptSelfHeal = true 
   }
 
   const effectiveStatus = status || (userLookup.exists && userLookup.data?.status ? userLookup.data.status : (role === "worker" ? "pending" : "active"));
+  // Worker-facing suspension reason comes strictly from private /users/{uid}, never internal adminNotes
   const suspensionReason =
     (userLookup.exists && userLookup.data?.suspensionReason) ||
-    (workerLookup.exists && workerLookup.data?.adminNotes) ||
     null;
 
   const customerVerification = role === "customer"
@@ -2235,8 +2235,7 @@ export function demoLogout() {
   stopRequestSuccessSubscription();
   stopCustomerDetailsSubscription();
   stopWorkerDashboardSubscription();
-  unsubscribeAllFirestoreListeners();
-  clearCachedBadgeStatus();
+  clearSessionScopedCaches();
   resetDemoChatState();
   clearCurrentUser();
   clearRequestState();
@@ -3668,12 +3667,18 @@ export function initializeAuth() {
       const { auth, isConfigured: hasConfig } = await initializeFirebaseClient();
       const methods = await getFirebaseAuthMethods();
 
+      let lastObservedAuthUid = null;
       if (hasConfig && auth && methods && typeof methods.onAuthStateChanged === "function") {
         methods.onAuthStateChanged(
           auth,
           async (firebaseUser) => {
             try {
               if (firebaseUser) {
+                if (lastObservedAuthUid && lastObservedAuthUid !== firebaseUser.uid) {
+                  clearSessionScopedCaches();
+                  clearRequestState();
+                }
+                lastObservedAuthUid = firebaseUser.uid;
                 if (
                   isSigningIn ||
                   (pendingRegistrationUid && pendingRegistrationUid === firebaseUser.uid) ||

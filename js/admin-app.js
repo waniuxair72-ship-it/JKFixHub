@@ -50,8 +50,10 @@ import {
   getAdminChats,
   updateAdminChatFreezeStatus,
   subscribeToFirestoreChatMessages,
+  getAdminCollectionPage,
   invalidateAdminStatsCache
 } from "./firestore-service.js";
+import { computePilotMetrics, buildAdminPilotMetricsCard } from "./admin-pilot-view.js";
 import { sortChatMessages } from "./chat-order.js";
 import {
   validateStartingRate,
@@ -1267,6 +1269,18 @@ async function renderOverviewView(container, options = {}) {
   });
   container.appendChild(attGrid);
 
+  // V35 Lightweight Observed Pilot Metrics (0 extra Firestore reads, 0 public analytics writes)
+  container.appendChild(
+    buildAdminPilotMetricsCard(
+      computePilotMetrics({
+        requests: allRequests,
+        openReports: openReportsCount,
+        totalWorkers: totalWorkersCount,
+        fetchCap: 100
+      })
+    )
+  );
+
   const reviewCount = Array.isArray(allReviews) ? allReviews.length : 0;
   const ratedRevs = (allReviews || []).filter((r) => Number.isInteger(Number(r?.rating)) && Number(r?.rating) >= 1 && Number(r?.rating) <= 5);
   const avgRevStr = ratedRevs.length > 0
@@ -2414,6 +2428,39 @@ async function renderRequestsView(container, options = {}) {
   appendAdminRefreshAction(header, () => renderRequestsView(container, { forceRefresh: true }));
   container.appendChild(header);
 
+  if (Array.isArray(requests) && requests.length >= 100) {
+    const pageNotice = document.createElement("div");
+    pageNotice.className = "admin-pilot-footnote";
+    const info = document.createElement("span");
+    info.textContent = `Showing newest ${requests.length} bookings. Older records may exist — `;
+    const loadOlderBtn = document.createElement("button");
+    loadOlderBtn.type = "button";
+    loadOlderBtn.className = "admin-table-btn";
+    loadOlderBtn.id = "adminRequestsLoadMoreBtn";
+    loadOlderBtn.textContent = "Load older bookings";
+    loadOlderBtn.onclick = async () => {
+      loadOlderBtn.disabled = true;
+      loadOlderBtn.textContent = "Loading...";
+      const last = requests[requests.length - 1];
+      const page = await getAdminCollectionPage("requests", { pageSize: 100, cursor: last?.createdAt || null });
+      const seen = new Set(requests.map((x) => String(x.id)));
+      let added = 0;
+      for (const item of page.items || []) {
+        if (!seen.has(String(item.id))) { seen.add(String(item.id)); requests.push(item); added++; }
+      }
+      if (typeof renderTable === "function") renderTable();
+      info.textContent = `Loaded ${requests.length} bookings (+${added} older)${page.hasMore ? " — more available " : " — all loaded."}`;
+      if (page.hasMore && added > 0) {
+        loadOlderBtn.disabled = false;
+        loadOlderBtn.textContent = "Load older bookings";
+      } else {
+        loadOlderBtn.remove();
+      }
+    };
+    pageNotice.append(info, loadOlderBtn);
+    container.appendChild(pageNotice);
+  }
+
   const chipsBar = document.createElement("div"); chipsBar.className = "admin-filter-pills";
   const chipDefs = [
     { id: "all", label: "All" },
@@ -2697,6 +2744,39 @@ async function renderReportsView(container, options = {}) {
   header.appendChild(titleBox);
   appendAdminRefreshAction(header, () => renderReportsView(container, { forceRefresh: true }));
   container.appendChild(header);
+
+  if (Array.isArray(reports) && reports.length >= 100) {
+    const repPageNotice = document.createElement("div");
+    repPageNotice.className = "admin-pilot-footnote";
+    const repInfo = document.createElement("span");
+    repInfo.textContent = `Showing newest ${reports.length} reports. Older records may exist — `;
+    const repMoreBtn = document.createElement("button");
+    repMoreBtn.type = "button";
+    repMoreBtn.className = "admin-table-btn";
+    repMoreBtn.id = "adminReportsLoadMoreBtn";
+    repMoreBtn.textContent = "Load older reports";
+    repMoreBtn.onclick = async () => {
+      repMoreBtn.disabled = true;
+      repMoreBtn.textContent = "Loading...";
+      const last = reports[reports.length - 1];
+      const page = await getAdminCollectionPage("reports", { pageSize: 100, cursor: last?.createdAt || null });
+      const seen = new Set(reports.map((x) => String(x.id)));
+      let added = 0;
+      for (const item of page.items || []) {
+        if (!seen.has(String(item.id))) { seen.add(String(item.id)); reports.push(item); added++; }
+      }
+      if (typeof renderTable === "function") renderTable();
+      repInfo.textContent = `Loaded ${reports.length} reports (+${added} older)${page.hasMore ? " — more available " : " — all loaded."}`;
+      if (page.hasMore && added > 0) {
+        repMoreBtn.disabled = false;
+        repMoreBtn.textContent = "Load older reports";
+      } else {
+        repMoreBtn.remove();
+      }
+    };
+    repPageNotice.append(repInfo, repMoreBtn);
+    container.appendChild(repPageNotice);
+  }
 
   // Toolbar
   const toolbar = document.createElement("div");

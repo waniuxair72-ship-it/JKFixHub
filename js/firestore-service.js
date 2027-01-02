@@ -272,11 +272,25 @@ let cachedOverviewStats = null;
 let statsCachedAt = 0;
 const STATS_CACHE_TTL_MS = 30000;
 const ADMIN_LIST_CACHE_TTL_MS = 30000;
+const ADMIN_LIST_FETCH_LIMIT = 100;
 const ADMIN_LOG_FETCH_LIMIT = 200;
+const PUBLIC_WORKERS_DEFAULT_PAGE_SIZE = 20;
+const PUBLIC_WORKERS_MAX_PAGE_SIZE = 50;
+const REVIEWS_DEFAULT_PAGE_SIZE = 10;
+const REVIEWS_MAX_PAGE_SIZE = 50;
+const REQUESTS_FETCH_LIMIT = 50;
 let inflightStatsPromise = null;
 let adminCacheGeneration = 0;
 const adminListCache = new Map();
 const adminListInflight = new Map();
+const customerRequestsInFlight = new Map();
+const workerRequestsInFlight = new Map();
+
+function getSessionScopedAdminUid() {
+  if (!adminSessionProvider || typeof adminSessionProvider !== "function") return null;
+  const s = adminSessionProvider();
+  return s && typeof s.uid === "string" && s.role === "admin" && s.active === true ? s.uid : null;
+}
 
 export function invalidateAdminStatsCache() {
   adminCacheGeneration += 1;
@@ -285,6 +299,21 @@ export function invalidateAdminStatsCache() {
   inflightStatsPromise = null;
   adminListCache.clear();
   adminListInflight.clear();
+}
+
+/**
+ * Clears ALL session-scoped private caches, in-flight request deduplication maps,
+ * review/discovery caches, and active Firestore listeners.
+ * Call on logout or account switch so private data never leaks across accounts.
+ */
+export function clearSessionScopedCaches() {
+  invalidateAdminStatsCache();
+  invalidatePublicWorkersCache();
+  invalidateWorkerReviewsCache();
+  customerRequestsInFlight.clear();
+  workerRequestsInFlight.clear();
+  clearCachedBadgeStatus();
+  unsubscribeAllFirestoreListeners();
 }
 
 function cloneAdminList(list) {
@@ -298,13 +327,15 @@ function cloneAdminList(list) {
  * Returning null from loaderFn indicates an unavailable/failed read and is not cached.
  */
 async function runCachedAdminListFetch(cacheKey, loaderFn, options = {}) {
-  if (!isSessionAuthorizedAdmin()) return [];
+  const adminUid = getSessionScopedAdminUid();
+  if (!adminUid) return [];
+  const scopedKey = `${adminUid}:${cacheKey}`;
 
   const forceRefresh = Boolean(options?.forceRefresh);
   const now = Date.now();
 
   if (!forceRefresh) {
-    const cached = adminListCache.get(cacheKey);
+    const cached = adminListCache.get(scopedKey);
     if (
       cached &&
       cached.generation === adminCacheGeneration &&
@@ -313,7 +344,7 @@ async function runCachedAdminListFetch(cacheKey, loaderFn, options = {}) {
       return cloneAdminList(cached.items);
     }
 
-    const inflight = adminListInflight.get(cacheKey);
+    const inflight = adminListInflight.get(scopedKey);
     if (inflight && inflight.generation === adminCacheGeneration) {
       const shared = await inflight.promise;
       return cloneAdminList(shared);
@@ -324,8 +355,8 @@ async function runCachedAdminListFetch(cacheKey, loaderFn, options = {}) {
   const promise = (async () => {
     const result = await loaderFn();
     if (!Array.isArray(result)) return [];
-    if (startGeneration === adminCacheGeneration) {
-      adminListCache.set(cacheKey, {
+    if (startGeneration === adminCacheGeneration && getSessionScopedAdminUid() === adminUid) {
+      adminListCache.set(scopedKey, {
         items: result,
         fetchedAt: Date.now(),
         generation: startGeneration
@@ -335,14 +366,14 @@ async function runCachedAdminListFetch(cacheKey, loaderFn, options = {}) {
   })();
 
   const inflightEntry = { promise, generation: startGeneration };
-  adminListInflight.set(cacheKey, inflightEntry);
+  adminListInflight.set(scopedKey, inflightEntry);
 
   try {
     const resolved = await promise;
     return cloneAdminList(resolved);
   } finally {
-    if (adminListInflight.get(cacheKey) === inflightEntry) {
-      adminListInflight.delete(cacheKey);
+    if (adminListInflight.get(scopedKey) === inflightEntry) {
+      adminListInflight.delete(scopedKey);
     }
   }
 }
@@ -374,6 +405,32 @@ async function fetchBoundedAdminLogDocs(methods, colRef, maxDocs = ADMIN_LOG_FET
     }
   }
 
+  return await methods.getDocs(colRef);
+}
+
+/**
+ * Executes a bounded newest-first query on operational admin collections (requests, reports, reviews),
+ * falling back cleanly to limit(maxDocs) if orderBy fails on legacy docs missing the field.
+ */
+async function fetchBoundedCollectionDocs(db, methods, collectionName, orderField = "createdAt", maxDocs = ADMIN_LIST_FETCH_LIMIT) {
+  const colRef = methods.collection(db, collectionName);
+  if (
+    orderField &&
+    typeof methods.query === "function" &&
+    typeof methods.orderBy === "function" &&
+    typeof methods.limit === "function"
+  ) {
+    try {
+      const orderedQ = methods.query(colRef, methods.orderBy(orderField, "desc"), methods.limit(maxDocs));
+      return await methods.getDocs(orderedQ);
+    } catch (_) {}
+  }
+  if (typeof methods.query === "function" && typeof methods.limit === "function") {
+    try {
+      const boundedQ = methods.query(colRef, methods.limit(maxDocs));
+      return await methods.getDocs(boundedQ);
+    } catch (_) {}
+  }
   return await methods.getDocs(colRef);
 }
 
@@ -549,6 +606,14 @@ export async function getAdminOverviewStats(options = {}) {
  * @param {boolean} [options.forceRefresh=false]
  * @returns {Promise<Array<object>>}
  */
+function toMinimalPublicWorkerVerification(wv) {
+  const status = typeof wv?.status === "string" && wv.status.trim() ? wv.status.trim() : "Not Verified";
+  return {
+    status,
+    verifiedAt: status === "Verified" ? (wv?.verifiedAt || null) : null
+  };
+}
+
 export async function getAdminWorkers(options = {}) {
   return runCachedAdminListFetch("workers", async () => {
     try {
@@ -556,100 +621,56 @@ export async function getAdminWorkers(options = {}) {
       const methods = await getFirestoreMethods();
       if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-      const workersSnap = await methods.getDocs(methods.collection(db, "workers"));
-      let usersSnap = null;
+      const workersCol = methods.collection(db, "workers");
+      const workersQuery = (typeof methods.query === "function" && typeof methods.limit === "function")
+        ? methods.query(workersCol, methods.limit(ADMIN_LIST_FETCH_LIMIT))
+        : workersCol;
+      const workersSnap = await methods.getDocs(workersQuery);
+      let privateSnap = null;
       try {
-        usersSnap = await methods.getDocs(methods.collection(db, "users"));
+        const privCol = methods.collection(db, "adminWorkerPrivate");
+        const privQuery = (typeof methods.query === "function" && typeof methods.limit === "function")
+          ? methods.query(privCol, methods.limit(ADMIN_LIST_FETCH_LIMIT))
+          : privCol;
+        privateSnap = await methods.getDocs(privQuery);
       } catch (_) {}
 
-      const contactMap = new Map();
-      const userWorkerMap = new Map();
-      if (usersSnap && typeof usersSnap.forEach === "function") {
-        usersSnap.forEach((uDoc) => {
-          const u = typeof uDoc.data === "function" ? uDoc.data() : uDoc.data;
-          if (u) {
-            contactMap.set(uDoc.id, { email: u.email || null, phone: u.phone || null });
-            if (u.role === "worker") {
-              userWorkerMap.set(uDoc.id, u);
-            }
-          }
+      const privateMap = new Map();
+      if (privateSnap && typeof privateSnap.forEach === "function") {
+        privateSnap.forEach((pDoc) => {
+          const p = typeof pDoc.data === "function" ? pDoc.data() : pDoc.data;
+          if (p) privateMap.set(pDoc.id, p);
         });
       }
 
       const workers = [];
       workersSnap.forEach((doc) => {
         const data = (typeof doc.data === "function" ? doc.data() : doc.data) || {};
-        const contact = contactMap.get(doc.id) || {};
-        const wv = normalizeWorkerVerification(data);
+        const priv = privateMap.get(doc.id) || {};
+        const mergedWvSource = {
+          ...data,
+          ...(priv.workerVerification ? { workerVerification: priv.workerVerification } : {})
+        };
+        const wv = normalizeWorkerVerification(mergedWvSource);
         const officiallyVerified = isWorkerOfficiallyVerified(data);
+        const rc = typeof data.reviewCount === "number" ? data.reviewCount : 0;
+        const parsedRating = Number(data.verifiedWorkAverage ?? data.rating);
+        const hasValidRating = rc > 0 && !Number.isNaN(parsedRating) && parsedRating >= 1 && parsedRating <= 5;
         workers.push({
           id: doc.id,
           ...data,
+          adminNotes: priv.adminNotes ?? "",
+          lastModeratedBy: priv.lastModeratedBy ?? null,
+          suspensionReason: priv.suspensionReason ?? "",
           isVerified: officiallyVerified,
           workerVerification: wv,
           status: data.status || (officiallyVerified ? "active" : "pending"),
-          email: data.email || contact.email || null,
-          phone: data.phone || contact.phone || null
+          rating: hasValidRating ? Math.round(parsedRating * 10) / 10 : null,
+          reviewCount: hasValidRating ? rc : 0,
+          email: data.email || null,
+          phone: data.phone || null
         });
       });
-
-      // Also defensively include any registered users with role: 'worker' missing from workers collection
-      userWorkerMap.forEach((u, uid) => {
-        if (!workers.some((w) => w.id === uid)) {
-          workers.push({
-            id: uid,
-            uid: uid,
-            name: u.name || "Worker",
-            district: u.district || "Srinagar",
-            service: u.service || "General Maintenance",
-            experience: u.experience || "1 year",
-            availability: "Available",
-            rating: null,
-            reviewCount: 0,
-            isVerified: false,
-            workerVerification: normalizeWorkerVerification({ isVerified: false }),
-            status: "pending",
-            createdAt: u.createdAt || null,
-            email: u.email || null,
-            phone: u.phone || null
-          });
-        }
-      });
-
-      // Hydrate authoritative genuine ratings from published reviews (never show fake/stale 5.0 defaults)
-      try {
-        const reviewsSnap = await methods.getDocs(methods.collection(db, "reviews"));
-        const allRevs = [];
-        reviewsSnap.forEach((d) => allRevs.push({ id: d.id, ...d.data() }));
-        const ratingsByWorker = aggregatePublishedReviewsByWorker(allRevs);
-        for (const w of workers) {
-          const agg = ratingsByWorker.get(String(w.id));
-          if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
-            w.rating = agg.rating;
-            w.reviewCount = agg.reviewCount;
-            w.verifiedWorkCount = agg.verifiedWorkCount;
-            w.verifiedWorkAverage = agg.verifiedWorkAverage;
-            w.unverifiedCount = agg.unverifiedCount;
-            w.ratingDistribution = agg.distribution;
-          } else {
-            w.rating = null;
-            w.reviewCount = 0;
-            w.verifiedWorkCount = 0;
-            w.verifiedWorkAverage = null;
-            w.unverifiedCount = 0;
-            w.ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-          }
-        }
-      } catch {
-        for (const w of workers) {
-          const rc = typeof w.reviewCount === "number" ? w.reviewCount : 0;
-          const parsed = Number(w.rating);
-          if (rc <= 0 || Number.isNaN(parsed) || parsed < 1 || parsed > 5) {
-            w.rating = null;
-            w.reviewCount = 0;
-          }
-        }
-      }
 
       return workers;
     } catch (err) {
@@ -713,10 +734,21 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
       } catch (_) {}
     }
 
-    // Strictly enforce privacy data separation: NEVER write email or phone to /workers
+    // Strictly enforce privacy data separation: NEVER write private/admin fields to public /workers
     const cleanUpdates = { ...updates };
+    const extractedSuspensionReason = typeof cleanUpdates.suspensionReason === "string"
+      ? cleanUpdates.suspensionReason.trim()
+      : null;
     delete cleanUpdates.email;
     delete cleanUpdates.phone;
+    delete cleanUpdates.adminNotes;
+    delete cleanUpdates.lastModeratedBy;
+    delete cleanUpdates.suspensionReason;
+    delete cleanUpdates.suspendedBy;
+    delete cleanUpdates.suspendedAt;
+    delete cleanUpdates.reactivatedBy;
+    delete cleanUpdates.reactivatedAt;
+    delete cleanUpdates.rejectedReason;
 
     // Rejecting a worker must always revoke verification
     if (cleanUpdates.status === "rejected" && cleanUpdates.isVerified === undefined) {
@@ -724,11 +756,19 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
     }
 
     cleanUpdates.updatedAt = new Date().toISOString();
-    cleanUpdates.lastModeratedBy = adminUid;
 
     const note = (adminNotes || reason || "").trim();
-    if (note) {
-      cleanUpdates.adminNotes = note;
+
+    // Load existing admin-only private metadata for history preservation
+    const privateRef = methods.doc(db, "adminWorkerPrivate", String(workerId).trim());
+    let prevPrivate = {};
+    if (typeof methods.getDoc === "function") {
+      try {
+        const pSnap = await methods.getDoc(privateRef);
+        if (pSnap && (typeof pSnap.exists === "function" ? pSnap.exists() : pSnap.exists)) {
+          prevPrivate = (typeof pSnap.data === "function" ? pSnap.data() : pSnap.data) || {};
+        }
+      } catch (_) {}
     }
 
     // Idempotency guard: if existing worker already matches requested status & isVerified without a new note, avoid duplicate audit logs
@@ -741,7 +781,10 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
         previousStatus,
         newStatus: previousStatus,
         isVerified: previousVerified,
-        workerVerification: normalizeWorkerVerification(prevDoc),
+        workerVerification: normalizeWorkerVerification({
+          ...prevDoc,
+          ...(prevPrivate.workerVerification ? { workerVerification: prevPrivate.workerVerification } : {})
+        }),
         alreadyInState: true
       };
     }
@@ -760,9 +803,13 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
       auditAction = "WORKER_PENDING_RESET";
     }
 
-    // Perform database write while preserving & appending workerVerification.history
+    // Keep full verification history/notes/moderator UIDs ONLY in /adminWorkerPrivate/{workerId}
+    let fullInternalWv = null;
     if (cleanUpdates.isVerified !== undefined) {
-      const prevNorm = normalizeWorkerVerification(prevDoc);
+      const prevNorm = normalizeWorkerVerification({
+        ...prevDoc,
+        ...(prevPrivate.workerVerification ? { workerVerification: prevPrivate.workerVerification } : {})
+      });
       const nowIso = cleanUpdates.updatedAt;
       const nextStatusLabel = cleanUpdates.isVerified
         ? "Verified"
@@ -771,9 +818,10 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
           : previousVerified
             ? "Revoked"
             : "Pending";
-      cleanUpdates.workerVerification = {
+      const verifiedAt = cleanUpdates.isVerified ? (prevNorm.verifiedAt || nowIso) : null;
+      fullInternalWv = {
         status: nextStatusLabel,
-        verifiedAt: cleanUpdates.isVerified ? (prevNorm.verifiedAt || nowIso) : null,
+        verifiedAt,
         verifiedBy: cleanUpdates.isVerified ? (prevNorm.verifiedBy || adminUid) : (prevNorm.verifiedBy || null),
         updatedAt: nowIso,
         updatedBy: adminUid,
@@ -789,6 +837,7 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
           }
         ]
       };
+      cleanUpdates.workerVerification = toMinimalPublicWorkerVerification(fullInternalWv);
     }
 
     if (typeof methods.updateDoc === "function" && existingDoc) {
@@ -797,6 +846,34 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
       await methods.setDoc(workerRef, cleanUpdates, { merge: true });
     } else if (typeof methods.updateDoc === "function") {
       await methods.updateDoc(workerRef, cleanUpdates);
+    }
+
+    // Write admin-only metadata into /adminWorkerPrivate/{workerId}
+    if (typeof methods.setDoc === "function") {
+      const privatePayload = {
+        workerId: String(workerId).trim(),
+        lastModeratedBy: adminUid,
+        updatedAt: cleanUpdates.updatedAt
+      };
+      if (note) privatePayload.adminNotes = note;
+      if (extractedSuspensionReason !== null) privatePayload.suspensionReason = extractedSuspensionReason;
+      if (fullInternalWv) privatePayload.workerVerification = fullInternalWv;
+      await methods.setDoc(privateRef, privatePayload, { merge: true });
+
+      // Sync worker-visible suspension reason to private /users/{workerId} ONLY (never internal adminNotes!)
+      if (cleanUpdates.status === "suspended" || cleanUpdates.status === "active") {
+        const userRef = methods.doc(db, "users", String(workerId).trim());
+        const userReason = cleanUpdates.status === "suspended"
+          ? (extractedSuspensionReason || (typeof reason === "string" ? reason.trim() : ""))
+          : "";
+        try {
+          await methods.setDoc(userRef, {
+            status: cleanUpdates.status,
+            suspensionReason: userReason ? userReason.slice(0, 400) : null,
+            updatedAt: cleanUpdates.updatedAt
+          }, { merge: true });
+        } catch (_) {}
+      }
     }
 
     // Keep public non-PII /verifiedBadges/{workerId} strictly synchronized
@@ -848,7 +925,7 @@ export async function updateAdminWorkerStatus(workerId, updates, adminUid, { rea
       previousStatus,
       newStatus: cleanUpdates.status ?? previousStatus,
       isVerified: cleanUpdates.isVerified ?? previousVerified,
-      workerVerification: cleanUpdates.workerVerification || normalizeWorkerVerification(prevDoc)
+      workerVerification: fullInternalWv || normalizeWorkerVerification(prevDoc)
     };
   } catch (err) {
     console.error("[JKFixHub Admin] Worker status update failed:", err?.message || err);
@@ -869,7 +946,13 @@ export async function getAdminCustomers(options = {}) {
       const methods = await getFirestoreMethods();
       if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-      const snap = await methods.getDocs(methods.collection(db, "users"));
+      const usersCol = methods.collection(db, "users");
+      const usersQuery = (typeof methods.query === "function" && typeof methods.where === "function" && typeof methods.limit === "function")
+        ? methods.query(usersCol, methods.where("role", "==", "customer"), methods.limit(ADMIN_LIST_FETCH_LIMIT))
+        : (typeof methods.query === "function" && typeof methods.limit === "function")
+          ? methods.query(usersCol, methods.limit(ADMIN_LIST_FETCH_LIMIT))
+          : usersCol;
+      const snap = await methods.getDocs(usersQuery);
       const customers = [];
       snap.forEach((doc) => {
         const data = doc.data();
@@ -1002,7 +1085,7 @@ export async function getAdminRequests(options = {}) {
       const methods = await getFirestoreMethods();
       if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-      const snap = await methods.getDocs(methods.collection(db, "requests"));
+      const snap = await fetchBoundedCollectionDocs(db, methods, "requests", "createdAt", ADMIN_LIST_FETCH_LIMIT);
       const requests = [];
       snap.forEach((doc) => {
         const data = typeof doc.data === "function" ? doc.data() : doc.data;
@@ -1109,7 +1192,7 @@ export async function getAdminReports(options = {}) {
       const methods = await getFirestoreMethods();
       if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-      const snap = await methods.getDocs(methods.collection(db, "reports"));
+      const snap = await fetchBoundedCollectionDocs(db, methods, "reports", "createdAt", ADMIN_LIST_FETCH_LIMIT);
       const reports = [];
       snap.forEach((doc) => {
         reports.push({ id: doc.id, ...doc.data() });
@@ -1143,20 +1226,51 @@ export async function updateAdminReportStatus(reportId, status, adminUid, note =
 
     const reportRef = methods.doc(db, "reports", String(reportId));
     let previousStatus = "open";
+    const nowIso = new Date().toISOString();
+    let prevHistory = [];
     if (typeof methods.getDoc === "function") {
       try {
         const snap = await methods.getDoc(reportRef);
         if (snap.exists()) {
-          previousStatus = snap.data()?.status || "open";
+          const d = snap.data() || {};
+          previousStatus = d.status || "open";
+          if (Array.isArray(d.caseHistory)) prevHistory = d.caseHistory;
         }
       } catch {}
     }
 
+    const cleanNote = note ? String(note).trim().slice(0, 500) : "";
+
+    // Public/reporter-readable /reports/{reportId} gets status & timestamp ONLY (zero internal notes/caseHistory!)
     await methods.updateDoc(reportRef, {
       status,
-      resolvedAt: new Date().toISOString(),
+      resolvedAt: nowIso,
       resolvedBy: adminUid
     });
+
+    // Internal moderation notes & caseHistory live strictly in admin-only /adminReportPrivate/{reportId}
+    if (typeof methods.setDoc === "function") {
+      const privRef = methods.doc(db, "adminReportPrivate", String(reportId));
+      let prevHistory = [];
+      if (typeof methods.getDoc === "function") {
+        try {
+          const ps = await methods.getDoc(privRef);
+          if (ps.exists() && Array.isArray(ps.data()?.caseHistory)) prevHistory = ps.data().caseHistory;
+        } catch (_) {}
+      }
+      const nextCaseHistory = [
+        ...prevHistory,
+        { previousStatus, newStatus: status, by: adminUid, at: nowIso, ...(cleanNote ? { note: cleanNote } : {}) }
+      ];
+      await methods.setDoc(privRef, {
+        reportId: String(reportId),
+        lastStatus: status,
+        updatedAt: nowIso,
+        updatedBy: adminUid,
+        ...(cleanNote ? { internalNote: cleanNote } : {}),
+        caseHistory: nextCaseHistory
+      }, { merge: true });
+    }
 
     await recordAdminAuditLog({
       adminUid,
@@ -1192,7 +1306,7 @@ export async function getAdminReviews(options = {}) {
       const methods = await getFirestoreMethods();
       if (!db || !methods || typeof methods.getDocs !== "function") return null;
 
-      const snap = await methods.getDocs(methods.collection(db, "reviews"));
+      const snap = await fetchBoundedCollectionDocs(db, methods, "reviews", "createdAt", ADMIN_LIST_FETCH_LIMIT);
       const reviews = [];
       snap.forEach((doc) => {
         reviews.push({ id: doc.id, ...doc.data() });
@@ -1702,7 +1816,21 @@ export async function updateAdminWorkerVerification(
       } catch {}
     }
 
-    const prevNorm = normalizeWorkerVerification(prevDoc);
+    const privateRef = methods.doc(db, "adminWorkerPrivate", uid);
+    let prevPrivate = {};
+    if (typeof methods.getDoc === "function") {
+      try {
+        const pSnap = await methods.getDoc(privateRef);
+        if (pSnap && (typeof pSnap.exists === "function" ? pSnap.exists() : pSnap.exists)) {
+          prevPrivate = (typeof pSnap.data === "function" ? pSnap.data() : pSnap.data) || {};
+        }
+      } catch (_) {}
+    }
+
+    const prevNorm = normalizeWorkerVerification({
+      ...prevDoc,
+      ...(prevPrivate.workerVerification ? { workerVerification: prevPrivate.workerVerification } : {})
+    });
     const previousStatus = prevNorm.status;
     const nowIso = new Date().toISOString();
     const nextHistory = [
@@ -1717,9 +1845,10 @@ export async function updateAdminWorkerVerification(
     ];
 
     const isNowVerified = status === "Verified";
+    const verifiedAt = isNowVerified ? nowIso : null;
     const nextWv = {
       status,
-      verifiedAt: isNowVerified ? nowIso : null,
+      verifiedAt,
       verifiedBy: isNowVerified ? adminUid : prevNorm.verifiedBy,
       updatedAt: nowIso,
       updatedBy: adminUid,
@@ -1727,19 +1856,30 @@ export async function updateAdminWorkerVerification(
       history: nextHistory
     };
 
+    // Public /workers/{uid} stores ONLY minimal verification status + verifiedAt
     const workerUpdates = {
       isVerified: isNowVerified,
       ...(isNowVerified && (!prevDoc.status || prevDoc.status === "pending") ? { status: "active" } : {}),
-      workerVerification: nextWv,
-      updatedAt: nowIso,
-      lastModeratedBy: adminUid
+      workerVerification: toMinimalPublicWorkerVerification(nextWv),
+      updatedAt: nowIso
     };
-    if (cleanNote) workerUpdates.adminNotes = cleanNote;
 
     if (typeof methods.updateDoc === "function") {
       await methods.updateDoc(workerRef, workerUpdates);
     } else {
       await methods.setDoc(workerRef, workerUpdates, { merge: true });
+    }
+
+    // Store internal history, staff note & moderator UID strictly in /adminWorkerPrivate/{uid}
+    if (typeof methods.setDoc === "function") {
+      const privateUpdates = {
+        workerId: uid,
+        lastModeratedBy: adminUid,
+        workerVerification: nextWv,
+        updatedAt: nowIso
+      };
+      if (cleanNote) privateUpdates.adminNotes = cleanNote;
+      await methods.setDoc(privateRef, privateUpdates, { merge: true });
     }
 
     // Sync public non-PII /verifiedBadges/{uid}
@@ -1862,7 +2002,19 @@ export async function backfillAdminVerifiedWorkerBadges(adminUid, { dryRun = tru
       const data = w.data;
       const wv = data.workerVerification;
       const hasExplicitWv = Boolean(wv && typeof wv === "object" && typeof wv.status === "string" && wv.status.trim());
-      const isEffectivelyVerified = data.status === "active" && isWorkerOfficiallyVerified(data);
+      const explicitStatus = hasExplicitWv ? wv.status.trim() : null;
+      // NEVER auto-verify legacy docs lacking explicit workerVerification.status === "Verified"
+      const isEffectivelyVerified =
+        data.status === "active" &&
+        isWorkerOfficiallyVerified(data) &&
+        hasExplicitWv &&
+        explicitStatus === "Verified";
+
+      if (data.status === "active" && data.isVerified === true && !hasExplicitWv) {
+        summary.manualReviewRequired = summary.manualReviewRequired || [];
+        summary.manualReviewRequired.push(uid);
+        continue;
+      }
 
       const badgeDoc = existingBadges.get(uid);
       const hasValidBadge = Boolean(
@@ -1892,30 +2044,9 @@ export async function backfillAdminVerifiedWorkerBadges(adminUid, { dryRun = tru
           }
         }
         if (!hasExplicitWv) {
-          summary.workerMetaToBackfill.push(uid);
-          mutated = true;
-          if (!dryRun && typeof methods.updateDoc === "function") {
-            await methods.updateDoc(methods.doc(db, "workers", uid), {
-              workerVerification: {
-                status: "Verified",
-                verifiedAt: data.updatedAt || data.createdAt || nowIso,
-                verifiedBy: data.lastModeratedBy || adminUid,
-                updatedAt: nowIso,
-                updatedBy: adminUid,
-                internalNote: typeof data.adminNotes === "string" ? data.adminNotes : "",
-                history: [
-                  {
-                    previousStatus: "Verified",
-                    newStatus: "Verified",
-                    actionBy: adminUid,
-                    actionAt: nowIso,
-                    note: "Idempotent verification metadata backfill"
-                  }
-                ]
-              },
-              updatedAt: nowIso
-            });
-          }
+          // NEVER auto-verify legacy workers missing explicit workerVerification.status == "Verified"
+          summary.manualReviewRequired = summary.manualReviewRequired || [];
+          summary.manualReviewRequired.push(uid);
         }
         if (!mutated) summary.alreadySynced++;
       } else {
@@ -1927,9 +2058,15 @@ export async function backfillAdminVerifiedWorkerBadges(adminUid, { dryRun = tru
           if (!dryRun && typeof methods.updateDoc === "function") {
             await methods.updateDoc(methods.doc(db, "workers", uid), {
               isVerified: false,
-              updatedAt: nowIso,
-              lastModeratedBy: adminUid
+              updatedAt: nowIso
             });
+            if (typeof methods.setDoc === "function") {
+              await methods.setDoc(methods.doc(db, "adminWorkerPrivate", uid), {
+                workerId: uid,
+                lastModeratedBy: adminUid,
+                updatedAt: nowIso
+              }, { merge: true });
+            }
           }
         }
         if (badgeDoc && badgeDoc.role === "worker") {
@@ -2169,8 +2306,7 @@ export async function updateAdminWorkerProfile(workerId, updates, adminUid) {
       experience: selectedExperience || "1 year",
       startingRateType: rateCheck.type,
       startingRateAmount: rateCheck.amount !== null ? rateCheck.amount : clearVal,
-      updatedAt: nowIso,
-      lastModeratedBy: adminUid
+      updatedAt: nowIso
     };
 
     const workerRef = methods.doc(db, "workers", targetId);
@@ -2178,6 +2314,15 @@ export async function updateAdminWorkerProfile(workerId, updates, adminUid) {
       await methods.updateDoc(workerRef, workerPayload);
     } else if (typeof methods.setDoc === "function") {
       await methods.setDoc(workerRef, workerPayload, { merge: true });
+    }
+    if (typeof methods.setDoc === "function") {
+      try {
+        await methods.setDoc(methods.doc(db, "adminWorkerPrivate", targetId), {
+          workerId: targetId,
+          lastModeratedBy: adminUid,
+          updatedAt: nowIso
+        }, { merge: true });
+      } catch (_) {}
     }
 
     try {
@@ -2336,6 +2481,9 @@ export async function deleteAdminWorker(workerId, adminUid, reason = "Removed by
 
     try {
       await methods.deleteDoc(methods.doc(db, "verifiedBadges", targetId));
+    } catch (_) {}
+    try {
+      await methods.deleteDoc(methods.doc(db, "adminWorkerPrivate", targetId));
     } catch (_) {}
     clearCachedBadgeStatus(targetId);
 
@@ -2832,6 +2980,8 @@ let cachedPublicWorkers = null;
 let publicWorkersCachedAt = 0;
 let publicWorkersInFlight = null;
 let publicWorkersGeneration = 0;
+const publicWorkerPageCache = new Map();
+const publicWorkerPageInFlight = new Map();
 
 function clonePublicWorkers(list) {
   if (!Array.isArray(list)) return [];
@@ -2852,6 +3002,8 @@ export function invalidatePublicWorkersCache() {
   cachedPublicWorkers = null;
   publicWorkersCachedAt = 0;
   publicWorkersInFlight = null;
+  publicWorkerPageCache.clear();
+  publicWorkerPageInFlight.clear();
 }
 
 function sanitizePublicWorkerRecord(docId, data) {
@@ -2921,75 +3073,134 @@ function sanitizePublicWorkerRecord(docId, data) {
   };
 }
 
-async function fetchPublicWorkersUncached() {
-  const { db } = await initializeFirestoreClient();
-  const methods = await getFirestoreMethods();
-  if (!db || !methods || typeof methods.getDocs !== "function" || typeof methods.collection !== "function") {
-    throw new Error("Firestore client or methods unavailable.");
-  }
+/**
+ * Bounded, district/service-aware cursor-paginated public worker discovery.
+ * Uses authoritative pre-aggregated rating fields on each /workers doc (ZERO global /reviews download!).
+ * Never applies a narrow server-side service filter unless strictServiceFilter is true so
+ * multi-service workers remain discoverable when filtering by secondary trades.
+ */
+export async function fetchPublicWorkersPage({
+  district = "",
+  service = "",
+  strictServiceFilter = false,
+  pageSize = PUBLIC_WORKERS_DEFAULT_PAGE_SIZE,
+  cursor = null,
+  forceRefresh = false,
+  throwOnError = false
+} = {}) {
+  const safePageSize = Math.max(1, Math.min(PUBLIC_WORKERS_MAX_PAGE_SIZE, Number(pageSize) || PUBLIC_WORKERS_DEFAULT_PAGE_SIZE));
+  const cleanDistrict = typeof district === "string" ? district.trim() : "";
+  const cleanService = typeof service === "string" ? service.trim() : "";
+  const cursorKey = cursor?.id || (typeof cursor === "string" ? cursor : "");
+  const cacheKey = `${cleanDistrict.toLowerCase()}|${strictServiceFilter ? cleanService.toLowerCase() : ""}|${safePageSize}|${cursorKey}`;
 
-  if (typeof methods.query !== "function" || typeof methods.where !== "function") {
-    throw new Error("Query constraints unavailable.");
-  }
+  try {
+    if (!forceRefresh && !cursor) {
+      const cached = publicWorkerPageCache.get(cacheKey);
+      if (cached && cached.generation === publicWorkersGeneration && Date.now() - cached.cachedAt < PUBLIC_WORKERS_CACHE_TTL_MS) {
+        return {
+          workers: clonePublicWorkers(cached.workers),
+          hasMore: cached.hasMore,
+          nextCursor: cached.nextCursor,
+          pageSize: safePageSize
+        };
+      }
+      const inFlight = publicWorkerPageInFlight.get(cacheKey);
+      if (inFlight && inFlight.generation === publicWorkersGeneration) {
+        const shared = await inFlight.promise;
+        return { ...shared, workers: clonePublicWorkers(shared.workers) };
+      }
+    }
 
-  const workersCol = methods.collection(db, "workers");
-  const q = methods.query(
-    workersCol,
-    methods.where("isVerified", "==", true),
-    methods.where("status", "==", "active"),
-    methods.where("workerVerification.status", "==", "Verified")
-  );
+    const reqGeneration = publicWorkersGeneration;
+    const promise = (async () => {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
+      if (!db || !methods || typeof methods.getDocs !== "function" || typeof methods.collection !== "function") {
+        throw new Error("Firestore client or methods unavailable.");
+      }
+      if (typeof methods.query !== "function" || typeof methods.where !== "function") {
+        throw new Error("Query constraints unavailable.");
+      }
 
-  const snap = await methods.getDocs(q);
-  const workers = [];
-  snap.forEach((doc) => {
-    if (!doc || typeof doc.id !== "string" || !doc.id.trim()) return;
-    const data = typeof doc.data === "function" ? doc.data() : doc.data;
-    const sanitized = sanitizePublicWorkerRecord(doc.id, data);
-    if (sanitized) workers.push(sanitized);
-  });
+      const constraints = [
+        methods.where("isVerified", "==", true),
+        methods.where("status", "==", "active"),
+        methods.where("workerVerification.status", "==", "Verified")
+      ];
+      if (cleanDistrict) {
+        constraints.push(methods.where("district", "==", cleanDistrict));
+      }
+      if (strictServiceFilter && cleanService) {
+        constraints.push(methods.where("service", "==", cleanService));
+      }
+      if (cursor && typeof methods.startAfter === "function") {
+        constraints.push(methods.startAfter(cursor));
+      }
+      if (typeof methods.limit === "function") {
+        constraints.push(methods.limit(safePageSize + 1));
+      }
 
-  // Hydrate authoritative genuine ratings directly from published /reviews documents
-  // so cards/search always reflect real published customer reviews (never stale or default 5.0).
-  if (workers.length > 0) {
-    try {
-      const reviewsQuery = methods.query(
-        methods.collection(db, "reviews"),
-        methods.where("status", "==", "published")
-      );
-      const revSnap = await methods.getDocs(reviewsQuery);
-      const publishedReviews = [];
-      if (revSnap && typeof revSnap.forEach === "function") {
-        revSnap.forEach((d) => {
-          const rData = typeof d.data === "function" ? d.data() : d;
-          if (rData) publishedReviews.push({ id: d.id, ...rData });
+      const q = methods.query(methods.collection(db, "workers"), ...constraints);
+      const snap = await methods.getDocs(q);
+      const rawDocs = [];
+      snap.forEach((doc) => {
+        if (!doc || typeof doc.id !== "string" || !doc.id.trim()) return;
+        rawDocs.push(doc);
+      });
+
+      const hasMore = rawDocs.length > safePageSize;
+      const pageDocs = hasMore ? rawDocs.slice(0, safePageSize) : rawDocs;
+      const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] : null;
+      const workers = [];
+      for (const doc of pageDocs) {
+        const data = typeof doc.data === "function" ? doc.data() : doc.data;
+        const sanitized = sanitizePublicWorkerRecord(doc.id, data);
+        if (sanitized) workers.push(sanitized);
+      }
+
+      if (!cursor && reqGeneration === publicWorkersGeneration) {
+        publicWorkerPageCache.set(cacheKey, {
+          workers: clonePublicWorkers(workers),
+          hasMore,
+          nextCursor,
+          cachedAt: Date.now(),
+          generation: reqGeneration
         });
       }
-      const ratingsMap = aggregatePublishedReviewsByWorker(publishedReviews);
-      for (const w of workers) {
-        const agg = ratingsMap.get(String(w.id));
-        if (agg && (agg.verifiedWorkCount > 0 || agg.unverifiedCount > 0)) {
-          w.rating = agg.rating;
-          w.reviewCount = agg.reviewCount;
-          w.verifiedWorkCount = agg.verifiedWorkCount;
-          w.verifiedWorkAverage = agg.verifiedWorkAverage;
-          w.unverifiedCount = agg.unverifiedCount;
-          w.ratingDistribution = agg.distribution;
-        } else {
-          w.rating = null;
-          w.reviewCount = 0;
-          w.verifiedWorkCount = 0;
-          w.verifiedWorkAverage = null;
-          w.unverifiedCount = 0;
-          w.ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-        }
-      }
-    } catch (revErr) {
-      console.warn("[JKFixHub Discovery] Published reviews hydration notice:", revErr?.message || revErr);
-    }
-  }
+      return { workers, hasMore, nextCursor, pageSize: safePageSize };
+    })();
 
-  return workers;
+    if (!forceRefresh && !cursor) {
+      publicWorkerPageInFlight.set(cacheKey, { promise, generation: reqGeneration });
+    }
+    try {
+      const result = await promise;
+      return { ...result, workers: clonePublicWorkers(result.workers) };
+    } finally {
+      const entry = publicWorkerPageInFlight.get(cacheKey);
+      if (entry && entry.promise === promise) {
+        publicWorkerPageInFlight.delete(cacheKey);
+      }
+    }
+  } catch (err) {
+    console.warn("[JKFixHub Discovery] Paginated workers fetch notice:", err?.message || err);
+    if (throwOnError) throw err;
+    return { workers: [], hasMore: false, nextCursor: null, pageSize: safePageSize };
+  }
+}
+
+async function fetchPublicWorkersUncached({ district = "", service = "", pageSize = PUBLIC_WORKERS_MAX_PAGE_SIZE } = {}) {
+  const page = await fetchPublicWorkersPage({
+    district,
+    service,
+    strictServiceFilter: false,
+    pageSize: Math.min(PUBLIC_WORKERS_MAX_PAGE_SIZE, Number(pageSize) || PUBLIC_WORKERS_MAX_PAGE_SIZE),
+    cursor: null,
+    forceRefresh: true,
+    throwOnError: true
+  });
+  return page.workers;
 }
 
 /**
@@ -3275,44 +3486,142 @@ export async function getWorkerFirestoreRequests(workerUid) {
  * @param {string} customerUid - Authenticated customer's UID.
  * @returns {Promise<Array<object>>}
  */
-export async function getCustomerFirestoreRequests(customerUid) {
+/**
+ * Cursor-paginated customer requests loader (newest first, deterministic cursor).
+ * Ensures older requests never vanish behind a silent limit(50) cap.
+ */
+export async function getCustomerFirestoreRequestsPage(customerUid, { pageSize = 25, cursor = null } = {}) {
+  if (!customerUid || typeof customerUid !== "string") {
+    return { requests: [], hasMore: false, nextCursor: null, fromFirestore: false };
+  }
+  const safeSize = Math.max(1, Math.min(50, Number(pageSize) || 25));
+  const { db } = await initializeFirestoreClient();
+  const methods = await getFirestoreMethods();
+  if (!db || !methods || typeof methods.collection !== "function") {
+    return { requests: [], hasMore: false, nextCursor: null, fromFirestore: false };
+  }
+  const colRef = methods.collection(db, "requests");
+  const constraints = [methods.where("customerId", "==", customerUid)];
+  if (typeof methods.orderBy === "function") {
+    constraints.push(methods.orderBy("createdAt", "desc"));
+  }
+  if (cursor && typeof methods.startAfter === "function") {
+    constraints.push(methods.startAfter(cursor));
+  }
+  if (typeof methods.limit === "function") {
+    constraints.push(methods.limit(safeSize + 1));
+  }
+  const snapshot = await methods.getDocs(methods.query(colRef, ...constraints));
+  const rawDocs = [];
+  snapshot.forEach((doc) => { if (doc && doc.id) rawDocs.push(doc); });
+  const hasMore = rawDocs.length > safeSize;
+  const pageDocs = hasMore ? rawDocs.slice(0, safeSize) : rawDocs;
+  const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] : null;
+  const requests = pageDocs.map((doc) => {
+    const data = doc.data() || {};
+    return { id: doc.id, requestId: data.requestId || doc.id, ...data };
+  });
+  return { requests, hasMore, nextCursor, fromFirestore: true };
+}
+
+/**
+ * Admin cursor-paginated loader for requests, reports, reviews, workers, or customers
+ * so active jobs, open reports, and older records never disappear behind limit(100).
+ */
+export async function getAdminCollectionPage(collectionName, { pageSize = 50, cursor = null, orderByField = "createdAt" } = {}) {
+  const allowed = new Set(["requests", "reports", "reviews", "workers", "users"]);
+  if (!isSessionAuthorizedAdmin() || !allowed.has(collectionName)) {
+    return { items: [], hasMore: false, nextCursor: null };
+  }
+  const safeSize = Math.max(1, Math.min(100, Number(pageSize) || 50));
+  const { db } = await initializeFirestoreClient();
+  const methods = await getFirestoreMethods();
+  if (!db || !methods || typeof methods.collection !== "function") {
+    return { items: [], hasMore: false, nextCursor: null };
+  }
+  const colRef = methods.collection(db, collectionName);
+  const constraints = [];
+  if (orderByField && typeof methods.orderBy === "function") {
+    constraints.push(methods.orderBy(orderByField, "desc"));
+  }
+  if (cursor && typeof methods.startAfter === "function") {
+    constraints.push(methods.startAfter(cursor));
+  }
+  if (typeof methods.limit === "function") {
+    constraints.push(methods.limit(safeSize + 1));
+  }
+  const q = constraints.length && typeof methods.query === "function"
+    ? methods.query(colRef, ...constraints)
+    : colRef;
+  const snap = await methods.getDocs(q);
+  const rawDocs = [];
+  snap.forEach((d) => { if (d && d.id) rawDocs.push(d); });
+  const hasMore = rawDocs.length > safeSize;
+  const pageDocs = hasMore ? rawDocs.slice(0, safeSize) : rawDocs;
+  const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] : null;
+  const items = pageDocs.map((d) => ({ id: d.id, ...(typeof d.data === "function" ? d.data() : d.data) }));
+  return { items, hasMore, nextCursor };
+}
+
+export async function getCustomerFirestoreRequests(customerUid, { limitCount = REQUESTS_FETCH_LIMIT } = {}) {
   if (!customerUid || typeof customerUid !== "string") return [];
+  const safeLimit = Math.max(1, Math.min(100, Number(limitCount) || REQUESTS_FETCH_LIMIT));
+  const dedupKey = `${customerUid}:${safeLimit}`;
+  if (customerRequestsInFlight.has(dedupKey)) {
+    const shared = await customerRequestsInFlight.get(dedupKey);
+    return shared.map((r) => ({ ...r }));
+  }
 
-  try {
-    const { db } = await initializeFirestoreClient();
-    const methods = await getFirestoreMethods();
+  const fetchPromise = (async () => {
+    try {
+      const { db } = await initializeFirestoreClient();
+      const methods = await getFirestoreMethods();
 
-    if (!db || !methods || typeof methods.collection !== "function") return [];
+      if (!db || !methods || typeof methods.collection !== "function") return [];
 
-    const colRef = methods.collection(db, "requests");
-    const q = methods.query(
-      colRef,
-      methods.where("customerId", "==", customerUid)
-    );
+      const colRef = methods.collection(db, "requests");
+      const constraints = [methods.where("customerId", "==", customerUid)];
+      if (typeof methods.orderBy === "function" && typeof methods.limit === "function") {
+        constraints.push(methods.orderBy("createdAt", "desc"), methods.limit(safeLimit));
+      } else if (typeof methods.limit === "function") {
+        constraints.push(methods.limit(safeLimit));
+      }
+      const q = methods.query(colRef, ...constraints);
 
-    const snapshot = await methods.getDocs(q);
-    const requests = [];
+      const snapshot = await methods.getDocs(q);
+      const requests = [];
 
-    snapshot.forEach((doc) => {
-      const data = doc.data();
-      if (!data) return;
-      requests.push({
-        id: doc.id,
-        requestId: data.requestId || doc.id,
-        ...data
+      snapshot.forEach((doc) => {
+        const data = doc.data();
+        if (!data) return;
+        requests.push({
+          id: doc.id,
+          requestId: data.requestId || doc.id,
+          ...data
+        });
       });
-    });
 
-    requests.sort((a, b) => {
-      const timeA = parseAnyTimestampMs(a.createdAt);
-      const timeB = parseAnyTimestampMs(b.createdAt);
-      return timeB - timeA;
-    });
+      requests.sort((a, b) => {
+        const timeA = parseAnyTimestampMs(a.createdAt);
+        const timeB = parseAnyTimestampMs(b.createdAt);
+        return timeB - timeA;
+      });
 
-    return requests;
-  } catch (err) {
-    console.warn("[JKFixHub Customer] Requests fetch error:", err?.message || err);
-    return [];
+      return requests;
+    } catch (err) {
+      console.warn("[JKFixHub Customer] Requests fetch error:", err?.message || err);
+      return [];
+    }
+  })();
+
+  customerRequestsInFlight.set(dedupKey, fetchPromise);
+  try {
+    const res = await fetchPromise;
+    return res.map((r) => ({ ...r }));
+  } finally {
+    if (customerRequestsInFlight.get(dedupKey) === fetchPromise) {
+      customerRequestsInFlight.delete(dedupKey);
+    }
   }
 }
 
@@ -4838,22 +5147,32 @@ async function fetchWorkerReviewsUncached(targetId, { includeLegacyQuery = false
   };
 
   if (typeof methods.query === "function" && typeof methods.where === "function") {
-    const qPrimary = methods.query(
-      colRef,
+    const primaryConstraints = [
       methods.where("workerUid", "==", targetId),
       methods.where("status", "==", "published")
-    );
+    ];
+    if (typeof methods.orderBy === "function" && typeof methods.limit === "function") {
+      primaryConstraints.push(methods.orderBy("createdAt", "desc"), methods.limit(REVIEWS_MAX_PAGE_SIZE));
+    } else if (typeof methods.limit === "function") {
+      primaryConstraints.push(methods.limit(REVIEWS_MAX_PAGE_SIZE));
+    }
+    const qPrimary = methods.query(colRef, ...primaryConstraints);
     const primarySnap = await methods.getDocs(qPrimary);
     collectSnap(primarySnap);
 
     // Only run the legacy workerId query when targetId looks like a legacy ID or explicitly requested
     if (includeLegacyQuery === true || isLegacyWorkerIdentifier(targetId)) {
       try {
-        const qLegacy = methods.query(
-          colRef,
+        const legacyConstraints = [
           methods.where("workerId", "==", targetId),
           methods.where("status", "==", "published")
-        );
+        ];
+        if (typeof methods.orderBy === "function" && typeof methods.limit === "function") {
+          legacyConstraints.push(methods.orderBy("createdAt", "desc"), methods.limit(REVIEWS_MAX_PAGE_SIZE));
+        } else if (typeof methods.limit === "function") {
+          legacyConstraints.push(methods.limit(REVIEWS_MAX_PAGE_SIZE));
+        }
+        const qLegacy = methods.query(colRef, ...legacyConstraints);
         const legacySnap = await methods.getDocs(qLegacy);
         collectSnap(legacySnap);
       } catch {
@@ -4939,6 +5258,74 @@ export async function getWorkerFirestoreReviewsWithMeta(
     console.warn("[JKFixHub Review] Worker reviews fetch error:", err?.message || err);
     throw err;
   }
+}
+
+/**
+ * Paginated worker reviews loader (cursor-based, deterministic newest-first order).
+ * Returns { reviews, fromFirestore, hasMore, nextCursor, isPartialPage }.
+ * IMPORTANT: Callers MUST NOT treat a partial page (hasMore === true || Boolean(cursor))
+ * as a complete worker rating average — display authoritative pre-aggregated worker ratings!
+ */
+export async function getWorkerFirestoreReviewsPage(
+  workerId,
+  { pageSize = REVIEWS_DEFAULT_PAGE_SIZE, cursor = null, forceRefresh = false } = {}
+) {
+  if (!workerId) return { reviews: [], fromFirestore: false, hasMore: false, nextCursor: null, isPartialPage: false };
+  const targetId = String(workerId).trim();
+  if (!targetId) return { reviews: [], fromFirestore: false, hasMore: false, nextCursor: null, isPartialPage: false };
+  const safeSize = Math.max(1, Math.min(REVIEWS_MAX_PAGE_SIZE, Number(pageSize) || REVIEWS_DEFAULT_PAGE_SIZE));
+
+  const { db } = await initializeFirestoreClient();
+  const methods = await getFirestoreMethods();
+  if (!db || !methods || typeof methods.collection !== "function" || typeof methods.getDocs !== "function") {
+    return { reviews: [], fromFirestore: false, hasMore: false, nextCursor: null, isPartialPage: false };
+  }
+
+  const colRef = methods.collection(db, "reviews");
+  const constraints = [
+    methods.where("workerUid", "==", targetId),
+    methods.where("status", "==", "published")
+  ];
+  if (typeof methods.orderBy === "function") {
+    constraints.push(methods.orderBy("createdAt", "desc"));
+  }
+  if (cursor && typeof methods.startAfter === "function") {
+    constraints.push(methods.startAfter(cursor));
+  }
+  if (typeof methods.limit === "function") {
+    constraints.push(methods.limit(safeSize + 1));
+  }
+
+  const snap = await methods.getDocs(methods.query(colRef, ...constraints));
+  const rawDocs = [];
+  if (snap && typeof snap.forEach === "function") {
+    snap.forEach((d) => {
+      if (d && d.id) rawDocs.push(d);
+    });
+  }
+  const hasMore = rawDocs.length > safeSize;
+  const pageDocs = hasMore ? rawDocs.slice(0, safeSize) : rawDocs;
+  const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] : null;
+  const reviews = pageDocs.map((d) => {
+    const data = typeof d.data === "function" ? d.data() : d;
+    return { id: d.id, ...data };
+  }).filter((r) => r && r.status === "published");
+
+  if (!cursor && !hasMore && forceRefresh !== undefined) {
+    workerReviewsCache.set(targetId, {
+      reviews: reviews.map((r) => ({ ...r })),
+      fromFirestore: true,
+      cachedAt: Date.now()
+    });
+  }
+
+  return {
+    reviews,
+    fromFirestore: true,
+    hasMore,
+    nextCursor,
+    isPartialPage: Boolean(hasMore || cursor)
+  };
 }
 
 /**
@@ -5665,4 +6052,405 @@ export async function subscribeToFirestoreChatDoc(chatId, onUpdate, onError) {
   } catch (_) {
     return () => {};
   }
+}
+
+/**
+ * V36 — Creates a new immutable versioned estimate (/estimates/${requestId}-v${version}).
+ * Optionally supersedes an older UNACCEPTED "sent" estimate (never touches accepted quotes).
+ */
+export async function createFirestoreEstimate({
+  requestId, customerId, workerUid, version,
+  labourInr, partsInr, visitChargeInr, scope, validUntil,
+  disclaimer = "Estimate only — not a final bill. Final cost may change if scope changes. Pay worker directly (zero commission).",
+  supersedeEstimateId = null
+}) {
+  if (!requestId || !customerId || !workerUid || !Number.isInteger(Number(version))) {
+    return { success: false, estimate: null, error: "Invalid estimate parameters." };
+  }
+  const safeVer = Number(version);
+  const estimateId = `${String(requestId).trim()}-v${safeVer}`;
+  const labour = Number(labourInr);
+  const parts = Number(partsInr);
+  const visit = Number(visitChargeInr);
+  const totalInr = labour + parts + visit;
+  const nowIso = new Date().toISOString();
+
+  const payload = {
+    id: estimateId,
+    requestId: String(requestId).trim(),
+    version: safeVer,
+    customerId: String(customerId).trim(),
+    workerUid: String(workerUid).trim(),
+    labourInr: labour,
+    partsInr: parts,
+    visitChargeInr: visit,
+    totalInr,
+    scope: String(scope || "").trim(),
+    validUntil: null, // populated below as strict Firestore Timestamp
+    isEstimate: true,
+    disclaimer: String(disclaimer || "").slice(0, 200),
+    status: "sent",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    decidedAt: null,
+    decidedBy: null
+  };
+
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.setDoc !== "function") {
+      return { success: false, estimate: null, error: "Database unavailable." };
+    }
+    // Enforce strict Firestore Timestamp expiry (rules reject strings/past expiry!)
+    const validDate = validUntil instanceof Date
+      ? validUntil
+      : new Date(typeof validUntil === "string" || typeof validUntil === "number" ? validUntil : Date.now() + 48 * 3600000);
+    payload.validUntil = (methods.Timestamp && typeof methods.Timestamp.fromDate === "function")
+      ? methods.Timestamp.fromDate(validDate)
+      : validDate;
+
+    const headRef = methods.doc(db, "estimateHeads", payload.requestId);
+    const headPayload = {
+      requestId: payload.requestId,
+      workerUid: payload.workerUid,
+      customerId: payload.customerId,
+      currentVersion: safeVer,
+      activeEstimateId: estimateId,
+      updatedAt: nowIso
+    };
+
+    // Atomic batch: supersede prior unaccepted "sent" estimate + write new version + advance authoritative /estimateHeads/{requestId}
+    if (typeof methods.writeBatch === "function") {
+      const batch = methods.writeBatch(db);
+      if (supersedeEstimateId) {
+        batch.update(methods.doc(db, "estimates", String(supersedeEstimateId)), {
+          status: "superseded",
+          updatedAt: nowIso
+        });
+      }
+      batch.set(methods.doc(db, "estimates", estimateId), payload);
+      batch.set(headRef, headPayload);
+      await batch.commit();
+    } else {
+      if (supersedeEstimateId && typeof methods.updateDoc === "function") {
+        await methods.updateDoc(methods.doc(db, "estimates", String(supersedeEstimateId)), {
+          status: "superseded",
+          updatedAt: nowIso
+        });
+      }
+      await methods.setDoc(methods.doc(db, "estimates", estimateId), payload);
+      await methods.setDoc(headRef, headPayload);
+    }
+    return { success: true, estimate: { ...payload, validUntil: validDate.toISOString() }, error: null };
+  } catch (err) {
+    return { success: false, estimate: null, error: err?.message || "Failed to send estimate." };
+  }
+}
+
+/**
+ * V36 — Customer explicit decision ("accepted" or "declined") on a pending "sent" estimate.
+ * Accepted & declined versions become immutable in Firestore rules.
+ */
+export async function decideFirestoreEstimate({ estimateId, decision, actorUid }) {
+  if (!estimateId || !actorUid || !["accepted", "declined"].includes(decision)) {
+    return { success: false, error: "Invalid estimate decision." };
+  }
+  const nowIso = new Date().toISOString();
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.updateDoc !== "function") {
+      return { success: false, error: "Database unavailable." };
+    }
+    await methods.updateDoc(methods.doc(db, "estimates", String(estimateId)), {
+      status: decision,
+      decidedAt: nowIso,
+      decidedBy: String(actorUid),
+      updatedAt: nowIso
+    });
+    return { success: true, decidedAt: nowIso, error: null };
+  } catch (err) {
+    return { success: false, error: err?.code === "permission-denied" ? "This estimate can no longer be updated." : (err?.message || "Failed to save decision.") };
+  }
+}
+
+/**
+ * V36 — Loads bounded version history of estimates for a single request (newest first).
+ */
+export async function getFirestoreEstimatesForRequest(requestId, { limitCount = 20 } = {}) {
+  if (!requestId) return [];
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.collection !== "function") return [];
+    const colRef = methods.collection(db, "estimates");
+    const constraints = [methods.where("requestId", "==", String(requestId).trim())];
+    if (typeof methods.orderBy === "function" && typeof methods.limit === "function") {
+      constraints.push(methods.orderBy("version", "desc"), methods.limit(Math.min(50, limitCount)));
+    } else if (typeof methods.limit === "function") {
+      constraints.push(methods.limit(Math.min(50, limitCount)));
+    }
+    const snap = await methods.getDocs(methods.query(colRef, ...constraints));
+    const list = [];
+    snap.forEach((d) => {
+      const data = typeof d.data === "function" ? d.data() : d.data;
+      if (data) list.push({ id: d.id, ...data });
+    });
+    list.sort((a, b) => Number(b.version || 0) - Number(a.version || 0));
+    return list;
+  } catch (err) {
+    console.warn("[JKFixHub Estimates] Fetch notice:", err?.message || err);
+    return [];
+  }
+}
+
+/**
+ * V36 — Customer one-time confirmation of a worker-completed repair (separate from worker completion).
+ */
+export async function confirmCustomerRequestCompletion({ requestId, note = "" }) {
+  if (!requestId) return { success: false, error: "Request ID required." };
+  const nowIso = new Date().toISOString();
+  const cleanNote = String(note || "").trim().slice(0, 400);
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.updateDoc !== "function") {
+      return { success: false, error: "Database unavailable." };
+    }
+    const payload = {
+      customerConfirmedCompletion: true,
+      customerConfirmedAt: nowIso,
+      updatedAt: nowIso
+    };
+    if (cleanNote) payload.customerCompletionNote = cleanNote;
+    await methods.updateDoc(methods.doc(db, "requests", String(requestId).trim()), payload);
+    return { success: true, confirmedAt: nowIso, error: null };
+  } catch (err) {
+    return { success: false, error: err?.code === "permission-denied" ? "Only the customer can confirm a completed repair once." : (err?.message || "Failed to confirm completion.") };
+  }
+}
+
+/**
+ * V37 — Cursor-paginated worker requests loader so older jobs are never lost.
+ */
+export async function getWorkerFirestoreRequestsPage(workerUid, { pageSize = 25, cursor = null } = {}) {
+  if (!workerUid || typeof workerUid !== "string") return { requests: [], hasMore: false, nextCursor: null };
+  const safeSize = Math.max(1, Math.min(50, Number(pageSize) || 25));
+  const { db } = await initializeFirestoreClient();
+  const methods = await getFirestoreMethods();
+  if (!db || !methods || typeof methods.collection !== "function") return { requests: [], hasMore: false, nextCursor: null };
+  const colRef = methods.collection(db, "requests");
+  const constraints = [methods.where("workerUid", "==", workerUid)];
+  if (typeof methods.orderBy === "function") constraints.push(methods.orderBy("createdAt", "desc"));
+  if (cursor && typeof methods.startAfter === "function") constraints.push(methods.startAfter(cursor));
+  if (typeof methods.limit === "function") constraints.push(methods.limit(safeSize + 1));
+  const snap = await methods.getDocs(methods.query(colRef, ...constraints));
+  const rawDocs = [];
+  snap.forEach((d) => { if (d && d.id) rawDocs.push(d); });
+  const hasMore = rawDocs.length > safeSize;
+  const pageDocs = hasMore ? rawDocs.slice(0, safeSize) : rawDocs;
+  const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] : null;
+  const requests = pageDocs.map((d) => ({ id: d.id, requestId: d.data()?.requestId || d.id, ...(d.data() || {}) }));
+  return { requests, hasMore, nextCursor };
+}
+
+/**
+ * V37 — Updates worker's timed availability or approximate service coverage/radius
+ * (strictly public-safe allowlisted keys — never exact home address or GPS).
+ */
+export async function updateWorkerAvailabilityAndCoverage(workerUid, updates = {}) {
+  if (!workerUid) return { success: false, error: "Worker ID required." };
+  const allowed = {};
+  if (["Available", "Busy", "Offline", "Off-duty"].includes(updates.availability)) {
+    allowed.availability = updates.availability;
+  }
+  if (updates.availabilityUntil === null || typeof updates.availabilityUntil === "string") {
+    allowed.availabilityUntil = updates.availabilityUntil;
+  }
+  if (Array.isArray(updates.serviceAreas)) {
+    allowed.serviceAreas = updates.serviceAreas.map((s) => String(s || "").trim().slice(0, 40)).filter(Boolean).slice(0, 10);
+  }
+  if (updates.serviceRadiusKm === null || (Number.isInteger(Number(updates.serviceRadiusKm)) && Number(updates.serviceRadiusKm) >= 1 && Number(updates.serviceRadiusKm) <= 50)) {
+    allowed.serviceRadiusKm = updates.serviceRadiusKm === null ? null : Number(updates.serviceRadiusKm);
+  }
+  if (Object.keys(allowed).length === 0) return { success: false, error: "No valid fields to update." };
+  allowed.updatedAt = new Date().toISOString();
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.updateDoc !== "function") return { success: false, error: "Database unavailable." };
+    await methods.updateDoc(methods.doc(db, "workers", String(workerUid)), allowed);
+    invalidatePublicWorkersCache();
+    return { success: true, updates: allowed, error: null };
+  } catch (err) {
+    return { success: false, error: err?.message || "Could not update availability or service area." };
+  }
+}
+
+/**
+ * V38 — FixPassport Private Household History CRUD (strictly owner-scoped, bounded limit 50).
+ */
+export async function getUserFixPassports(ownerUid, { limitCount = 50 } = {}) {
+  if (!ownerUid || typeof ownerUid !== "string") return [];
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.collection !== "function") return [];
+    const colRef = methods.collection(db, "fixPassports");
+    const constraints = [methods.where("ownerUid", "==", ownerUid)];
+    if (typeof methods.orderBy === "function") constraints.push(methods.orderBy("updatedAt", "desc"));
+    if (typeof methods.limit === "function") constraints.push(methods.limit(Math.min(50, limitCount)));
+    const snap = await methods.getDocs(methods.query(colRef, ...constraints));
+    const list = [];
+    snap.forEach((d) => { if (d && d.id) list.push({ id: d.id, ...(d.data() || {}) }); });
+    return list;
+  } catch (err) {
+    console.warn("[JKFixHub FixPassport] Fetch notice:", err?.message || err);
+    return [];
+  }
+}
+
+export async function saveFixPassport(passport) {
+  if (!passport?.id || !passport?.ownerUid) return { success: false, error: "Invalid FixPassport." };
+  const nowIso = new Date().toISOString();
+  const payload = {
+    id: String(passport.id),
+    ownerUid: String(passport.ownerUid),
+    name: String(passport.name || "").trim().slice(0, 80),
+    applianceType: String(passport.applianceType || "").trim().slice(0, 60),
+    brand: passport.brand ? String(passport.brand).trim().slice(0, 60) : null,
+    model: passport.model ? String(passport.model).trim().slice(0, 60) : null,
+    manualEntries: Array.isArray(passport.manualEntries) ? passport.manualEntries.slice(0, 50) : [],
+    reminderDays: Number.isInteger(passport.reminderDays) ? passport.reminderDays : null,
+    createdAt: passport.createdAt || nowIso,
+    updatedAt: nowIso
+  };
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.setDoc !== "function") return { success: false, error: "Database unavailable." };
+    await methods.setDoc(methods.doc(db, "fixPassports", payload.id), payload);
+    return { success: true, passport: payload, error: null };
+  } catch (err) {
+    return { success: false, error: err?.message || "Could not save FixPassport." };
+  }
+}
+
+export async function linkCompletedJobToPassport({ passportId, ownerUid, request, acceptedEstimate = null }) {
+  if (!passportId || !ownerUid || !request?.id) return { success: false, error: "Invalid link parameters." };
+  const nowIso = new Date().toISOString();
+  const linkPayload = {
+    requestId: String(request.id),
+    passportId: String(passportId),
+    ownerUid: String(ownerUid),
+    service: String(request.service || "Service").slice(0, 60),
+    workerName: String(request.workerName || "Verified Technician").slice(0, 80),
+    summary: String(request.problemDescription || request.description || "Completed platform repair").slice(0, 300),
+    acceptedEstimateInr: acceptedEstimate && Number.isFinite(Number(acceptedEstimate.totalInr)) ? Number(acceptedEstimate.totalInr) : null,
+    customerConfirmed: request.customerConfirmedCompletion === true,
+    linkedAt: nowIso
+  };
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.setDoc !== "function") return { success: false, error: "Database unavailable." };
+    await methods.setDoc(methods.doc(db, "fixPassports", String(passportId), "links", String(request.id)), linkPayload);
+    return { success: true, link: linkPayload, error: null };
+  } catch (err) {
+    return { success: false, error: err?.message || "Could not link completed job." };
+  }
+}
+
+export async function getPassportLinks(passportId) {
+  if (!passportId) return [];
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.collection !== "function") return [];
+    const snap = await methods.getDocs(methods.collection(db, "fixPassports", String(passportId), "links"));
+    const out = [];
+    snap.forEach((d) => { if (d && d.id) out.push({ id: d.id, ...(d.data() || {}) }); });
+    return out;
+  } catch (_) { return []; }
+}
+
+export async function setFixPassportShare({ requestId, ownerUid, workerUid, passport, selectedEntries = [], revoked = false }) {
+  if (!requestId || !ownerUid || !workerUid || !passport?.id) return { success: false, error: "Invalid share parameters." };
+  const nowIso = new Date().toISOString();
+  const sharePayload = {
+    id: String(requestId),
+    requestId: String(requestId),
+    ownerUid: String(ownerUid),
+    workerUid: String(workerUid),
+    passportId: String(passport.id),
+    applianceType: String(passport.applianceType || "").slice(0, 60),
+    brand: passport.brand ? String(passport.brand).slice(0, 60) : null,
+    model: passport.model ? String(passport.model).slice(0, 60) : null,
+    selectedEntries: (Array.isArray(selectedEntries) ? selectedEntries : []).slice(0, 20),
+    revoked: Boolean(revoked),
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.setDoc !== "function") return { success: false, error: "Database unavailable." };
+    await methods.setDoc(methods.doc(db, "fixPassportShares", String(requestId)), sharePayload);
+    return { success: true, share: sharePayload, error: null };
+  } catch (err) {
+    return { success: false, error: err?.message || "Could not update share record." };
+  }
+}
+
+export async function revokeFixPassportShare(requestId) {
+  if (!requestId) return { success: false, error: "Request ID required." };
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.deleteDoc !== "function") return { success: false, error: "Database unavailable." };
+    await methods.deleteDoc(methods.doc(db, "fixPassportShares", String(requestId)));
+    return { success: true, error: null };
+  } catch (err) {
+    return { success: false, error: err?.message || "Could not revoke share." };
+  }
+}
+
+export async function deleteFixPassport(passportId) {
+  if (!passportId) return { success: false, error: "Passport ID required." };
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (!db || !methods || typeof methods.deleteDoc !== "function") return { success: false, error: "Database unavailable." };
+    const links = await getPassportLinks(passportId);
+    for (const lk of links) {
+      try { await methods.deleteDoc(methods.doc(db, "fixPassports", String(passportId), "links", String(lk.id))); } catch (_) {}
+    }
+    await methods.deleteDoc(methods.doc(db, "fixPassports", String(passportId)));
+    return { success: true, error: null };
+  } catch (err) {
+    return { success: false, error: err?.message || "Could not delete FixPassport." };
+  }
+}
+
+export async function deleteAllUserFixPassports(ownerUid) {
+  const list = await getUserFixPassports(ownerUid);
+  let deleted = 0;
+  for (const p of list) {
+    const res = await deleteFixPassport(p.id);
+    if (res.success) deleted++;
+  }
+  try {
+    const { db } = await initializeFirestoreClient();
+    const methods = await getFirestoreMethods();
+    if (db && methods && typeof methods.query === "function" && typeof methods.where === "function") {
+      const shSnap = await methods.getDocs(methods.query(methods.collection(db, "fixPassportShares"), methods.where("ownerUid", "==", ownerUid)));
+      const docs = [];
+      shSnap.forEach((d) => docs.push(d.id));
+      for (const id of docs) {
+        try { await methods.deleteDoc(methods.doc(db, "fixPassportShares", id)); } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  return { deleted };
 }

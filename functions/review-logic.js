@@ -17,6 +17,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { assertAuthenticated } = require("./auth-helpers");
 const { validateRequestId, fetchAuthoritativeRequest } = require("./request-lifecycle");
 const { recordAuditEvent, recordSecurityEvent } = require("./audit-logger");
+const { assertPublicWorkerWriteAllowed } = require("./worker-privacy");
 
 const SCRIPT_INJECTION_PATTERN = /<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi;
 const HTML_TAG_PATTERN = /<\/?[a-z][\s\S]*>/gi;
@@ -215,7 +216,7 @@ async function recalculateAndPersistWorkerRating(db, workerUid) {
     const workerRef = db.collection("workers").doc(targetId);
     const workerSnap = await workerRef.get();
     if (workerSnap && workerSnap.exists) {
-      await workerRef.update({
+      const ratingUpdate = {
         rating: summary.rating,
         reviewCount: summary.reviewCount,
         verifiedWorkCount: summary.verifiedWorkCount,
@@ -223,7 +224,9 @@ async function recalculateAndPersistWorkerRating(db, workerUid) {
         unverifiedCount: summary.unverifiedCount,
         ratingDistribution: summary.distribution,
         ratingUpdatedAt: FieldValue.serverTimestamp()
-      });
+      };
+      assertPublicWorkerWriteAllowed(ratingUpdate);
+      await workerRef.update(ratingUpdate);
     }
   } catch {
     // Worker doc may not exist in minimal unit-test mocks; calculation still returned

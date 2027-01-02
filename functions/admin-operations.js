@@ -14,6 +14,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { assertActiveAdmin } = require("./auth-helpers");
 const { recordAuditEvent, recordSecurityEvent } = require("./audit-logger");
 const { recalculateAndPersistWorkerRating } = require("./review-logic");
+const { assertPublicWorkerWriteAllowed, toMinimalPublicWorkerVerification } = require("./worker-privacy");
 
 const ALLOWED_WORKER_STATUSES = Object.freeze(["active", "suspended", "pending", "rejected"]);
 const ALLOWED_CUSTOMER_STATUSES = Object.freeze(["active", "suspended"]);
@@ -112,8 +113,7 @@ async function adminUpdateWorkerStatus(db, request) {
   validateEntityId(workerId, "worker");
 
   const updates = {
-    updatedAt: FieldValue.serverTimestamp(),
-    lastModeratedBy: adminRecord.uid
+    updatedAt: FieldValue.serverTimestamp()
   };
 
   if (status !== undefined) {
@@ -136,10 +136,7 @@ async function adminUpdateWorkerStatus(db, request) {
     updates.isVerified = isVerified;
   }
 
-  const note = String(adminNotes || reason || "").trim().slice(0, 500);
-  if (note) {
-    updates.adminNotes = note;
-  }
+  const nextAdminNote = String(adminNotes || reason || "").trim().slice(0, 500);
 
   if (updates.status === undefined && updates.isVerified === undefined) {
     throw new HttpsError(
@@ -157,7 +154,13 @@ async function adminUpdateWorkerStatus(db, request) {
   const prevData = snap.data() || {};
   const previousStatus = prevData.status || "pending";
   const previousVerified = Boolean(prevData.isVerified);
-  const prevWv = prevData.workerVerification || {};
+  const privateRef = db.collection("adminWorkerPrivate").doc(String(workerId));
+  let prevPrivate = {};
+  try {
+    const pSnap = await privateRef.get();
+    if (pSnap && pSnap.exists) prevPrivate = pSnap.data() || {};
+  } catch (_) {}
+  const prevWv = prevPrivate.workerVerification || prevData.workerVerification || {};
   const prevVerStatus = typeof prevWv.status === "string"
     ? prevWv.status
     : (previousVerified ? "Verified" : (previousStatus === "rejected" ? "Rejected" : "Pending"));
@@ -170,11 +173,12 @@ async function adminUpdateWorkerStatus(db, request) {
   // Idempotency guard: if worker is already in exact requested status & verification state, skip redundant write/log
   const statusSame = updates.status === undefined || updates.status === previousStatus;
   const verifiedSame = updates.isVerified === undefined || updates.isVerified === previousVerified;
-  if (statusSame && verifiedSame && !note) {
+  if (statusSame && verifiedSame && !nextAdminNote) {
     return { success: true, workerId, alreadyInState: true, updates: {} };
   }
 
   const nowIso = new Date().toISOString();
+  let fullInternalWv = null;
   if (updates.isVerified !== undefined) {
     const nextVerStatus = updates.isVerified
       ? "Verified"
@@ -184,13 +188,14 @@ async function adminUpdateWorkerStatus(db, request) {
           ? "Revoked"
           : "Pending";
     const prevHistory = Array.isArray(prevWv.history) ? prevWv.history : [];
-    updates.workerVerification = {
+    const verifiedAt = updates.isVerified ? (prevWv.verifiedAt || nowIso) : null;
+    fullInternalWv = {
       status: nextVerStatus,
-      verifiedAt: updates.isVerified ? (prevWv.verifiedAt || nowIso) : null,
+      verifiedAt,
       verifiedBy: updates.isVerified ? (prevWv.verifiedBy || adminRecord.uid) : (prevWv.verifiedBy || null),
       updatedAt: nowIso,
       updatedBy: adminRecord.uid,
-      internalNote: note || prevWv.internalNote || "",
+      internalNote: nextAdminNote || prevWv.internalNote || "",
       history: [
         ...prevHistory,
         {
@@ -198,13 +203,43 @@ async function adminUpdateWorkerStatus(db, request) {
           newStatus: nextVerStatus,
           actionBy: adminRecord.uid,
           actionAt: nowIso,
-          ...(note ? { note } : {})
+          ...(nextAdminNote ? { note: nextAdminNote } : {})
         }
       ]
     };
+    // Public /workers/{workerId} stores ONLY minimal verification status + verifiedAt
+    updates.workerVerification = toMinimalPublicWorkerVerification({
+      status: nextVerStatus,
+      verifiedAt
+    });
   }
 
+  assertPublicWorkerWriteAllowed(updates);
   await workerRef.update(updates);
+
+  // Store private moderation metadata, notes & full verification history in /adminWorkerPrivate/{workerId}
+  const privateUpdate = {
+    workerId: String(workerId),
+    lastModeratedBy: adminRecord.uid,
+    updatedAt: nowIso
+  };
+  if (nextAdminNote) privateUpdate.adminNotes = nextAdminNote;
+  if (fullInternalWv) privateUpdate.workerVerification = fullInternalWv;
+  await privateRef.set(privateUpdate, { merge: true });
+
+  // Sync worker-visible suspension reason to private /users/{workerId} ONLY (never internal adminNotes!)
+  if (updates.status === "suspended" || updates.status === "active") {
+    const userReason = updates.status === "suspended" && typeof reason === "string"
+      ? reason.trim().slice(0, 400)
+      : "";
+    try {
+      await db.collection("users").doc(String(workerId)).set({
+        status: updates.status,
+        suspensionReason: userReason || null,
+        updatedAt: nowIso
+      }, { merge: true });
+    } catch (_) {}
+  }
 
   // Strictly synchronize public non-PII /verifiedBadges/{workerId}
   if (updates.isVerified !== undefined) {
@@ -246,7 +281,7 @@ async function adminUpdateWorkerStatus(db, request) {
       previousVerified,
       newStatus: updates.status ?? previousStatus,
       newVerified: updates.isVerified ?? previousVerified,
-      ...(note ? { reason: note } : {})
+      ...(nextAdminNote ? { reason: nextAdminNote } : {})
     }
   });
 
@@ -1020,7 +1055,13 @@ async function adminUpdateWorkerVerification(db, request) {
   }
 
   const prev = snap.data() || {};
-  const prevWv = prev.workerVerification || {};
+  const privateRef = db.collection("adminWorkerPrivate").doc(String(workerId));
+  let prevPrivate = {};
+  try {
+    const pSnap = await privateRef.get();
+    if (pSnap && pSnap.exists) prevPrivate = pSnap.data() || {};
+  } catch (_) {}
+  const prevWv = prevPrivate.workerVerification || prev.workerVerification || {};
   const previousStatus = ALLOWED_VERIFICATION_STATUSES.includes(prevWv.status)
     ? prevWv.status
     : (prev.isVerified === true ? "Verified" : "Not Verified");
@@ -1038,9 +1079,10 @@ async function adminUpdateWorkerVerification(db, request) {
   ];
 
   const isNowVerified = status === "Verified";
+  const verifiedAt = isNowVerified ? nowIso : null;
   const nextWv = {
     status,
-    verifiedAt: isNowVerified ? nowIso : null,
+    verifiedAt,
     verifiedBy: isNowVerified ? adminRecord.uid : (prevWv.verifiedBy || null),
     updatedAt: nowIso,
     updatedBy: adminRecord.uid,
@@ -1048,13 +1090,27 @@ async function adminUpdateWorkerVerification(db, request) {
     history: nextHistory
   };
 
-  await workerRef.update({
+  // Public /workers/{workerId} stores ONLY minimal verification status + verifiedAt
+  const publicWorkerUpdate = {
     isVerified: isNowVerified,
     ...(isNowVerified && prev.status === "pending" ? { status: "active" } : {}),
+    workerVerification: toMinimalPublicWorkerVerification({
+      status,
+      verifiedAt
+    }),
+    updatedAt: FieldValue.serverTimestamp()
+  };
+  assertPublicWorkerWriteAllowed(publicWorkerUpdate);
+  await workerRef.update(publicWorkerUpdate);
+
+  // Full verification history, internalNote & moderator UIDs stored in admin-only collection
+  await privateRef.set({
+    workerId: String(workerId),
+    lastModeratedBy: adminRecord.uid,
+    ...(cleanNote ? { adminNotes: cleanNote } : {}),
     workerVerification: nextWv,
-    updatedAt: FieldValue.serverTimestamp(),
-    lastModeratedBy: adminRecord.uid
-  });
+    updatedAt: nowIso
+  }, { merge: true });
 
   const badgeRef = db.collection("verifiedBadges").doc(String(workerId));
   if (isNowVerified) {
@@ -1143,6 +1199,7 @@ async function adminBackfillVerifiedWorkerBadges(db, request) {
     alreadySynced: 0,
     badgesToCreate: [],
     workerMetaToBackfill: [],
+    manualReviewRequired: [],
     staleBadgesToDelete: [],
     staleFlagsToRepair: []
   };
@@ -1160,11 +1217,13 @@ async function adminBackfillVerifiedWorkerBadges(db, request) {
     const hasExplicitWv = Boolean(wv && typeof wv === "object" && typeof wv.status === "string" && wv.status.trim());
     const explicitWvStatus = hasExplicitWv ? wv.status.trim() : null;
     const isDeletedOrRejected = data.status === "deleted" || data.status === "rejected";
+    // NEVER auto-verify legacy docs missing explicit workerVerification.status == "Verified"
     const isEffectivelyVerified =
       !isDeletedOrRejected &&
       data.status === "active" &&
       data.isVerified === true &&
-      (!hasExplicitWv || explicitWvStatus === "Verified");
+      hasExplicitWv &&
+      explicitWvStatus === "Verified";
 
     const badgeDoc = existingBadges.get(uid);
     const hasValidWorkerBadge = Boolean(
@@ -1191,35 +1250,12 @@ async function adminBackfillVerifiedWorkerBadges(db, request) {
           });
         }
       }
-      if (!hasExplicitWv) {
-        summary.workerMetaToBackfill.push(uid);
-        mutated = true;
-        if (!dryRun) {
-          await w.ref.update({
-            workerVerification: {
-              status: "Verified",
-              verifiedAt: data.updatedAt || data.createdAt || nowIso,
-              verifiedBy: data.lastModeratedBy || adminRecord.uid,
-              updatedAt: nowIso,
-              updatedBy: adminRecord.uid,
-              internalNote: typeof data.adminNotes === "string" ? data.adminNotes : "",
-              history: [
-                {
-                  previousStatus: "Verified",
-                  newStatus: "Verified",
-                  actionBy: adminRecord.uid,
-                  actionAt: nowIso,
-                  note: "Idempotent verification metadata backfill"
-                }
-              ]
-            },
-            updatedAt: nowIso
-          });
-        }
-      }
       if (!mutated) {
         summary.alreadySynced++;
       }
+    } else if (!isDeletedOrRejected && data.status === "active" && data.isVerified === true && !hasExplicitWv) {
+      // Legacy doc with isVerified:true but no trusted workerVerification -> NEVER auto-verify!
+      summary.manualReviewRequired.push(uid);
     } else {
       let mutated = false;
       // Repair stale isVerified: true if explicit workerVerification is Revoked/Rejected/Pending/Not Verified
@@ -1227,11 +1263,17 @@ async function adminBackfillVerifiedWorkerBadges(db, request) {
         summary.staleFlagsToRepair.push(uid);
         mutated = true;
         if (!dryRun) {
-          await w.ref.update({
+          const repairPayload = {
             isVerified: false,
-            updatedAt: nowIso,
-            lastModeratedBy: adminRecord.uid
-          });
+            updatedAt: nowIso
+          };
+          assertPublicWorkerWriteAllowed(repairPayload);
+          await w.ref.update(repairPayload);
+          await db.collection("adminWorkerPrivate").doc(uid).set({
+            workerId: uid,
+            lastModeratedBy: adminRecord.uid,
+            updatedAt: nowIso
+          }, { merge: true });
         }
       }
       // Remove any orphaned /verifiedBadges/{uid} for unverified/revoked/deleted workers

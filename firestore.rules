@@ -186,6 +186,27 @@ service cloud.firestore {
         ]);
     }
 
+    // V36 Customer Confirmation of Completed Repair (separate from worker completion):
+    // Owning customer may confirm a worker-completed job ONCE without altering core fields or status.
+    function isValidCustomerCompletionConfirmation() {
+      return isAuthenticated() &&
+        resource.data.customerId == request.auth.uid &&
+        resource.data.status == "Completed" &&
+        resource.data.get('customerConfirmedCompletion', false) != true &&
+        request.resource.data.status == "Completed" &&
+        request.resource.data.customerConfirmedCompletion == true &&
+        requestCoreFieldsUnchanged() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'customerConfirmedCompletion', 'customerConfirmedAt', 'customerCompletionNote', 'updatedAt'
+        ]) &&
+        (!('customerCompletionNote' in request.resource.data) ||
+          (request.resource.data.customerCompletionNote is string &&
+           request.resource.data.customerCompletionNote.size() <= 400)) &&
+        (!('customerConfirmedAt' in request.resource.data) ||
+          request.resource.data.customerConfirmedAt is string ||
+          request.resource.data.customerConfirmedAt is timestamp);
+    }
+
     // Worker Request Lifecycle:
     // Assigned worker can transition:
     // - Pending -> Accepted
@@ -417,11 +438,17 @@ service cloud.firestore {
         request.resource.data.targetId.size() > 0 &&
         request.resource.data.targetId.size() <= 128 &&
         request.resource.data.targetId != request.auth.uid &&
-        request.resource.data.reason is string &&
+        request.resource.data.reason in [
+          'spam', 'harassment', 'scam', 'inappropriate', 'fake', 'abusive', 'other',
+          'estimate_dispute', 'no_show', 'quality_issue', 'conduct'
+        ] &&
         request.resource.data.description is string &&
+        request.resource.data.description.size() >= 10 &&
+        request.resource.data.description.size() <= 2000 &&
         request.resource.data.status == "open" &&
         (!('resolvedAt' in request.resource.data) || request.resource.data.resolvedAt == null) &&
-        (!('resolvedBy' in request.resource.data) || request.resource.data.resolvedBy == null);
+        (!('resolvedBy' in request.resource.data) || request.resource.data.resolvedBy == null) &&
+        (!('caseHistory' in request.resource.data));
     }
 
     // ------------------------------------------------------------------------
@@ -513,17 +540,90 @@ service cloud.firestore {
         );
     }
 
+    function isValidPublicWorkerVerification(data) {
+      return !('workerVerification' in data) ||
+        (
+          data.workerVerification is map &&
+          data.workerVerification.keys().hasOnly(['status', 'verifiedAt']) &&
+          data.workerVerification.status in ['Not Verified', 'Pending', 'Verified', 'Rejected', 'Revoked'] &&
+          (
+            !('verifiedAt' in data.workerVerification) ||
+            data.workerVerification.verifiedAt == null ||
+            data.workerVerification.verifiedAt is string ||
+            data.workerVerification.verifiedAt is timestamp
+          )
+        );
+    }
+
+    function isValidRatingDistribution(data) {
+      return !('ratingDistribution' in data) ||
+        (
+          data.ratingDistribution is map &&
+          data.ratingDistribution.keys().hasOnly(['1', '2', '3', '4', '5']) &&
+          (!('1' in data.ratingDistribution) || (data.ratingDistribution['1'] is int && data.ratingDistribution['1'] >= 0)) &&
+          (!('2' in data.ratingDistribution) || (data.ratingDistribution['2'] is int && data.ratingDistribution['2'] >= 0)) &&
+          (!('3' in data.ratingDistribution) || (data.ratingDistribution['3'] is int && data.ratingDistribution['3'] >= 0)) &&
+          (!('4' in data.ratingDistribution) || (data.ratingDistribution['4'] is int && data.ratingDistribution['4'] >= 0)) &&
+          (!('5' in data.ratingDistribution) || (data.ratingDistribution['5'] is int && data.ratingDistribution['5'] >= 0))
+        );
+    }
+
+    function isValidPublicWorkerSchema(data) {
+      return data.keys().hasOnly([
+        'id', 'uid', 'name', 'initials', 'service', 'services',
+        'district', 'serviceAreas', 'serviceRadiusKm',
+        'experience', 'availability', 'availabilityUntil',
+        'startingRateType', 'startingRateAmount', 'about',
+        'rating', 'reviewCount', 'verifiedWorkCount',
+        'verifiedWorkAverage', 'unverifiedCount',
+        'ratingDistribution', 'ratingUpdatedAt',
+        'isVerified', 'status', 'workerVerification',
+        'createdAt', 'updatedAt', 'deletedAt'
+      ]) &&
+      (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
+      (!('uid' in data) || (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
+      (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 120)) &&
+      (!('initials' in data) || (data.initials is string && data.initials.size() <= 8)) &&
+      (!('service' in data) || (data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 80)) &&
+      (!('services' in data) || (data.services is string && data.services.size() <= 400) || (data.services is list && data.services.size() <= 12)) &&
+      (!('district' in data) || (data.district is string && data.district.size() >= 1 && data.district.size() <= 80)) &&
+      (!('serviceAreas' in data) || (data.serviceAreas is list && data.serviceAreas.size() <= 10)) &&
+      (!('serviceRadiusKm' in data) || data.serviceRadiusKm == null || (data.serviceRadiusKm is int && data.serviceRadiusKm >= 1 && data.serviceRadiusKm <= 50)) &&
+      (!('experience' in data) || (data.experience is string && data.experience.size() <= 40)) &&
+      (!('availability' in data) || data.availability in ['Available', 'Busy', 'Offline', 'Off-duty']) &&
+      (!('availabilityUntil' in data) || data.availabilityUntil == null || (data.availabilityUntil is string && data.availabilityUntil.size() <= 64) || data.availabilityUntil is timestamp) &&
+      (!('about' in data) || (data.about is string && data.about.size() <= 1200)) &&
+      isValidWorkerStartingRate(data) &&
+      (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 5)) &&
+      (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0)) &&
+      (!('verifiedWorkCount' in data) || (data.verifiedWorkCount is int && data.verifiedWorkCount >= 0)) &&
+      (!('verifiedWorkAverage' in data) || data.verifiedWorkAverage == null || (data.verifiedWorkAverage is number && data.verifiedWorkAverage >= 1 && data.verifiedWorkAverage <= 5)) &&
+      (!('unverifiedCount' in data) || (data.unverifiedCount is int && data.unverifiedCount >= 0)) &&
+      isValidRatingDistribution(data) &&
+      (!('isVerified' in data) || data.isVerified is bool) &&
+      (!('status' in data) || data.status in ['pending', 'active', 'suspended', 'rejected', 'deleted']) &&
+      isValidPublicWorkerVerification(data);
+    }
+
     match /workers/{workerId} {
-      // Strictly identical verified-active boundary for BOTH GET and LIST:
-      // Legacy docs lacking workerVerification.status == "Verified" are excluded
-      // until verified via trusted admin evidence.
-      allow read: if (
+      // GET enforces full strict public schema allowlist (fail-closed on unmigrated legacy docs!).
+      // LIST enforces the exact filterable verified-active boundary matching fetchPublicWorkersUncached()
+      // so production Firestore's static query analyzer accepts the query cleanly.
+      allow get: if (
+                     resource.data.isVerified == true &&
+                     resource.data.status == "active" &&
+                     ('workerVerification' in resource.data) &&
+                     resource.data.workerVerification.status == "Verified" &&
+                     isValidPublicWorkerSchema(resource.data)
+                   ) ||
+                   (isAuthenticated() && request.auth.uid == workerId) ||
+                   isAdmin();
+      allow list: if (
                      resource.data.isVerified == true &&
                      resource.data.status == "active" &&
                      ('workerVerification' in resource.data) &&
                      resource.data.workerVerification.status == "Verified"
                    ) ||
-                   (isAuthenticated() && request.auth.uid == workerId) ||
                    isAdmin();
       allow create: if (
         isAuthenticated() &&
@@ -532,36 +632,49 @@ service cloud.firestore {
         isDistrictEnabled(request.resource.data.get('district', '')) &&
         isServiceEnabled(request.resource.data.get('service', '')) &&
         !isAccountDeletionInProgress(workerId) &&
-        !('email' in request.resource.data) &&
-        !('phone' in request.resource.data) &&
-        !('workerVerification' in request.resource.data) &&
-        !('membership' in request.resource.data) &&
-        !('promotionalPlacement' in request.resource.data) &&
-        isValidWorkerStartingRate(request.resource.data) &&
+        request.resource.data.keys().hasOnly([
+          'id', 'uid', 'name', 'initials', 'service', 'services',
+          'district', 'experience', 'availability',
+          'startingRateType', 'startingRateAmount', 'about',
+          'rating', 'reviewCount', 'isVerified', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.uid == workerId &&
+        (!('id' in request.resource.data) || request.resource.data.id == workerId) &&
+        isValidPublicWorkerSchema(request.resource.data) &&
         request.resource.data.isVerified == false &&
         request.resource.data.status == "pending" &&
         (!('rating' in request.resource.data) || request.resource.data.rating == null) &&
         (!('reviewCount' in request.resource.data) || request.resource.data.reviewCount == 0)
-      ) || isAdmin();
+      ) || (
+        isAdmin() &&
+        isValidPublicWorkerSchema(request.resource.data)
+      );
       allow update: if (
         isEmailVerified() &&
         request.auth.uid == workerId &&
         !isAccountDeletionInProgress(workerId) &&
-        !('email' in request.resource.data) &&
-        !('phone' in request.resource.data) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'workerVerification', 'membership', 'promotionalPlacement', 'lastModeratedBy'
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'initials', 'service', 'services', 'district',
+          'serviceAreas', 'serviceRadiusKm',
+          'experience', 'availability', 'availabilityUntil', 'startingRateType',
+          'startingRateAmount', 'about', 'updatedAt'
         ]) &&
-        isValidWorkerStartingRate(request.resource.data) &&
+        isValidPublicWorkerSchema(request.resource.data) &&
+        request.resource.data.get('uid', workerId) == resource.data.get('uid', workerId) &&
+        request.resource.data.get('id', workerId) == resource.data.get('id', workerId) &&
+        request.resource.data.isVerified == resource.data.isVerified &&
+        request.resource.data.status == resource.data.status &&
         (request.resource.data.get('district', '') == resource.data.get('district', '') ||
           isDistrictEnabled(request.resource.data.get('district', ''))) &&
         (request.resource.data.get('service', '') == resource.data.get('service', '') ||
-          isServiceEnabled(request.resource.data.get('service', ''))) &&
-        request.resource.data.isVerified == resource.data.isVerified &&
-        request.resource.data.status == resource.data.status &&
-        resource.data.get('rating', null) == request.resource.data.get('rating', null) &&
-        resource.data.get('reviewCount', 0) == request.resource.data.get('reviewCount', 0)
-      ) || isAdmin();
+          isServiceEnabled(request.resource.data.get('service', '')))
+      ) || (
+        isAdmin() &&
+        isValidPublicWorkerSchema(request.resource.data) &&
+        request.resource.data.get('uid', workerId) == resource.data.get('uid', workerId) &&
+        request.resource.data.get('id', workerId) == resource.data.get('id', workerId)
+      );
       allow delete: if isAdmin();
     }
 
@@ -576,27 +689,87 @@ service cloud.firestore {
     // - Core request fields are immutable upon update.
     // - Admin has inspection, moderation, and cleanup privileges.
     // ------------------------------------------------------------------------
+    // Service match helper (regex-injection free: exact match on primary service,
+    // list membership on services[], or exact match on string services).
+    function workerMatchesRequestService(workerData, reqService) {
+      return reqService is string &&
+        reqService.size() >= 1 &&
+        reqService.size() <= 80 &&
+        (
+          ('service' in workerData && workerData['service'] is string && workerData['service'].lower() == reqService.lower()) ||
+          ('services' in workerData && workerData.services is list && reqService in workerData.services) ||
+          ('services' in workerData && workerData.services is string && workerData.services.lower() == reqService.lower())
+        );
+    }
+
+    function isValidRequestCreation(requestId) {
+      let data = request.resource.data;
+      let workerUid = data.get('workerUid', '');
+      let userRef = /databases/$(database)/documents/users/$(request.auth.uid);
+      let workerRef = /databases/$(database)/documents/workers/$(workerUid);
+      return isEmailVerified() &&
+        requestId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        data.keys().hasOnly([
+          'id', 'requestId', 'customerId', 'customerName',
+          'workerUid', 'workerId', 'workerName',
+          'service', 'district', 'problemDescription', 'description',
+          'customerLocation', 'location', 'preferredTime',
+          'status', 'createdAt', 'submittedAt', 'updatedAt',
+          'customerSharedPhone', 'workerContactShared'
+        ]) &&
+        data.customerId == request.auth.uid &&
+        data.workerUid is string &&
+        data.workerUid.size() >= 1 &&
+        data.workerUid.size() <= 128 &&
+        data.workerUid != request.auth.uid &&
+        data.id is string && data.id == requestId &&
+        data.requestId is string && data.requestId == requestId &&
+        data.workerId is string && data.workerId == data.workerUid &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 120 &&
+        data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 80 &&
+        data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+        data.problemDescription is string && data.problemDescription.size() >= 1 && data.problemDescription.size() <= 2000 &&
+        (!('description' in data) || (data.description is string && data.description.size() >= 1 && data.description.size() <= 2000)) &&
+        (!('customerLocation' in data) || (data.customerLocation is string && data.customerLocation.size() <= 300)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 300)) &&
+        (!('preferredTime' in data) || (data.preferredTime is string && data.preferredTime.size() >= 1 && data.preferredTime.size() <= 80)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
+        (!('submittedAt' in data) || (data.submittedAt is string && data.submittedAt.size() >= 1 && data.submittedAt.size() <= 64) || data.submittedAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) || data.updatedAt is timestamp) &&
+        data.status == "Pending" &&
+        (!('customerSharedPhone' in data) || data.customerSharedPhone == null ||
+          (data.customerSharedPhone is string && data.customerSharedPhone.matches('^\\+91[6-9][0-9]{9}$'))) &&
+        data.get('workerContactShared', false) == false &&
+        !('workerSharedPhone' in data) &&
+        exists(userRef) &&
+        get(userRef).data.get('role', '') == "customer" &&
+        get(userRef).data.get('status', 'active') == "active" &&
+        !isAccountDeletionInProgress(request.auth.uid) &&
+        exists(workerRef) &&
+        get(workerRef).data.get('status', '') == "active" &&
+        get(workerRef).data.get('isVerified', false) == true &&
+        ('workerVerification' in get(workerRef).data) &&
+        get(workerRef).data.workerVerification is map &&
+        get(workerRef).data.workerVerification.get('status', '') == "Verified" &&
+        !isAccountDeletionInProgress(workerUid) &&
+        workerMatchesRequestService(get(workerRef).data, data['service']) &&
+        get(workerRef).data.get('district', '') is string &&
+        get(workerRef).data.district.lower() == data.district.lower() &&
+        areNewRequestsEnabled() &&
+        isServiceEnabled(data['service']) &&
+        isDistrictEnabled(data.district);
+    }
+
     match /requests/{requestId} {
       allow read: if isAuthenticated() && (
         resource.data.customerId == request.auth.uid ||
         resource.data.workerUid == request.auth.uid ||
         isAdmin()
       );
-      allow create: if (isEmailVerified() &&
-                    request.resource.data.customerId == request.auth.uid &&
-                    !isUserSuspended(request.auth.uid) &&
-                    !isWorkerSuspended(request.resource.data.workerUid) &&
-                    areNewRequestsEnabled() &&
-                    isServiceEnabled(request.resource.data.get('service', '')) &&
-                    isDistrictEnabled(request.resource.data.get('district', '')) &&
-                    !isAccountDeletionInProgress(request.auth.uid) &&
-                    !isAccountDeletionInProgress(request.resource.data.workerUid) &&
-                    request.resource.data.status == "Pending" &&
-                    request.resource.data.workerUid is string &&
-                    request.resource.data.workerUid.size() > 0 &&
-                    request.resource.data.get('workerContactShared', false) == false &&
-                    !('workerSharedPhone' in request.resource.data)) || isAdmin();
+      allow create: if isValidRequestCreation(requestId) || isAdmin();
       allow update: if isValidCustomerRequestCancellation() ||
+                       isValidCustomerCompletionConfirmation() ||
                        isValidWorkerRequestUpdate() ||
                        isValidWorkerContactShareUpdate() ||
                        isAdmin();
@@ -826,6 +999,28 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------------
+    // 13b. Admin-Only Private Worker Verification & Moderation Metadata:
+    //      /adminWorkerPrivate/{workerId}
+    // ------------------------------------------------------------------------
+    // - Holds internal verification history, staff notes, moderator UIDs,
+    //   and suspension/rejection reasons moved off public /workers/{workerId}.
+    // - Strictly invisible to guests, customers, and workers (even own UID).
+    // ------------------------------------------------------------------------
+    match /adminWorkerPrivate/{workerId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 13c. Admin-Only Private Report Notes & Case History: /adminReportPrivate/{reportId}
+    // ------------------------------------------------------------------------
+    // - Keeps internal moderation notes & caseHistory strictly invisible to reporters,
+    //   customers, workers, and guests.
+    // ------------------------------------------------------------------------
+    match /adminReportPrivate/{reportId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
     // 14. Sponsor Click Counters: /sponsorClicks/{sponsorId}
     // ------------------------------------------------------------------------
     // - Zero impression writes; incremented strictly by +1 on real user clicks.
@@ -841,6 +1036,227 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(['clicks', 'updatedAt']) &&
         request.resource.data.clicks == resource.data.clicks + 1 &&
         request.resource.data.updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------------
+    // 15. V36 Job-Linked Itemized Estimates: /estimates/{estimateId}
+    // ------------------------------------------------------------------------
+    // - Versioned immutable estimate records (estimateId == "${requestId}-v${version}").
+    // - Strictly private to request participants (customerId, workerUid) and admins.
+    // - Worker creates on active Accepted request; customer explicitly accepts/declines.
+    // - Accepted & declined versions are IMMUTABLE to all clients (no edit/overwrite/delete).
+    // - Revisions require a new version document and fresh customer approval.
+    // - Zero payment collection, commission, or auto-acceptance.
+    // ------------------------------------------------------------------------
+    match /estimates/{estimateId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() &&
+        isRequestParticipant(resource.data.requestId)
+      );
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly([
+          'id', 'requestId', 'version', 'customerId', 'workerUid',
+          'labourInr', 'partsInr', 'visitChargeInr', 'totalInr',
+          'scope', 'validUntil', 'isEstimate', 'disclaimer',
+          'status', 'createdAt', 'updatedAt', 'decidedAt', 'decidedBy'
+        ]) &&
+        request.resource.data.id == estimateId &&
+        request.resource.data.requestId is string &&
+        request.resource.data.version is int &&
+        request.resource.data.version >= 1 &&
+        request.resource.data.version <= 50 &&
+        estimateId == request.resource.data.requestId + "-v" + string(request.resource.data.version) &&
+        exists(/databases/$(database)/documents/requests/$(request.resource.data.requestId)) &&
+        get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.status == "Accepted" &&
+        get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.workerUid == request.auth.uid &&
+        request.resource.data.workerUid == request.auth.uid &&
+        request.resource.data.customerId == get(/databases/$(database)/documents/requests/$(request.resource.data.requestId)).data.customerId &&
+        request.resource.data.labourInr is int && request.resource.data.labourInr >= 0 && request.resource.data.labourInr <= 200000 &&
+        request.resource.data.partsInr is int && request.resource.data.partsInr >= 0 && request.resource.data.partsInr <= 500000 &&
+        request.resource.data.visitChargeInr is int && request.resource.data.visitChargeInr >= 0 && request.resource.data.visitChargeInr <= 5000 &&
+        request.resource.data.totalInr is int &&
+        request.resource.data.totalInr == request.resource.data.labourInr + request.resource.data.partsInr + request.resource.data.visitChargeInr &&
+        request.resource.data.scope is string && request.resource.data.scope.size() >= 3 && request.resource.data.scope.size() <= 800 &&
+        (!('disclaimer' in request.resource.data) || (request.resource.data.disclaimer is string && request.resource.data.disclaimer.size() <= 200)) &&
+        request.resource.data.validUntil is timestamp &&
+        request.resource.data.validUntil > request.time &&
+        request.resource.data.isEstimate == true &&
+        request.resource.data.status == "sent" &&
+        (!('decidedAt' in request.resource.data) || request.resource.data.decidedAt == null) &&
+        (!('decidedBy' in request.resource.data) || request.resource.data.decidedBy == null) &&
+        // V38 Blocker Fix — Contiguous versions + authoritative head + single actionable estimate:
+        // 1. Atomic /estimateHeads/{requestId} must point to this exact new version.
+        // 2. For version >= 2, v{N-1} MUST exist and MUST NOT still be "sent" after this commit.
+        getAfter(/databases/$(database)/documents/estimateHeads/$(request.resource.data.requestId)).data.currentVersion == request.resource.data.version &&
+        getAfter(/databases/$(database)/documents/estimateHeads/$(request.resource.data.requestId)).data.activeEstimateId == estimateId &&
+        (
+          request.resource.data.version == 1 ||
+          (
+            exists(/databases/$(database)/documents/estimates/$(request.resource.data.requestId + "-v" + string(request.resource.data.version - 1))) &&
+            getAfter(/databases/$(database)/documents/estimates/$(request.resource.data.requestId + "-v" + string(request.resource.data.version - 1))).data.status != "sent"
+          )
+        );
+      allow update: if (
+        // Customer explicit accept/decline (only while status == "sent"; accept requires unexpired timestamp!)
+        isAuthenticated() &&
+        resource.data.status == "sent" &&
+        resource.data.customerId == request.auth.uid &&
+        isRequestParticipant(resource.data.requestId) &&
+        request.resource.data.status in ["accepted", "declined"] &&
+        (request.resource.data.status == "declined" || request.time <= resource.data.validUntil) &&
+        request.resource.data.decidedBy == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'decidedAt', 'decidedBy', 'updatedAt'
+        ])
+      ) || (
+        // Worker may ONLY mark an unaccepted "sent" quote as "superseded" when issuing a revision
+        isAuthenticated() &&
+        resource.data.status == "sent" &&
+        resource.data.workerUid == request.auth.uid &&
+        isRequestParticipant(resource.data.requestId) &&
+        request.resource.data.status == "superseded" &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'updatedAt'
+        ])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 15b. V38 Authoritative Estimate Head: /estimateHeads/{requestId}
+    // ------------------------------------------------------------------------
+    // Enforces contiguous versioning (1, 2, 3...) and a single active estimate
+    // pointer atomically alongside /estimates/{requestId}-v{N}.
+    // ------------------------------------------------------------------------
+    match /estimateHeads/{requestId} {
+      allow read: if isAdmin() || (isAuthenticated() && isRequestParticipant(requestId));
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly([
+          'requestId', 'workerUid', 'customerId', 'currentVersion', 'activeEstimateId', 'updatedAt'
+        ]) &&
+        request.resource.data.requestId == requestId &&
+        exists(/databases/$(database)/documents/requests/$(requestId)) &&
+        get(/databases/$(database)/documents/requests/$(requestId)).data.status == "Accepted" &&
+        get(/databases/$(database)/documents/requests/$(requestId)).data.workerUid == request.auth.uid &&
+        request.resource.data.workerUid == request.auth.uid &&
+        request.resource.data.customerId == get(/databases/$(database)/documents/requests/$(requestId)).data.customerId &&
+        request.resource.data.currentVersion == 1 &&
+        request.resource.data.activeEstimateId == requestId + "-v1";
+      allow update: if isAuthenticated() &&
+        resource.data.workerUid == request.auth.uid &&
+        request.resource.data.keys().hasOnly([
+          'requestId', 'workerUid', 'customerId', 'currentVersion', 'activeEstimateId', 'updatedAt'
+        ]) &&
+        request.resource.data.requestId == resource.data.requestId &&
+        request.resource.data.workerUid == resource.data.workerUid &&
+        request.resource.data.customerId == resource.data.customerId &&
+        request.resource.data.currentVersion == resource.data.currentVersion + 1 &&
+        request.resource.data.activeEstimateId == requestId + "-v" + string(request.resource.data.currentVersion) &&
+        existsAfter(/databases/$(database)/documents/estimates/$(request.resource.data.activeEstimateId));
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 16. V38 FixPassport: /fixPassports/{passportId} (STRICTLY OWNER-ONLY!)
+    // ------------------------------------------------------------------------
+    // - Full appliance document is strictly owner + admin only (never readable by workers).
+    // - Verified completed-job links live in deterministic /links/{requestId} sub-docs so
+    //   ownership, Completed status, confirmation flag, and uniqueness are rules-enforced.
+    // - Explicit worker sharing uses separate revocable /fixPassportShares/{requestId}.
+    // ------------------------------------------------------------------------
+    match /fixPassports/{passportId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly([
+          'id', 'ownerUid', 'name', 'applianceType', 'brand', 'model',
+          'manualEntries', 'reminderDays', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.id == passportId &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80 &&
+        request.resource.data.applianceType is string && request.resource.data.applianceType.size() >= 1 && request.resource.data.applianceType.size() <= 60 &&
+        (!('brand' in request.resource.data) || request.resource.data.brand == null || (request.resource.data.brand is string && request.resource.data.brand.size() <= 60)) &&
+        (!('model' in request.resource.data) || request.resource.data.model == null || (request.resource.data.model is string && request.resource.data.model.size() <= 60)) &&
+        request.resource.data.get('manualEntries', []) is list && request.resource.data.get('manualEntries', []).size() <= 50 &&
+        (!('reminderDays' in request.resource.data) || request.resource.data.reminderDays == null ||
+          (request.resource.data.reminderDays is int && request.resource.data.reminderDays >= 30 && request.resource.data.reminderDays <= 730));
+      allow update: if isAuthenticated() &&
+        resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.keys().hasOnly([
+          'id', 'ownerUid', 'name', 'applianceType', 'brand', 'model',
+          'manualEntries', 'reminderDays', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80 &&
+        request.resource.data.applianceType is string && request.resource.data.applianceType.size() >= 1 && request.resource.data.applianceType.size() <= 60 &&
+        request.resource.data.get('manualEntries', []) is list && request.resource.data.get('manualEntries', []).size() <= 50 &&
+        (!('reminderDays' in request.resource.data) || request.resource.data.reminderDays == null ||
+          (request.resource.data.reminderDays is int && request.resource.data.reminderDays >= 30 && request.resource.data.reminderDays <= 730));
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+
+      // Authoritative completed-job link (doc ID == requestId prevents duplicates & forged verified entries!)
+      match /links/{requestId} {
+        allow read: if isAdmin() || (
+          isAuthenticated() &&
+          get(/databases/$(database)/documents/fixPassports/$(passportId)).data.ownerUid == request.auth.uid
+        );
+        allow create: if isAuthenticated() &&
+          get(/databases/$(database)/documents/fixPassports/$(passportId)).data.ownerUid == request.auth.uid &&
+          request.resource.data.keys().hasOnly([
+            'requestId', 'passportId', 'ownerUid', 'service', 'workerName',
+            'summary', 'acceptedEstimateInr', 'customerConfirmed', 'linkedAt'
+          ]) &&
+          request.resource.data.requestId == requestId &&
+          request.resource.data.passportId == passportId &&
+          request.resource.data.ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/requests/$(requestId)) &&
+          get(/databases/$(database)/documents/requests/$(requestId)).data.customerId == request.auth.uid &&
+          get(/databases/$(database)/documents/requests/$(requestId)).data.status == "Completed" &&
+          request.resource.data.customerConfirmed == get(/databases/$(database)/documents/requests/$(requestId)).data.get('customerConfirmedCompletion', false);
+        allow update: if false; // Verified links are immutable once recorded
+        allow delete: if isAdmin() || (
+          isAuthenticated() &&
+          get(/databases/$(database)/documents/fixPassports/$(passportId)).data.ownerUid == request.auth.uid
+        );
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 16b. V38 Separate Revocable Request-Scoped FixPassport Share Record:
+    //      /fixPassportShares/{requestId}
+    // ------------------------------------------------------------------------
+    // - Shares ONLY explicitly selected summary entries with the assigned worker
+    //   of an authoritative /requests/{requestId}.
+    // - Default absent (private). Revoke anytime via revoked:true or delete.
+    // ------------------------------------------------------------------------
+    match /fixPassportShares/{requestId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.ownerUid == request.auth.uid ||
+          (
+            resource.data.workerUid == request.auth.uid &&
+            resource.data.revoked == false &&
+            isRequestParticipant(requestId)
+          )
+        )
+      );
+      allow create, update: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly([
+          'id', 'requestId', 'ownerUid', 'workerUid', 'passportId',
+          'applianceType', 'brand', 'model', 'selectedEntries',
+          'revoked', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.id == requestId &&
+        request.resource.data.requestId == requestId &&
+        exists(/databases/$(database)/documents/requests/$(requestId)) &&
+        get(/databases/$(database)/documents/requests/$(requestId)).data.customerId == request.auth.uid &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.workerUid == get(/databases/$(database)/documents/requests/$(requestId)).data.workerUid &&
+        request.resource.data.selectedEntries is list &&
+        request.resource.data.selectedEntries.size() <= 20 &&
+        request.resource.data.revoked is bool;
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
     }
 
     // ------------------------------------------------------------------------

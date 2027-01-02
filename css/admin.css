@@ -3946,3 +3946,63 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* V35 Lightweight Admin Pilot Monitor (Calm Emerald-Teal Tokens) */
+.admin-pilot-card {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--admin-border, #dce2df);
+  border-radius: 14px;
+  background: var(--admin-surface, #ffffff);
+}
+.admin-pilot-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-pilot-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.admin-pilot-badge {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 124, 102, 0.12);
+  color: var(--admin-accent, #0e7c66);
+}
+.admin-pilot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.admin-pilot-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-border, #dce2df);
+  border-radius: 10px;
+  background: var(--admin-bg, #f6f7f4);
+}
+.admin-pilot-label {
+  font-size: 0.74rem;
+  color: var(--admin-muted, #55615c);
+}
+.admin-pilot-value {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+.admin-pilot-sub {
+  font-size: 0.74rem;
+  color: var(--admin-muted, #55615c);
+}
+.admin-pilot-footnote {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  color: var(--admin-muted, #55615c);
+}

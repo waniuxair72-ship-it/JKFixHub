@@ -22,7 +22,8 @@ import {
 import {
   verifyAdminAuthorization,
   recordAdminAuditLog,
-  registerAdminSessionProvider
+  registerAdminSessionProvider,
+  clearSessionScopedCaches
 } from "./firestore-service.js";
 
 let currentAdminSession = null;
@@ -248,12 +249,14 @@ export async function signOutAdmin() {
       await methods.signOut(auth);
     }
 
+    clearSessionScopedCaches();
     currentAdminSession = null;
     isVerifyingAuth = false;
     notifySubscribers(null, { isVerifying: false, error: null });
     return true;
   } catch (err) {
     console.warn("[JKFixHub AdminAuth] Sign out warning:", err?.message || err);
+    clearSessionScopedCaches();
     currentAdminSession = null;
     isVerifyingAuth = false;
     notifySubscribers(null, { isVerifying: false, error: null });

@@ -21,6 +21,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 const { assertAuthenticated, assertActiveAdmin } = require("./auth-helpers");
 const { recordAuditEvent, recordSecurityEvent } = require("./audit-logger");
+const { assertPublicWorkerWriteAllowed, toMinimalPublicWorkerVerification } = require("./worker-privacy");
 
 const MAX_AUTH_AGE_SECONDS = 300; // 5 minutes
 
@@ -317,23 +318,38 @@ async function sanitizeUserData(db, uid) {
   const workerSnap = await workerRef.get();
   if (workerSnap.exists) {
     const nowIso = new Date().toISOString();
-    await workerRef.update({
+    const tombstoneUpdate = {
       name: "Former Professional",
       availability: "Offline",
       isVerified: false,
       status: "deleted",
-      workerVerification: {
+      workerVerification: toMinimalPublicWorkerVerification({
         status: "Revoked",
-        verifiedAt: null,
-        verifiedBy: null,
-        updatedAt: nowIso,
-        updatedBy: "account_deletion",
-        internalNote: "",
-        history: []
-      },
+        verifiedAt: null
+      }),
       deletedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
-    });
+    };
+    assertPublicWorkerWriteAllowed(tombstoneUpdate);
+    await workerRef.update(tombstoneUpdate);
+    if (typeof db.collection === "function") {
+      try {
+        await db.collection("adminWorkerPrivate").doc(uid).set({
+          workerId: uid,
+          lastModeratedBy: "account_deletion",
+          workerVerification: {
+            status: "Revoked",
+            verifiedAt: null,
+            verifiedBy: null,
+            updatedAt: nowIso,
+            updatedBy: "account_deletion",
+            internalNote: "",
+            history: []
+          },
+          updatedAt: nowIso
+        }, { merge: true });
+      } catch (_) {}
+    }
   }
 
   // 3b. Sanitize Customer Requests (/requests where customerId == uid)
@@ -423,11 +439,32 @@ async function sanitizeUserData(db, uid) {
     // Non-fatal if badge document never existed
   }
 
+  // 3f. V38 Delete owner's private FixPassports, links & request-scoped shares
+  let fixPassportsDeleted = 0;
+  try {
+    const fpSnap = await db.collection("fixPassports").where("ownerUid", "==", uid).get();
+    for (const fpDoc of fpSnap.docs || []) {
+      try {
+        const linksSnap = await db.collection("fixPassports").doc(fpDoc.id).collection("links").get();
+        for (const lDoc of linksSnap.docs || []) {
+          await lDoc.ref.delete();
+        }
+      } catch (_) {}
+      await fpDoc.ref.delete();
+      fixPassportsDeleted++;
+    }
+    const shareSnap = await db.collection("fixPassportShares").where("ownerUid", "==", uid).get();
+    for (const sDoc of shareSnap.docs || []) {
+      await sDoc.ref.delete();
+    }
+  } catch (_) {}
+
   return {
     workerTombstoned: workerSnap.exists,
     requestsRedacted: customerReqs.size + workerUidReqs.size,
     reviewsAnonymized: customerReviews.size,
-    chatsArchived: chatsToArchive.size
+    chatsArchived: chatsToArchive.size,
+    fixPassportsDeleted
   };
 }
 

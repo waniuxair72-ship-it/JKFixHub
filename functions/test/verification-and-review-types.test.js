@@ -449,41 +449,52 @@ test("Audit #1b: adminUpdateWorkerStatus preserves & appends workerVerification.
     }
   });
 
-  // Approve worker via Workers tab -> appends history & creates /verifiedBadges/wrk-hist
+  // Approve worker via Workers tab -> public doc stays minimal; full history in /adminWorkerPrivate/wrk-hist
   await adminUpdateWorkerStatus(db, {
     auth: { uid: "admin-1" },
     data: { workerId: "wrk-hist", status: "active", isVerified: true, reason: "Approved" }
   });
   const afterApprove = db._store.get("workers/wrk-hist");
+  const privApprove = db._store.get("adminWorkerPrivate/wrk-hist");
   assert.equal(afterApprove.isVerified, true);
   assert.equal(afterApprove.workerVerification.status, "Verified");
-  assert.equal(afterApprove.workerVerification.history.length, 2);
+  assert.deepEqual(Object.keys(afterApprove.workerVerification).sort(), ["status", "verifiedAt"]);
+  assert.equal(afterApprove.lastModeratedBy, undefined);
+  assert.equal(afterApprove.adminNotes, undefined);
+  assert.equal(privApprove.workerVerification.history.length, 2);
+  assert.equal(privApprove.lastModeratedBy, "admin-1");
+  assert.equal(privApprove.adminNotes, "Approved");
   assert.equal(db._store.get("verifiedBadges/wrk-hist").badgeType, "verified_professional");
 
-  // Reject worker (without explicit isVerified) -> revokes isVerified, appends history, deletes /verifiedBadges/wrk-hist
+  // Reject worker (without explicit isVerified) -> revokes isVerified, appends private history, deletes /verifiedBadges/wrk-hist
   await adminUpdateWorkerStatus(db, {
     auth: { uid: "admin-1" },
     data: { workerId: "wrk-hist", status: "rejected", reason: "Policy violation" }
   });
   const afterReject = db._store.get("workers/wrk-hist");
+  const privReject = db._store.get("adminWorkerPrivate/wrk-hist");
   assert.equal(afterReject.isVerified, false);
   assert.equal(afterReject.workerVerification.status, "Rejected");
-  assert.equal(afterReject.workerVerification.history.length, 3);
+  assert.deepEqual(Object.keys(afterReject.workerVerification).sort(), ["status", "verifiedAt"]);
+  assert.equal(privReject.workerVerification.history.length, 3);
+  assert.equal(privReject.adminNotes, "Policy violation");
   assert.equal(db._store.has("verifiedBadges/wrk-hist"), false);
 });
 
-test("Audit #2: adminBackfillVerifiedWorkerBadges is admin-only, dry-run-first, non-PII, cleans stale records, and 100% idempotent", async () => {
+test("Audit #2: adminBackfillVerifiedWorkerBadges is admin-only, dry-run-first, NEVER auto-verifies legacy records, cleans stale records, and is idempotent", async () => {
   const db = createMockDb({
     "admins/admin-1": { role: "admin", active: true },
     "users/cust-1": { uid: "cust-1", role: "customer", status: "active" },
-    // 1. Legacy active verified worker (needs /verifiedBadges + workerVerification metadata)
+    // 1. Legacy active worker lacking workerVerification -> flagged for manual review (NEVER auto-verified!)
     "workers/wrk-legacy": { id: "wrk-legacy", name: "Legacy Pro", status: "active", isVerified: true, createdAt: "2025-10-01T00:00:00.000Z" },
-    // 2. Pending unverified worker (must NOT receive badge)
+    // 2. Explicitly verified worker missing badge -> receives non-PII /verifiedBadges doc
+    "workers/wrk-verified": { id: "wrk-verified", name: "Verified Pro", status: "active", isVerified: true, workerVerification: { status: "Verified", verifiedAt: "2025-10-01T00:00:00.000Z" } },
+    // 3. Pending unverified worker (must NOT receive badge)
     "workers/wrk-pend": { id: "wrk-pend", name: "Pending Pro", status: "pending", isVerified: false },
-    // 3. Stale conflicted worker (isVerified:true + workerVerification:Revoked + orphaned badge -> must repair & delete badge)
+    // 4. Stale conflicted worker (isVerified:true + workerVerification:Revoked + orphaned badge -> must repair & delete badge)
     "workers/wrk-stale": { id: "wrk-stale", name: "Stale Pro", status: "active", isVerified: true, workerVerification: { status: "Revoked" } },
     "verifiedBadges/wrk-stale": { uid: "wrk-stale", role: "worker", badgeType: "verified_professional", verified: true },
-    // 4. Verified customer badge (must remain untouched by worker backfill!)
+    // 5. Verified customer badge (must remain untouched by worker backfill!)
     "verifiedBadges/cust-verified": { uid: "cust-verified", role: "customer", badgeType: "verified_customer", verified: true }
   });
 
@@ -496,32 +507,34 @@ test("Audit #2: adminBackfillVerifiedWorkerBadges is admin-only, dry-run-first, 
   // Dry-run previews exact plan with ZERO writes
   const preview = await adminBackfillVerifiedWorkerBadges(db, { auth: { uid: "admin-1" }, data: { dryRun: true } });
   assert.equal(preview.dryRun, true);
-  assert.deepEqual(preview.badgesToCreate, ["wrk-legacy"]);
-  assert.deepEqual(preview.workerMetaToBackfill, ["wrk-legacy"]);
+  assert.deepEqual(preview.badgesToCreate, ["wrk-verified"]);
+  assert.deepEqual(preview.manualReviewRequired, ["wrk-legacy"]);
   assert.deepEqual(preview.staleFlagsToRepair, ["wrk-stale"]);
   assert.deepEqual(preview.staleBadgesToDelete, ["wrk-stale"]);
-  assert.equal(db._store.has("verifiedBadges/wrk-legacy"), false, "Dry-run must NOT write");
+  assert.equal(db._store.has("verifiedBadges/wrk-verified"), false, "Dry-run must NOT write");
   assert.equal(db._store.has("verifiedBadges/wrk-stale"), true, "Dry-run must NOT delete");
 
-  // Live run executes backfill & repairs
+  // Live run executes backfill & repairs WITHOUT auto-verifying wrk-legacy
   const exec1 = await adminBackfillVerifiedWorkerBadges(db, { auth: { uid: "admin-1" }, data: { dryRun: false } });
   assert.equal(exec1.dryRun, false);
-  const newBadge = db._store.get("verifiedBadges/wrk-legacy");
+  const newBadge = db._store.get("verifiedBadges/wrk-verified");
   assert.ok(newBadge && newBadge.verified === true && newBadge.badgeType === "verified_professional");
-  // Strictly non-PII check on created badge document
   assert.deepEqual(Object.keys(newBadge).sort(), ["badgeType", "role", "uid", "updatedAt", "verified", "verifiedAt"]);
-  assert.equal(db._store.get("workers/wrk-legacy").workerVerification.status, "Verified");
+  assert.equal(db._store.has("verifiedBadges/wrk-legacy"), false, "Legacy doc must NOT be auto-verified");
+  assert.equal(db._store.get("workers/wrk-legacy").workerVerification, undefined);
   assert.equal(db._store.has("verifiedBadges/wrk-pend"), false);
   assert.equal(db._store.get("workers/wrk-stale").isVerified, false);
+  assert.equal(db._store.get("workers/wrk-stale").lastModeratedBy, undefined);
+  assert.equal(db._store.get("adminWorkerPrivate/wrk-stale").lastModeratedBy, "admin-1");
   assert.equal(db._store.has("verifiedBadges/wrk-stale"), false);
   assert.equal(db._store.has("verifiedBadges/cust-verified"), true, "Customer badge must stay untouched");
 
-  // Second run is 100% idempotent (0 changes!)
+  // Second run is 100% idempotent (0 mutations!)
   const exec2 = await adminBackfillVerifiedWorkerBadges(db, { auth: { uid: "admin-1" }, data: { dryRun: false } });
   assert.equal(exec2.badgesToCreate.length, 0);
-  assert.equal(exec2.workerMetaToBackfill.length, 0);
   assert.equal(exec2.staleBadgesToDelete.length, 0);
   assert.equal(exec2.staleFlagsToRepair.length, 0);
+  assert.deepEqual(exec2.manualReviewRequired, ["wrk-legacy"]);
   assert.equal(exec2.alreadySynced, 3);
 });
 
@@ -569,10 +582,13 @@ test("Audit #6: Worker account deletion tombstones workerVerification to Revoked
 
   await sanitizeUserData(db, "wrk-del");
   const tomb = db._store.get("workers/wrk-del");
+  const privTomb = db._store.get("adminWorkerPrivate/wrk-del");
   assert.equal(tomb.isVerified, false);
   assert.equal(tomb.status, "deleted");
   assert.equal(tomb.workerVerification.status, "Revoked");
-  assert.equal(tomb.workerVerification.internalNote, "");
+  assert.deepEqual(Object.keys(tomb.workerVerification).sort(), ["status", "verifiedAt"]);
+  assert.equal(tomb.workerVerification.internalNote, undefined);
+  assert.equal(privTomb.workerVerification.status, "Revoked");
   assert.equal(db._store.has("verifiedBadges/wrk-del"), false);
   assert.equal(db._store.has("users/wrk-del"), false);
 });

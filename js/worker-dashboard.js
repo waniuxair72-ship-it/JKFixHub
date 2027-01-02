@@ -23,8 +23,22 @@ import {
   updateFirestoreRequestStatus,
   updateFirestoreWorkerContactShare,
   subscribeToWorkerFirestoreRequests,
-  unsubscribeWorkerFirestoreRequests
+  unsubscribeWorkerFirestoreRequests,
+  getFirestoreEstimatesForRequest,
+  createFirestoreEstimate,
+  getWorkerFirestoreRequestsPage,
+  updateWorkerAvailabilityAndCoverage
 } from "./firestore-service.js";
+import { validateEstimateInput, computeEstimateSummary, formatInr } from "./estimates.js";
+import {
+  computeWorkerCommandSummary,
+  getWorkerAlertsOptIn,
+  setWorkerAlertsOptIn,
+  getSeenAlertIds,
+  markAlertsSeen,
+  buildInAppAlerts,
+  buildWorkerCommandBarNode
+} from "./worker-command.js";
 import { buildWorkerContactHandoffPanel, isActiveJobStatus } from "./contact-handoff.js";
 import { triggerCelebration } from "./fx-celebrations.js";
 import { renderWorkerVisitingCardCanvas, buildVisitingCardCaption, downloadCanvasPng } from "./pass-cards.js";
@@ -283,7 +297,113 @@ function buildRequestCard(request) {
     if (contactPanel) {
       main.append(contactPanel);
     }
+
+    // V36 Optional Itemized Estimate action + inline composer
+    const estBtn = document.createElement("button");
+    estBtn.type = "button";
+    estBtn.className = "button subtle btn-estimate-request";
+    estBtn.dataset.workerEstimateRequest = request.id;
+    setTextContent(estBtn, "Send Estimate");
+    actions.appendChild(estBtn);
+
+    const estWrap = document.createElement("div");
+    estWrap.className = "sp-estimate-worker-wrap";
+    main.append(estWrap);
+
+    estBtn.addEventListener("click", async () => {
+      if (estWrap.childElementCount > 0) {
+        estWrap.replaceChildren();
+        return;
+      }
+      const existing = await getFirestoreEstimatesForRequest(request.id);
+      const summary = computeEstimateSummary(existing);
+      const form = document.createElement("form");
+      form.className = "sp-estimate-card";
+      form.noValidate = true;
+
+      const heading = document.createElement("p");
+      heading.className = "sp-estimate-badge";
+      heading.textContent = summary.latest
+        ? `Send Revised Estimate (v${summary.nextVersion}) — requires fresh customer approval`
+        : "Send Itemized Estimate (v1) — optional, not a final bill";
+
+      const makeNumField = (labelText, defVal, maxVal) => {
+        const lbl = document.createElement("label");
+        lbl.textContent = labelText;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = "0";
+        inp.max = String(maxVal);
+        inp.value = String(defVal);
+        inp.required = true;
+        lbl.appendChild(inp);
+        return { lbl, inp };
+      };
+      const fLabour = makeNumField("Labour (INR)", summary.latest?.labourInr ?? 200, 200000);
+      const fParts = makeNumField("Parts (INR)", summary.latest?.partsInr ?? 0, 500000);
+      const fVisit = makeNumField("Visit charge (INR)", summary.latest?.visitChargeInr ?? 0, 5000);
+      const fScopeLbl = document.createElement("label");
+      fScopeLbl.textContent = "Work scope";
+      const fScope = document.createElement("input");
+      fScope.type = "text";
+      fScope.maxLength = 800;
+      fScope.placeholder = "Describe repair scope & exclusions";
+      fScope.value = summary.latest?.scope || "";
+      fScopeLbl.appendChild(fScope);
+
+      const errP = document.createElement("p");
+      errP.className = "sp-estimate-note";
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "submit";
+      submitBtn.className = "button primary";
+      submitBtn.textContent = `Send v${summary.nextVersion} Estimate`;
+
+      form.append(heading, fLabour.lbl, fParts.lbl, fVisit.lbl, fScopeLbl, errP, submitBtn);
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const check = validateEstimateInput({
+          labourInr: fLabour.inp.value,
+          partsInr: fParts.inp.value,
+          visitChargeInr: fVisit.inp.value,
+          scope: fScope.value,
+          validHours: 48
+        });
+        if (!check.valid) {
+          errP.textContent = check.error;
+          return;
+        }
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending...";
+        const u = getCurrentUser();
+        const wUid = u?.firebaseUid || u?.id || request.workerUid;
+        const res = await createFirestoreEstimate({
+          requestId: request.id,
+          customerId: request.customerId,
+          workerUid: wUid,
+          version: summary.nextVersion,
+          ...check.data,
+          supersedeEstimateId: summary.pendingApproval?.id || null
+        });
+        if (res.success) {
+          const okNote = document.createElement("p");
+          okNote.className = "sp-estimate-badge";
+          okNote.textContent = `Sent v${summary.nextVersion} estimate (${formatInr(check.data.totalInr)}) — awaiting customer approval.`;
+          estWrap.replaceChildren(okNote);
+        } else {
+          submitBtn.disabled = false;
+          submitBtn.textContent = `Send v${summary.nextVersion} Estimate`;
+          errP.textContent = res.error || "Could not send estimate.";
+        }
+      });
+      estWrap.replaceChildren(form);
+    });
   } else if (request.status === "Completed") {
+    if (request.customerConfirmedCompletion === true) {
+      const confBadge = document.createElement("p");
+      confBadge.className = "sp-estimate-badge";
+      confBadge.textContent = "Customer confirmed repair completed ✓";
+      main.append(confBadge);
+    }
     const actions = document.createElement("div");
     actions.className = "dashboard-request-actions";
 
@@ -374,10 +494,67 @@ function renderWorkerRequestsError(err, worker) {
   requestsContainer.replaceChildren(errorWrap);
 }
 
+let activeWorkerQueueTab = "all";
+let workerOlderCursor = null;
+let workerOlderHasMore = false;
+
 export function renderWorkerRequestsList(requests, worker) {
   latestWorkerRequests = Array.isArray(requests) ? requests : [];
   const requestsContainer = document.getElementById("workerDashboardRequests");
   if (!requestsContainer) return;
+
+  // V37 Worker Command Centre Bar (observed counts, queue filter tabs, opt-in alerts, timed status, coverage)
+  const wUidForCmd = String(worker?.workerUid || worker?.uid || worker?.id || "");
+  if (requestsContainer.parentElement) {
+    let cmdSlot = document.getElementById("workerCommandCentreSlot");
+    if (!cmdSlot) {
+      cmdSlot = document.createElement("div");
+      cmdSlot.id = "workerCommandCentreSlot";
+      requestsContainer.parentElement.insertBefore(cmdSlot, requestsContainer);
+    }
+    const cmdSummary = computeWorkerCommandSummary(latestWorkerRequests);
+    const optIn = getWorkerAlertsOptIn(wUidForCmd);
+    const seen = getSeenAlertIds(wUidForCmd);
+    const { alerts, unreadCount } = buildInAppAlerts({ requests: latestWorkerRequests, seenIds: seen, optIn });
+    cmdSlot.replaceChildren(
+      buildWorkerCommandBarNode({
+        summary: cmdSummary,
+        worker,
+        optInAlerts: optIn,
+        unreadCount,
+        activeQueue: activeWorkerQueueTab,
+        onSelectQueue: (q) => {
+          activeWorkerQueueTab = q;
+          renderWorkerRequestsList(latestWorkerRequests, worker);
+        },
+        onToggleAlerts: (nextOn) => {
+          setWorkerAlertsOptIn(wUidForCmd, nextOn);
+          renderWorkerRequestsList(latestWorkerRequests, worker);
+        },
+        onMarkAllRead: () => {
+          markAlertsSeen(wUidForCmd, alerts.map((a) => a.id));
+          renderWorkerRequestsList(latestWorkerRequests, worker);
+        },
+        onSaveTimedStatus: async (avail, hours) => {
+          const untilIso = new Date(Date.now() + (Number(hours) || 4) * 3600000).toISOString();
+          const res = await updateWorkerAvailabilityAndCoverage(wUidForCmd, { availability: avail, availabilityUntil: untilIso });
+          if (res.success) {
+            worker.availability = avail;
+            worker.availabilityUntil = untilIso;
+            renderWorkerRequestsList(latestWorkerRequests, worker);
+          }
+        },
+        onSaveCoverage: async (areas, radiusKm) => {
+          const res = await updateWorkerAvailabilityAndCoverage(wUidForCmd, { serviceAreas: areas, serviceRadiusKm: radiusKm });
+          if (res.success) {
+            worker.serviceAreas = areas;
+            worker.serviceRadiusKm = radiusKm;
+            renderWorkerRequestsList(latestWorkerRequests, worker);
+          }
+        }
+      })
+    );
+  }
 
   const statistics = document.getElementById("workerDashboardStatistics");
   if (statistics) {
@@ -428,7 +605,41 @@ export function renderWorkerRequestsList(requests, worker) {
     return parseAnyTimestampMs(b.createdAt) - parseAnyTimestampMs(a.createdAt);
   });
 
-  requestsContainer.replaceChildren(...requests.map(buildRequestCard));
+  const filteredRequests = activeWorkerQueueTab === "pending"
+    ? requests.filter((r) => r.status === "Pending")
+    : activeWorkerQueueTab === "active"
+      ? requests.filter((r) => isActiveJobStatus(r.status))
+      : activeWorkerQueueTab === "completed"
+        ? requests.filter((r) => r.status === "Completed")
+        : requests;
+
+  const nodes = filteredRequests.map(buildRequestCard);
+  if (requests.length >= 50 || workerOlderHasMore) {
+    const moreWrap = document.createElement("div");
+    moreWrap.className = "pagination-bar";
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.id = "workerRequestsLoadMoreBtn";
+    moreBtn.className = "button subtle";
+    moreBtn.textContent = "Load older jobs";
+    moreBtn.addEventListener("click", async () => {
+      moreBtn.disabled = true;
+      moreBtn.textContent = "Loading...";
+      const last = requests[requests.length - 1];
+      const page = await getWorkerFirestoreRequestsPage(wUidForCmd, { pageSize: 25, cursor: workerOlderCursor || last?.createdAt || null });
+      workerOlderCursor = page.nextCursor;
+      workerOlderHasMore = Boolean(page.hasMore);
+      const seen = new Set(latestWorkerRequests.map((x) => String(x.id)));
+      const merged = [...latestWorkerRequests];
+      for (const item of page.requests || []) {
+        if (!seen.has(String(item.id))) { seen.add(String(item.id)); merged.push(item); }
+      }
+      renderWorkerRequestsList(merged, worker);
+    });
+    moreWrap.appendChild(moreBtn);
+    nodes.push(moreWrap);
+  }
+  requestsContainer.replaceChildren(...nodes);
 
   if (pendingFocusActiveChat) {
     pendingFocusActiveChat = false;

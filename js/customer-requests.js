@@ -17,12 +17,29 @@ import {
   upsertStoredReview
 } from "./store.js";
 import {
-  getCustomerFirestoreRequests,
+  getCustomerFirestoreRequestsPage,
   subscribeToFirestoreRequest,
   updateFirestoreRequestStatus,
   getCustomerFirestoreReviews,
-  getFirestoreReviewByRequestId
+  getFirestoreReviewByRequestId,
+  getFirestoreEstimatesForRequest,
+  decideFirestoreEstimate,
+  confirmCustomerRequestCompletion,
+  getUserFixPassports,
+  saveFixPassport,
+  deleteFixPassport,
+  linkCompletedJobToPassport,
+  getPassportLinks,
+  setFixPassportShare,
+  revokeFixPassportShare
 } from "./firestore-service.js";
+import { computeEstimateSummary, buildEstimateCardNode } from "./estimates.js";
+import {
+  buildVerifiedJobEntry,
+  buildManualPassportEntry,
+  exportPassportsJson,
+  buildFixPassportPanelNode
+} from "./fix-passport.js";
 import { hasCapability, recordSecurityEvent, setTextContent } from "./security.js";
 import {
   fetchActiveAnnouncementsForAudience,
@@ -269,15 +286,25 @@ function setRequestsFeedback(message) {
   setTextContent(document.getElementById("customerRequestsFeedback"), message);
 }
 
+let custRequestsCursor = null;
+let custRequestsHasMore = false;
+let custRequestsLoadingMore = false;
+const CUST_REQUESTS_PAGE_SIZE = 25;
+
 export async function syncCustomerRequestsFromFirestore() {
   lastRequestsSyncError = "";
+  custRequestsCursor = null;
+  custRequestsHasMore = false;
+  custRequestsLoadingMore = false;
   const currentUser = getCurrentUser();
   if (!currentUser) return { ok: true };
   const customerUid = currentUser.firebaseUid || currentUser.id;
   try {
-    const firestoreRequests = await getCustomerFirestoreRequests(customerUid);
-    if (firestoreRequests && firestoreRequests.length) {
-      setStoredCustomerRequests(firestoreRequests);
+    const page = await getCustomerFirestoreRequestsPage(customerUid, { pageSize: CUST_REQUESTS_PAGE_SIZE, cursor: null });
+    if (page && page.fromFirestore) {
+      setStoredCustomerRequests(page.requests || []);
+      custRequestsHasMore = Boolean(page.hasMore);
+      custRequestsCursor = page.nextCursor || null;
     }
   } catch (err) {
     lastRequestsSyncError = "We couldn’t load your requests right now. Showing any saved session data.";
@@ -293,6 +320,39 @@ export async function syncCustomerRequestsFromFirestore() {
     console.warn("[JKFixHub Customer] Firestore reviews sync notice:", err);
   }
   return { ok: !lastRequestsSyncError, error: lastRequestsSyncError };
+}
+
+async function loadMoreCustomerRequests() {
+  if (!custRequestsHasMore || custRequestsLoadingMore || !custRequestsCursor) return;
+  const currentUser = getCurrentUser();
+  if (!currentUser) return;
+  const customerUid = currentUser.firebaseUid || currentUser.id;
+  custRequestsLoadingMore = true;
+  renderCustomerRequests();
+  try {
+    const page = await getCustomerFirestoreRequestsPage(customerUid, {
+      pageSize: CUST_REQUESTS_PAGE_SIZE,
+      cursor: custRequestsCursor
+    });
+    const existing = getCustomerRequests();
+    const seen = new Set(existing.map((r) => String(r.id || r.requestId)));
+    const merged = [...existing];
+    for (const r of page?.requests || []) {
+      const k = String(r.id || r.requestId);
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(r);
+      }
+    }
+    setStoredCustomerRequests(merged);
+    custRequestsHasMore = Boolean(page?.hasMore);
+    custRequestsCursor = page?.nextCursor || null;
+  } catch (_) {
+    setRequestsFeedback(navigator.onLine === false ? "Offline — reconnect to load older requests." : "Could not load older requests. Tap to retry.");
+  } finally {
+    custRequestsLoadingMore = false;
+    renderCustomerRequests();
+  }
 }
 
 function buildRequestCard(request) {
@@ -433,16 +493,116 @@ function renderCustomerRequests() {
     return true;
   }
 
-  list.replaceChildren(...requests.map(buildRequestCard));
+  const nodes = requests.map(buildRequestCard);
+  if (custRequestsHasMore && custRequestsCursor) {
+    const moreWrap = document.createElement("div");
+    moreWrap.className = "pagination-bar";
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.id = "customerRequestsLoadMoreBtn";
+    moreBtn.className = "button subtle";
+    moreBtn.disabled = custRequestsLoadingMore;
+    setTextContent(moreBtn, custRequestsLoadingMore ? "Loading older..." : "Load older requests");
+    moreBtn.addEventListener("click", () => loadMoreCustomerRequests());
+    moreWrap.appendChild(moreBtn);
+    nodes.push(moreWrap);
+  }
+  list.replaceChildren(...nodes);
   empty.hidden = requests.length > 0;
   setRequestsFeedback(
     lastRequestsSyncError
       ? lastRequestsSyncError
       : requests.length
-        ? `${requests.length} request${requests.length === 1 ? "" : "s"} in this session.`
+        ? `${requests.length}${custRequestsHasMore ? "+" : ""} request${requests.length === 1 ? "" : "s"} loaded.`
         : ""
   );
   renderCustomerSummary();
+
+  // V38 My FixPassports private appliance history panel (reuses completed jobs — zero duplication!)
+  const curUser = getCurrentUser();
+  const ownerUid = curUser?.firebaseUid || curUser?.id;
+  if (ownerUid && list.parentElement) {
+    let fpSlot = document.getElementById("myFixPassportsSlot");
+    if (!fpSlot) {
+      fpSlot = document.createElement("div");
+      fpSlot.id = "myFixPassportsSlot";
+      list.parentElement.appendChild(fpSlot);
+    }
+    const renderFp = (passports) => {
+      fpSlot.replaceChildren(
+        buildFixPassportPanelNode({
+          passports,
+          completedRequests: requests.filter((r) => r.status === "Completed"),
+          onCreate: async (data) => {
+            const id = `fp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+            const res = await saveFixPassport({ id, ownerUid, ...data, manualEntries: [] });
+            if (res.success) renderFp([{ ...res.passport, entries: [], linkedRequestIds: [] }, ...passports]);
+          },
+          onLinkJob: async (p, req) => {
+            const ests = await getFirestoreEstimatesForRequest(req.id, { limitCount: 10 });
+            const acc = ests.find((e) => e.status === "accepted") || null;
+            const res = await linkCompletedJobToPassport({ passportId: p.id, ownerUid, request: req, acceptedEstimate: acc });
+            if (res.success) {
+              const vEntry = buildVerifiedJobEntry(req, acc);
+              const updated = {
+                ...p,
+                entries: [...(p.entries || []), vEntry],
+                linkedRequestIds: Array.from(new Set([...(p.linkedRequestIds || []), String(req.id)]))
+              };
+              renderFp(passports.map((x) => (x.id === p.id ? updated : x)));
+            }
+          },
+          onAddManual: async (p) => {
+            const note = typeof window !== "undefined" ? window.prompt("Manual service note (e.g. Filter cleaned):") : "";
+            const entry = buildManualPassportEntry({ summary: note || "" });
+            if (!entry) return;
+            const nextManual = [...(p.manualEntries || []), entry];
+            const res = await saveFixPassport({ ...p, manualEntries: nextManual });
+            if (res.success) {
+              const updated = { ...res.passport, entries: [...(p.entries || []), entry], linkedRequestIds: p.linkedRequestIds || [] };
+              renderFp(passports.map((x) => (x.id === p.id ? updated : x)));
+            }
+          },
+          onToggleShare: async (p, workerUid, currentlyShared) => {
+            const targetReq = p.sharedRequestId
+              ? (requests || []).find((r) => String(r.id) === String(p.sharedRequestId))
+              : (requests || []).find((r) => String(r.workerUid) === String(workerUid));
+            if (currentlyShared && targetReq) {
+              const res = await revokeFixPassportShare(targetReq.id);
+              if (res.success) renderFp(passports.map((x) => (x.id === p.id ? { ...x, sharedWithWorkerUids: [], sharedRequestId: null } : x)));
+            } else if (workerUid && targetReq) {
+              const summaryEntries = (p.entries || []).slice(-5).map((e) => ({ date: e.date, service: e.service || "Service", summary: e.summary }));
+              const res = await setFixPassportShare({ requestId: targetReq.id, ownerUid, workerUid, passport: p, selectedEntries: summaryEntries, revoked: false });
+              if (res.success) renderFp(passports.map((x) => (x.id === p.id ? { ...x, sharedWithWorkerUids: [workerUid], sharedRequestId: targetReq.id } : x)));
+            }
+          },
+          onDelete: async (p) => {
+            const res = await deleteFixPassport(p.id);
+            if (res.success) renderFp(passports.filter((x) => x.id !== p.id));
+          },
+          onExport: () => {
+            const json = exportPassportsJson(passports);
+            try {
+              const blob = new Blob([json], { type: "application/json" });
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(blob);
+              a.download = "jkfixhub-fixpassports.json";
+              a.click();
+              URL.revokeObjectURL(a.href);
+            } catch (_) {}
+          }
+        })
+      );
+    };
+    getUserFixPassports(ownerUid).then(async (rawList) => {
+      const hydrated = await Promise.all(rawList.map(async (p) => {
+        const links = await getPassportLinks(p.id);
+        const vEntries = links.map((l) => ({ source: "verified_job", requestId: l.requestId, service: l.service, workerName: l.workerName, summary: l.summary, acceptedEstimateInr: l.acceptedEstimateInr, customerConfirmed: l.customerConfirmed, date: l.linkedAt }));
+        return { ...p, linkedRequestIds: links.map((l) => String(l.requestId)), entries: [...vEntries, ...(p.manualEntries || [])] };
+      }));
+      renderFp(hydrated);
+    }).catch(() => {});
+  }
   return true;
 }
 
@@ -562,6 +722,103 @@ function showRequestDetails(id) {
   }
 
   renderCustomerDetailsContactSlot(request);
+
+  // V36 Estimate slot + separate Customer Completion Confirmation inside Request Detail / Job Pass
+  const detailsModalBody = document.getElementById("customerRequestDetailFixFlow")?.parentElement;
+  if (detailsModalBody) {
+    let estSlot = document.getElementById("customerRequestDetailEstimateSlot");
+    if (!estSlot) {
+      estSlot = document.createElement("div");
+      estSlot.id = "customerRequestDetailEstimateSlot";
+      detailsModalBody.appendChild(estSlot);
+    }
+    estSlot.replaceChildren();
+    if (isActiveJobStatus(request.status) || request.status === "Completed") {
+      const mountEstimates = async () => {
+        const list = await getFirestoreEstimatesForRequest(request.id);
+        if (activeDetailsRequestId !== id) return;
+        const summary = computeEstimateSummary(list);
+        const estToShow = summary.latest || null;
+        const card = buildEstimateCardNode({
+          estimate: estToShow,
+          role: "customer",
+          onAccept: async (est) => {
+            const uid = getCurrentUser()?.firebaseUid || getCurrentUser()?.id;
+            const res = await decideFirestoreEstimate({ estimateId: est.id, decision: "accepted", actorUid: uid });
+            if (res.success) {
+              setRequestsFeedback("Estimate accepted (saved as read-only record).");
+              mountEstimates();
+            } else {
+              setRequestsFeedback(res.error || "Could not accept estimate.");
+            }
+          },
+          onDecline: async (est) => {
+            const uid = getCurrentUser()?.firebaseUid || getCurrentUser()?.id;
+            const res = await decideFirestoreEstimate({ estimateId: est.id, decision: "declined", actorUid: uid });
+            if (res.success) {
+              setRequestsFeedback("Estimate declined. Ask the worker in chat for a revised quote.");
+              mountEstimates();
+            } else {
+              setRequestsFeedback(res.error || "Could not decline estimate.");
+            }
+          }
+        });
+        estSlot.replaceChildren(card);
+        if (summary.latestAccepted && estToShow && estToShow.id !== summary.latestAccepted.id) {
+          const prevLabel = document.createElement("p");
+          prevLabel.className = "sp-estimate-note";
+          prevLabel.textContent = `Previously accepted version preserved: v${summary.latestAccepted.version} (₹${summary.latestAccepted.totalInr})`;
+          estSlot.appendChild(prevLabel);
+        }
+      };
+      mountEstimates().catch(() => {});
+    }
+
+    let confirmSlot = document.getElementById("customerRequestConfirmCompletionSlot");
+    if (!confirmSlot) {
+      confirmSlot = document.createElement("div");
+      confirmSlot.id = "customerRequestConfirmCompletionSlot";
+      detailsModalBody.appendChild(confirmSlot);
+    }
+    confirmSlot.replaceChildren();
+    if (request.status === "Completed") {
+      const box = document.createElement("div");
+      box.className = "sp-completion-confirm-box";
+      if (request.customerConfirmedCompletion === true) {
+        const done = document.createElement("span");
+        done.className = "sp-estimate-badge";
+        done.textContent = "Repair completion confirmed by you ✓";
+        box.appendChild(done);
+      } else {
+        const txt = document.createElement("span");
+        txt.className = "sp-estimate-note";
+        txt.textContent = "Worker marked this job Completed. Confirm once the repair is actually done.";
+        const cBtn = document.createElement("button");
+        cBtn.type = "button";
+        cBtn.id = "customerConfirmRepairBtn";
+        cBtn.className = "button primary";
+        cBtn.textContent = "Confirm Repair Completed";
+        cBtn.addEventListener("click", async () => {
+          cBtn.disabled = true;
+          cBtn.textContent = "Confirming...";
+          const res = await confirmCustomerRequestCompletion({ requestId: request.id });
+          if (res.success) {
+            upsertStoredCustomerRequest({ ...request, customerConfirmedCompletion: true, customerConfirmedAt: res.confirmedAt });
+            const done = document.createElement("span");
+            done.className = "sp-estimate-badge";
+            done.textContent = "Repair completion confirmed by you ✓";
+            box.replaceChildren(done);
+          } else {
+            cBtn.disabled = false;
+            cBtn.textContent = "Confirm Repair Completed";
+            setRequestsFeedback(res.error || "Could not confirm completion.");
+          }
+        });
+        box.append(txt, cBtn);
+      }
+      confirmSlot.appendChild(box);
+    }
+  }
 
   const reviewButton = document.getElementById("customerRequestDetailsReview");
   if (reviewButton) {

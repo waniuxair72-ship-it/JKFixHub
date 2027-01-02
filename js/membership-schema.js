@@ -138,7 +138,7 @@ export function normalizeWorkerVerification(rawWorker) {
     verifiedAt: verified ? (wv?.verifiedAt || null) : null,
     verifiedBy: wv?.verifiedBy || null,
     updatedAt: wv?.updatedAt || null,
-    internalNote: typeof wv?.internalNote === "string" ? wv.internalNote : (rawWorker?.adminNotes || ""),
+    internalNote: typeof wv?.internalNote === "string" ? wv.internalNote : "",
     history: Array.isArray(wv?.history) ? wv.history : []
   };
 }

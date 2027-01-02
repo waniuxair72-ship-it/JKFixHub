@@ -1,5 +1,5 @@
 import { getWorkers, setDiscoveredWorkers } from "./store.js";
-import { getPublicWorkers, recordSponsorClick } from "./firestore-service.js";
+import { fetchPublicWorkersPage, recordSponsorClick } from "./firestore-service.js";
 import {
   getCachedPlatformConfig,
   isServiceCurrentlyEnabled,
@@ -578,7 +578,21 @@ export function initializeSearch({ showToast } = {}) {
         const insertIdx = cards.length >= 6 ? 6 : (cards.length >= 3 ? 3 : cards.length);
         cards.splice(insertIdx, 0, spCard);
       }
+      if (workerPageHasMore) {
+        const moreWrap = document.createElement("div");
+        moreWrap.className = "pagination-bar";
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.id = "searchLoadMoreWorkersBtn";
+        moreBtn.className = "button subtle";
+        moreBtn.disabled = workerPageLoadingMore;
+        setTextContent(moreBtn, workerPageLoadingMore ? "Loading more..." : "Load more professionals");
+        moreBtn.addEventListener("click", () => loadMoreWorkers());
+        moreWrap.appendChild(moreBtn);
+        cards.push(moreWrap);
+      }
       results.replaceChildren(...cards);
+      results.setAttribute("aria-busy", "false");
       initScrollReveals(results);
       refreshCompareUi();
       if (feedback) {
@@ -587,7 +601,8 @@ export function initializeSearch({ showToast } = {}) {
         const svc = serviceFilter?.value || "";
         const whereTxt = dist ? ` in ${dist}` : "";
         const tradeTxt = svc ? ` · ${svc}` : "";
-        setTextContent(feedback, `${count} worker${count === 1 ? "" : "s"}${whereTxt}${tradeTxt}`);
+        const moreTxt = workerPageHasMore ? "+" : "";
+        setTextContent(feedback, `${count}${moreTxt} worker${count === 1 ? "" : "s"}${whereTxt}${tradeTxt}`);
       }
       return;
     }
@@ -986,7 +1001,7 @@ export function initializeSearch({ showToast } = {}) {
   function updateResults() {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
-      if (hasActiveSearch()) {
+      if (hasActiveSearch() || userSubmittedSearch) {
         renderResults(getMatchingWorkers());
       } else {
         renderPrompt();
@@ -995,6 +1010,7 @@ export function initializeSearch({ showToast } = {}) {
   }
 
   function clearFilters() {
+    userSubmittedSearch = false;
     if (serviceFilter) serviceFilter.value = "";
     if (districtFilter) {
       districtFilter.dataset.userTouched = "true";
@@ -1017,15 +1033,14 @@ export function initializeSearch({ showToast } = {}) {
     renderPrompt();
   }
 
+  let userSubmittedSearch = false;
+
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
     window.clearTimeout(searchTimer);
-    if (hasActiveSearch()) {
-      saveRecentSearch();
-      renderResults(getMatchingWorkers());
-    } else {
-      renderPrompt();
-    }
+    userSubmittedSearch = true;
+    if (hasActiveSearch()) saveRecentSearch();
+    renderResults(getMatchingWorkers());
   });
 
   serviceFilter?.addEventListener("change", () => {
@@ -1034,7 +1049,7 @@ export function initializeSearch({ showToast } = {}) {
   });
   districtFilter?.addEventListener("change", () => {
     if (districtFilter) districtFilter.dataset.userTouched = "true";
-    updateResults();
+    fetchLiveWorkers({ forceRefresh: false });
   });
 
   // 1-Tap Category Icon Grid (synced across Home + Search views)
@@ -1156,29 +1171,90 @@ export function initializeSearch({ showToast } = {}) {
     updateResults();
   });
 
+  let discoveryRequestSeq = 0;
+  let workerPageCursor = null;
+  let workerPageHasMore = false;
+  let workerPageLoadingMore = false;
+  const DISCOVERY_PAGE_SIZE = 20;
+
   async function fetchLiveWorkers({ forceRefresh = false } = {}) {
+    const seq = ++discoveryRequestSeq;
+    workerPageCursor = null;
+    workerPageHasMore = false;
+    workerPageLoadingMore = false;
+    if (results) results.setAttribute("aria-busy", "true");
     renderLoading();
     try {
-      const realWorkers = await getPublicWorkers({ throwOnError: true, forceRefresh });
-      if (Array.isArray(realWorkers)) {
-        setDiscoveredWorkers(realWorkers);
-      }
+      const selectedDistrict = districtFilter?.value || "";
+      const page = await fetchPublicWorkersPage({
+        district: selectedDistrict,
+        pageSize: DISCOVERY_PAGE_SIZE,
+        cursor: null,
+        forceRefresh,
+        throwOnError: true
+      });
+      if (seq !== discoveryRequestSeq) return [];
+      const realWorkers = Array.isArray(page?.workers) ? page.workers : [];
+      workerPageHasMore = Boolean(page?.hasMore);
+      workerPageCursor = page?.nextCursor || null;
+      setDiscoveredWorkers(realWorkers);
+      if (results) results.setAttribute("aria-busy", "false");
       updateLivePulse();
       renderRecentSearches();
-      if (hasActiveSearch()) {
+      if (hasActiveSearch() || userSubmittedSearch) {
         renderResults(getMatchingWorkers());
       } else {
         renderPrompt();
       }
       return realWorkers;
     } catch (err) {
+      if (seq !== discoveryRequestSeq) return [];
+      if (results) results.setAttribute("aria-busy", "false");
       console.warn("[JKFixHub Discovery] Real worker discovery notice:", err?.message || err);
-      if (hasActiveSearch()) {
+      if (hasActiveSearch() || userSubmittedSearch) {
         renderError(err);
       } else {
         renderPrompt();
       }
       return [];
+    }
+  }
+
+  async function loadMoreWorkers() {
+    if (!workerPageHasMore || workerPageLoadingMore || !workerPageCursor) return;
+    const seq = discoveryRequestSeq;
+    workerPageLoadingMore = true;
+    renderResults(getMatchingWorkers());
+    try {
+      const page = await fetchPublicWorkersPage({
+        district: districtFilter?.value || "",
+        pageSize: DISCOVERY_PAGE_SIZE,
+        cursor: workerPageCursor,
+        forceRefresh: false,
+        throwOnError: true
+      });
+      if (seq !== discoveryRequestSeq) return;
+      const existing = getWorkers();
+      const seen = new Set(existing.map((w) => String(w.id)));
+      const merged = [...existing];
+      for (const w of page?.workers || []) {
+        if (!seen.has(String(w.id))) {
+          seen.add(String(w.id));
+          merged.push(w);
+        }
+      }
+      workerPageHasMore = Boolean(page?.hasMore);
+      workerPageCursor = page?.nextCursor || null;
+      setDiscoveredWorkers(merged);
+      workerPageLoadingMore = false;
+      renderResults(getMatchingWorkers());
+    } catch (err) {
+      if (seq !== discoveryRequestSeq) return;
+      workerPageLoadingMore = false;
+      renderResults(getMatchingWorkers());
+      if (showToast) {
+        showToast(navigator.onLine === false ? "You are offline. Reconnect to load more professionals." : "Could not load more professionals. Tap to retry.");
+      }
     }
   }
 

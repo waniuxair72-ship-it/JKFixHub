@@ -20,8 +20,10 @@ import {
   subscribeToFirestoreChatMessages,
   subscribeToFirestoreChatDoc,
   subscribeToFirestoreRequest,
-  updateFirestoreWorkerContactShare
+  updateFirestoreWorkerContactShare,
+  getFirestoreEstimatesForRequest
 } from "./firestore-service.js";
+import { computeEstimateSummary, formatInr, getEstimateStatusLabel } from "./estimates.js";
 import { mountPublicBadgeIfVerified } from "./badges.js";
 import {
   buildCustomerContactHandoffPanel,
@@ -849,6 +851,23 @@ export async function openChatForRequest(requestId) {
   renderChatContactHandoffSlot(request, role, currentUser);
 
   if (!isClosed) {
+    // V36 compact quote status strip (zero layout squeeze)
+    getFirestoreEstimatesForRequest(requestId, { limitCount: 5 }).then((estList) => {
+      if (currentToken !== activeChatOpToken) return;
+      const chatModBanner = document.getElementById("chatContactHandoffSlot");
+      if (!chatModBanner) return;
+      const existingStrip = document.getElementById("chatEstimateStatusStrip");
+      if (existingStrip) existingStrip.remove();
+      const summary = computeEstimateSummary(estList);
+      if (!summary.latest) return;
+      const strip = document.createElement("div");
+      strip.id = "chatEstimateStatusStrip";
+      strip.className = "sp-estimate-note";
+      setTextContent(strip, `${getEstimateStatusLabel(summary.latest)}: ${formatInr(summary.latest.totalInr)} (Estimate only — not final bill)`);
+      chatModBanner.hidden = false;
+      chatModBanner.appendChild(strip);
+    }).catch(() => {});
+
     subscribeToFirestoreRequest(requestId, (updatedRequest) => {
       if (currentToken !== activeChatOpToken || !updatedRequest) return;
       currentChatRequest = updatedRequest;

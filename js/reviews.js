@@ -57,7 +57,7 @@ import {
   createFirestoreUnverifiedReview,
   updateFirestoreCustomerReview,
   addFirestoreWorkerReviewReply,
-  getWorkerFirestoreReviewsWithMeta,
+  getWorkerFirestoreReviewsPage,
   getFirestoreReviewById,
   getFirestoreReviewByRequestId,
   getFirestoreUnverifiedReview
@@ -1264,16 +1264,23 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
   let firestoreReviews = [];
   let fromFirestore = false;
   let fetchFailed = false;
+  let reviewsHasMore = false;
+  let reviewsNextCursor = null;
+  let loadingMoreReviews = false;
+  const REVIEW_PAGE_SIZE = 10;
 
   try {
-    const res = await getWorkerFirestoreReviewsWithMeta(workerId, {
+    const res = await getWorkerFirestoreReviewsPage(workerId, {
+      pageSize: REVIEW_PAGE_SIZE,
+      cursor: null,
       forceRefresh: Boolean(options?.forceRefresh)
     });
     firestoreReviews = Array.isArray(res?.reviews) ? res.reviews : [];
     fromFirestore = Boolean(res?.fromFirestore);
-    if (fromFirestore) {
-      // Authoritative live Firestore result replaces cached reviews for this worker
-      // so reviews hidden by admins immediately disappear from memory & ratings.
+    reviewsHasMore = Boolean(res?.hasMore);
+    reviewsNextCursor = res?.nextCursor || null;
+    // Only replace full cached review list when the entire review set was fetched
+    if (fromFirestore && !reviewsHasMore) {
       replaceWorkerStoredReviews(workerId, firestoreReviews);
     }
   } catch (err) {
@@ -1288,8 +1295,25 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
     const storedReviews = getReviewsForWorker(workerId);
     allPublishedReviews = storedReviews.filter((r) => r && r.id && (!r.status || r.status === "published"));
   }
-  const summary = calculateWorkerRating(allPublishedReviews);
-  syncDiscoveredWorkerRating(workerId, summary);
+
+  // HONEST RATING RULE: NEVER compute or overwrite a worker's headline average from a partial page!
+  const isPartialPage = Boolean(fromFirestore && reviewsHasMore);
+  const workerRec = options.workerSummary || getWorkerById(workerId) || null;
+  const summary = isPartialPage && workerRec
+    ? {
+        rating: typeof workerRec.rating === "number" ? workerRec.rating : null,
+        reviewCount: typeof workerRec.reviewCount === "number" ? workerRec.reviewCount : allPublishedReviews.length,
+        verifiedWorkCount: typeof workerRec.verifiedWorkCount === "number" ? workerRec.verifiedWorkCount : (workerRec.reviewCount || 0),
+        verifiedWorkAverage: typeof workerRec.verifiedWorkAverage === "number" ? workerRec.verifiedWorkAverage : (typeof workerRec.rating === "number" ? workerRec.rating : null),
+        unverifiedCount: typeof workerRec.unverifiedCount === "number" ? workerRec.unverifiedCount : 0,
+        distribution: workerRec.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+        average: typeof workerRec.rating === "number" ? workerRec.rating : 0,
+        isPartial: true
+      }
+    : calculateWorkerRating(allPublishedReviews);
+  if (!isPartialPage) {
+    syncDiscoveredWorkerRating(workerId, summary);
+  }
   if (typeof options.onSummaryUpdate === "function") {
     try {
       options.onSummaryUpdate(summary);
@@ -1372,12 +1396,68 @@ export async function renderWorkerReviews(workerId, container, options = {}) {
     cardsList.replaceChildren(...sorted.map((rev) => buildReviewCard(rev, isReviewForWorker(rev, user), badgeMap)));
   };
 
+  const paginationFooter = document.createElement("div");
+  paginationFooter.className = "reviews-pagination-footer";
+  const updatePaginationFooter = () => {
+    paginationFooter.replaceChildren();
+    if (!reviewsHasMore || !reviewsNextCursor) return;
+    const note = document.createElement("span");
+    note.className = "reviews-partial-note";
+    setTextContent(note, `Showing newest ${allPublishedReviews.length} reviews`);
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "button subtle";
+    moreBtn.id = "workerReviewsLoadMoreBtn";
+    moreBtn.disabled = loadingMoreReviews;
+    setTextContent(moreBtn, loadingMoreReviews ? "Loading..." : "Load more reviews");
+    moreBtn.addEventListener("click", async () => {
+      if (loadingMoreReviews || !reviewsHasMore || !reviewsNextCursor) return;
+      loadingMoreReviews = true;
+      updatePaginationFooter();
+      try {
+        const nextPage = await getWorkerFirestoreReviewsPage(workerId, {
+          pageSize: REVIEW_PAGE_SIZE,
+          cursor: reviewsNextCursor
+        });
+        const seen = new Set(allPublishedReviews.map((r) => String(r.id)));
+        for (const r of nextPage.reviews || []) {
+          if (r && r.id && r.status === "published" && !seen.has(String(r.id))) {
+            seen.add(String(r.id));
+            allPublishedReviews.push(r);
+          }
+        }
+        reviewsHasMore = Boolean(nextPage.hasMore);
+        reviewsNextCursor = nextPage.nextCursor || null;
+        if (!reviewsHasMore) {
+          replaceWorkerStoredReviews(workerId, allPublishedReviews);
+          const fullSummary = calculateWorkerRating(allPublishedReviews);
+          syncDiscoveredWorkerRating(workerId, fullSummary);
+          if (typeof options.onSummaryUpdate === "function") {
+            try { options.onSummaryUpdate(fullSummary); } catch {}
+          }
+        }
+        mountCards();
+      } catch (_) {
+        const errSpan = document.createElement("span");
+        errSpan.className = "request-error";
+        setTextContent(errSpan, navigator.onLine === false ? "Offline — reconnect to load more." : "Could not load more reviews.");
+        paginationFooter.appendChild(errSpan);
+      } finally {
+        loadingMoreReviews = false;
+        updatePaginationFooter();
+      }
+    });
+    paginationFooter.append(note, moreBtn);
+  };
+
   sortSelect.addEventListener("change", () => {
     activeSort = sortSelect.value;
     mountCards();
   });
 
   mountCards();
+  updatePaginationFooter();
+  wrapper.appendChild(paginationFooter);
   container.replaceChildren(wrapper);
 
   // Refresh cards with live public verification badges once fetched (always fresh against revocations)

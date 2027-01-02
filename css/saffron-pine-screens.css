@@ -761,3 +761,129 @@ html[data-theme="dark"] body:not(.admin-body) .toast {
   max-width: calc(100vw - 24px);
   overflow-wrap: anywhere;
 }
+
+/* V36 Itemized Estimates & Completion Confirmation (Saffron & Pine) */
+body:not(.admin-body) .sp-estimate-card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--sp-border, #d8d2c6);
+  border-radius: 12px;
+  background: var(--sp-surface, #fffdf9);
+}
+body:not(.admin-body) .sp-estimate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+body:not(.admin-body) .sp-estimate-badge {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--sp-primary, #1f5c4d);
+}
+body:not(.admin-body) .sp-estimate-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(184, 107, 42, 0.14);
+  color: var(--sp-ink, #1c2420);
+}
+body:not(.admin-body) .sp-estimate-lines {
+  margin: 0 0 8px;
+  display: grid;
+  gap: 4px;
+}
+body:not(.admin-body) .sp-estimate-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.86rem;
+}
+body:not(.admin-body) .sp-estimate-row.total {
+  padding-top: 6px;
+  border-top: 1px dashed var(--sp-border, #d8d2c6);
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+body:not(.admin-body) .sp-estimate-scope {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+}
+body:not(.admin-body) .sp-estimate-note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--sp-ink-soft, #56605a);
+}
+body:not(.admin-body) .sp-estimate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+body:not(.admin-body) .sp-completion-confirm-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--sp-border, #d8d2c6);
+  border-radius: 10px;
+  background: var(--sp-page, #f7f3eb);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* V37 Worker Command Centre (Saffron & Pine, 360px safe) */
+body:not(.admin-body) .sp-cmd-card {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--sp-border, #d8d2c6);
+  border-radius: 12px;
+  background: var(--sp-surface, #fffdf9);
+  display: grid;
+  gap: 10px;
+}
+body:not(.admin-body) .sp-cmd-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+body:not(.admin-body) .sp-cmd-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 8px;
+}
+body:not(.admin-body) .sp-cmd-kpi {
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--sp-page, #f7f3eb);
+  border: 1px solid var(--sp-border, #d8d2c6);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+body:not(.admin-body) .sp-cmd-kpi span { font-size: 0.72rem; color: var(--sp-ink-soft, #56605a); }
+body:not(.admin-body) .sp-cmd-kpi strong { font-size: 0.96rem; font-variant-numeric: tabular-nums; }
+body:not(.admin-body) .sp-cmd-tabs,
+body:not(.admin-body) .sp-cmd-alert-row,
+body:not(.admin-body) .sp-cmd-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+body:not(.admin-body) .sp-cmd-controls input,
+body:not(.admin-body) .sp-cmd-controls select {
+  min-width: 0;
+  flex: 1 1 110px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-border, #d8d2c6);
+  background: var(--sp-page, #f7f3eb);
+  color: var(--sp-ink, #1c2420);
+}

@@ -121,7 +121,7 @@ async function handleReportSubmit(event) {
   const reason = reasonSelect.value;
   const description = descriptionInput.value.trim();
 
-  const allowedReasons = ["spam", "harassment", "scam", "inappropriate", "fake", "abusive", "other"];
+  const allowedReasons = ["estimate_dispute", "no_show", "quality_issue", "conduct", "spam", "harassment", "scam", "inappropriate", "fake", "abusive", "other"];
   if (!allowedReasons.includes(reason)) {
     setReportError(getSafeErrorMessage("invalidReportReason"));
     return;

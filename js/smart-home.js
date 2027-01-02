@@ -385,7 +385,9 @@ export function renderWorkerHome(user, options = {}) {
       const title = document.createElement("strong");
       setTextContent(title, "Worker Account Suspended");
       const msg = document.createElement("p");
-      const reasonStr = (user?.suspensionReason || worker?.adminNotes) ? ` Reason: ${user?.suspensionReason || worker?.adminNotes}` : "";
+      // Worker-facing suspension reason comes strictly from private /users/{uid}, never internal adminNotes
+      const safeReason = typeof user?.suspensionReason === "string" ? user.suspensionReason.trim() : "";
+      const reasonStr = safeReason ? ` Reason: ${safeReason}` : "";
       setTextContent(
         msg,
         `Your technician profile is currently paused from public discovery.${reasonStr} Existing service records remain accessible.`

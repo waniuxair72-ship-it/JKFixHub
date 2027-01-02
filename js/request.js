@@ -131,6 +131,8 @@ function startRequestSuccessSubscription(requestId) {
 
 let isSubmitting = false;
 let savedDraft = null;
+let lastBookingAttempt = { fingerprint: "", requestId: "", at: 0 };
+const DUPLICATE_BOOKING_WINDOW_MS = 30000;
 
 const BOOKING_DRAFT_PREFIX = "jkfixhub_draft_booking_";
 let activeBookingDraftWorkerUid = null;
@@ -888,9 +890,18 @@ export function initializeRequestFlow() {
 
     const workerUid = worker.workerUid || worker.uid || String(worker.id);
     const createdAt = new Date().toISOString();
+    const fingerprint = `${customerId}|${workerUid}|${canonicalService}|${descriptionValue.trim().toLowerCase()}`;
+    const nowMs = Date.now();
+    const reuseReqId = (
+      lastBookingAttempt.fingerprint === fingerprint &&
+      nowMs - lastBookingAttempt.at < DUPLICATE_BOOKING_WINDOW_MS &&
+      lastBookingAttempt.requestId
+    ) ? lastBookingAttempt.requestId : `req-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+    lastBookingAttempt = { fingerprint, requestId: reuseReqId, at: nowMs };
 
     try {
       const result = await createFirestoreServiceRequest({
+        requestId: reuseReqId,
         customerId,
         customerName: nameValue,
         workerUid,
